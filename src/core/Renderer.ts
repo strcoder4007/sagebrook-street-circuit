@@ -1,23 +1,31 @@
 import {
   ACESFilmicToneMapping,
   PCFShadowMap,
+  PMREMGenerator,
   SRGBColorSpace,
   WebGLRenderer,
   type PerspectiveCamera,
+  type Texture,
 } from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+export type QualityPreset = 'high' | 'low';
 
 export class Renderer {
+  readonly quality: QualityPreset;
+
   private readonly renderer: WebGLRenderer;
   private readonly canvas: HTMLCanvasElement;
   private camera: PerspectiveCamera | null = null;
   private width = 1;
   private height = 1;
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, quality: QualityPreset = 'high') {
     this.canvas = canvas;
+    this.quality = quality;
     this.renderer = new WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: quality === 'high',
       powerPreference: 'high-performance',
     });
     this.renderer.shadowMap.enabled = true;
@@ -55,6 +63,16 @@ export class Renderer {
     camera.updateProjectionMatrix();
   }
 
+  /** Procedural studio/room reflections so paint, chrome, glass and rims pick up highlights. */
+  createEnvironmentMap(): Texture {
+    const pmrem = new PMREMGenerator(this.renderer);
+    const room = new RoomEnvironment();
+    const target = pmrem.fromScene(room, 0.04);
+    room.dispose();
+    pmrem.dispose();
+    return target.texture;
+  }
+
   render(scene: Parameters<WebGLRenderer['render']>[0], camera: PerspectiveCamera): void {
     this.renderer.render(scene, camera);
   }
@@ -73,7 +91,8 @@ export class Renderer {
     const height = Math.max(1, this.canvas.clientHeight || window.innerHeight);
     this.width = width;
     this.height = height;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const ratioCap = this.quality === 'high' ? 2 : 1;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, ratioCap));
     this.renderer.setSize(width, height, false);
 
     if (this.camera) {

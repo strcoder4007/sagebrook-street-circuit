@@ -224,12 +224,29 @@ function createDoorTexture(doorColor: number): CanvasTexture {
   return toTexture(canvas);
 }
 
+function createContactShadowTexture(): CanvasTexture {
+  const { canvas, context } = createCanvas(128, 64);
+  const gradient = context.createRadialGradient(64, 32, 4, 64, 32, 60);
+  gradient.addColorStop(0, 'rgba(0, 0, 0, 0.5)');
+  gradient.addColorStop(0.55, 'rgba(0, 0, 0, 0.28)');
+  gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  context.save();
+  context.translate(64, 32);
+  context.scale(1, 0.5);
+  context.translate(-64, -32);
+  context.fillStyle = gradient;
+  context.fillRect(0, -64, 128, 192);
+  context.restore();
+  return toTexture(canvas);
+}
+
 /**
  * Shared geometries, colour-keyed materials and canvas textures for all
  * terraced houses. One kit is owned by World so rows reuse GPU resources.
  */
 export class TownhouseKit {
   readonly windowMaterial: MeshBasicMaterial;
+  readonly shadowMaterial: MeshBasicMaterial;
 
   private readonly boxGeometry = new BoxGeometry(1, 1, 1);
   private readonly planeGeometry = new PlaneGeometry(1, 1);
@@ -237,14 +254,35 @@ export class TownhouseKit {
   private readonly geometries: BufferGeometry[] = [this.boxGeometry, this.planeGeometry, this.cylinderGeometry];
   private readonly materials = new Map<string, MeshStandardMaterial>();
   private readonly windowTexture: CanvasTexture;
+  private readonly shadowTexture: CanvasTexture;
   private readonly doorMaterials = new Map<number, MeshBasicMaterial>();
   private readonly roofGeometry: ExtrudeGeometry;
 
   constructor() {
     this.windowTexture = createSashWindowTexture();
     this.windowMaterial = new MeshBasicMaterial({ map: this.windowTexture, toneMapped: true });
+    this.shadowTexture = createContactShadowTexture();
+    this.shadowMaterial = new MeshBasicMaterial({
+      map: this.shadowTexture,
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+      opacity: 0.9,
+    });
     this.roofGeometry = this.createRoofGeometry();
     this.geometries.push(this.roofGeometry);
+  }
+
+  /** Soft ground blob under a terrace footprint, baked into the static merge. */
+  footprintShadow(parent: Object3D, width: number, depth: number, x: number, y: number, z: number): void {
+    const mesh = new Mesh(this.planeGeometry, this.shadowMaterial);
+    mesh.scale.set(width + 2.6, depth + 2.6, 1);
+    mesh.position.set(x, y, z);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    mesh.renderOrder = -1;
+    parent.add(mesh);
   }
 
   material(color: ColorRepresentation, roughness = 0.88, metalness = 0): MeshStandardMaterial {
@@ -352,6 +390,8 @@ export class TownhouseKit {
     }
     this.windowMaterial.map?.dispose();
     this.windowMaterial.dispose();
+    this.shadowMaterial.map?.dispose();
+    this.shadowMaterial.dispose();
     this.materials.clear();
     this.doorMaterials.clear();
   }
@@ -399,6 +439,8 @@ export class TerraceRow {
       const unitX = (i - (options.units - 1) / 2) * TOWNHOUSE_WIDTH;
       this.buildUnit(kit, palette, unitX, i, variation, options.id.length);
     }
+    // Soft contact shading around the terrace footprint (baked with the row merge).
+    kit.footprintShadow(this.group, options.units * TOWNHOUSE_WIDTH, TOWNHOUSE_DEPTH, 0, 0.012, 0);
 
     const halfWidth = (options.units * TOWNHOUSE_WIDTH) / 2 + 0.02;
     const halfDepth = TOWNHOUSE_DEPTH / 2 + 0.66;
@@ -414,6 +456,12 @@ export class TerraceRow {
       minY: options.y - 0.8,
       maxY: options.y + TOWNHOUSE_BODY_HEIGHT + TOWNHOUSE_ROOF_RISE + 1.85,
     };
+  }
+
+  /** Visual geometry is merged by World; this only detaches the empty row root. */
+  dispose(): void {
+    this.group.removeFromParent();
+    this.group.clear();
   }
 
   private buildUnit(

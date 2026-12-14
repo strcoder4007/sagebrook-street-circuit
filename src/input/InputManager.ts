@@ -5,6 +5,10 @@ const DEFAULT_BINDINGS: Readonly<Record<string, readonly string[]>> = {
   steerRight: ['KeyD', 'ArrowRight'],
   nitrous: ['ShiftLeft', 'ShiftRight'],
   handbrake: ['Space'],
+  pause: ['KeyP'],
+  restart: ['KeyR'],
+  lookBack: ['KeyB'],
+  mute: ['KeyM'],
 };
 
 export interface PointerDelta {
@@ -23,7 +27,6 @@ export class InputManager {
   private readonly codeToActions = new Map<string, string[]>();
   private readonly pressedCodes = new Set<string>();
   private readonly justPressedCodes = new Set<string>();
-  private readonly mouseButtons = new Set<number>();
 
   private pointerDeltaX = 0;
   private pointerDeltaY = 0;
@@ -79,10 +82,6 @@ export class InputManager {
       if (this.justPressedCodes.has(codes[i]!)) return true;
     }
     return false;
-  }
-
-  isMouseDown(button: number): boolean {
-    return this.mouseButtons.has(button);
   }
 
   get isPointerLocked(): boolean {
@@ -149,7 +148,6 @@ export class InputManager {
   private resetState(): void {
     this.pressedCodes.clear();
     this.justPressedCodes.clear();
-    this.mouseButtons.clear();
     this.dragging = false;
     this.dragButton = -1;
     this.pointerDeltaX = 0;
@@ -181,7 +179,6 @@ export class InputManager {
   };
 
   private onMouseDown = (event: MouseEvent): void => {
-    this.mouseButtons.add(event.button);
     if (this.pointerLocked) return;
     if (event.button !== 0 && event.button !== 2) return;
     this.dragging = true;
@@ -213,7 +210,6 @@ export class InputManager {
   };
 
   private onMouseUp = (event: MouseEvent): void => {
-    this.mouseButtons.delete(event.button);
     if (!this.dragging || event.button !== this.dragButton) return;
 
     const wasClick = this.dragDistance < 5 && event.button === 0;

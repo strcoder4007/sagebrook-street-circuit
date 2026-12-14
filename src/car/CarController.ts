@@ -2,21 +2,38 @@ import type { InputManager } from '../input/InputManager';
 
 /** Camera-independent driver inputs for one fixed simulation step. */
 export interface CarControls {
-  throttle: boolean;
-  brake: boolean;
-  steerLeft: boolean;
-  steerRight: boolean;
+  /** Accelerator pedal 0..1 (keyboard is 0/1, gamepad trigger is analog). */
+  throttle: number;
+  /** Brake / reverse pedal 0..1. */
+  brake: number;
+  /** Steering axis -1 (right) .. +1 (left). */
+  steer: number;
   handbrake: boolean;
   nitrous: boolean;
 }
 
-/** Translates named input actions into vehicle controls. No vehicle or camera coupling. */
+const STICK_DEADZONE = 0.12;
+
+function triggerValue(value: number | undefined): number {
+  if (value === undefined || value < 0.05) return 0;
+  return Math.min(1, value);
+}
+
+function stickValue(axis: number | undefined): number {
+  if (axis === undefined || Math.abs(axis) <= STICK_DEADZONE) return 0;
+  const magnitude = (Math.abs(axis) - STICK_DEADZONE) / (1 - STICK_DEADZONE);
+  return Math.sign(axis) * Math.min(1, magnitude);
+}
+
+/**
+ * Merges named keyboard actions with an optional standard-mapping gamepad
+ * (left stick steer, RT throttle, LT brake, A handbrake, X/B nitrous).
+ */
 export class CarController {
   readonly controls: CarControls = {
-    throttle: false,
-    brake: false,
-    steerLeft: false,
-    steerRight: false,
+    throttle: 0,
+    brake: 0,
+    steer: 0,
     handbrake: false,
     nitrous: false,
   };
@@ -28,12 +45,38 @@ export class CarController {
   }
 
   update(): void {
+    const input = this.input;
+    let throttle = input.isDown('accelerate') ? 1 : 0;
+    let brake = input.isDown('brake') ? 1 : 0;
+    let steer = (input.isDown('steerLeft') ? 1 : 0) - (input.isDown('steerRight') ? 1 : 0);
+    let handbrake = input.isDown('handbrake');
+    let nitrous = input.isDown('nitrous');
+
+    const pads = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : null;
+    if (pads) {
+      let pad: Gamepad | null = null;
+      for (let i = 0; i < pads.length; i++) {
+        const candidate = pads[i];
+        if (candidate && candidate.connected) {
+          pad = candidate;
+          break;
+        }
+      }
+      if (pad) {
+        throttle = Math.max(throttle, triggerValue(pad.buttons[7]?.value));
+        brake = Math.max(brake, triggerValue(pad.buttons[6]?.value));
+        const padSteer = -stickValue(pad.axes[0]);
+        if (Math.abs(padSteer) > Math.abs(steer)) steer = padSteer;
+        handbrake = handbrake || Boolean(pad.buttons[0]?.pressed);
+        nitrous = nitrous || Boolean(pad.buttons[2]?.pressed || pad.buttons[1]?.pressed);
+      }
+    }
+
     const controls = this.controls;
-    controls.throttle = this.input.isDown('accelerate');
-    controls.brake = this.input.isDown('brake');
-    controls.steerLeft = this.input.isDown('steerLeft');
-    controls.steerRight = this.input.isDown('steerRight');
-    controls.handbrake = this.input.isDown('handbrake');
-    controls.nitrous = this.input.isDown('nitrous');
+    controls.throttle = throttle;
+    controls.brake = brake;
+    controls.steer = steer;
+    controls.handbrake = handbrake;
+    controls.nitrous = nitrous;
   }
 }

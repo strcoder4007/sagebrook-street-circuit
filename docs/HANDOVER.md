@@ -4,105 +4,140 @@
 
 | Item | State |
 | --- | --- |
-| Game | Third-person Hilux time trial, “Sagebrook Street Circuit” |
-| Stack | Three.js 0.187, TypeScript 7, Vite 8, no runtime dependencies beyond Three.js |
-| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (public, `main`) |
+| Game | **Sagebrook Street Circuit** — 3-lap Hilux street race against 3 AI rivals on a 12-street London grid |
+| Stack | Three.js 0.187, TypeScript 7, Vite 8, Vite/Playwright dev tooling only |
+| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) |
+| World | 710 m orthogonal grid, 12 right-angle corners, 22 terrace rows / **148 townhouses**, **92 trees**, lamps, benches, bins, post boxes, bollards, bus shelter, start gantry |
+| Handling | Ramped pedals, realistic acceleration/braking, throttle-gated nitrous, velocity-vector drift |
+| Race flow | 3-2-1-GO countdown, 3 laps, position, S1/S2 sectors, finish overlay, `R` restart, `P` pause, best lap in `localStorage` |
+| Audio | Procedural Web Audio engine/tyres/nitrous/kerb/beeps/chimes, `M` mute |
 | Build | `npm run build` passes (Vite advisory chunk-size warning only) |
-| Unit tests | `npm run test:unit` — 3/3 passed |
-| Browser tests | `npm run test:e2e` — 8/8 passed in Google Chrome via Playwright; no console errors/warnings |
-| Verification images | 14 PNGs in `screenshots/` |
+| Unit tests | `npm run test:unit` — **13/13 passed** |
+| Browser tests | `npm run test:e2e` — **13/13 passed** in installed Google Chrome, no console errors/warnings |
+| Screenshots | 17 verification PNGs in `screenshots/` |
 
-## What changed from the previous RPG pass
+## What changed in this pass
 
-The earlier prototype was a third-person on-foot RPG with a village and (from a parallel session) extra houses, roads, trees and countryside details. This revision intentionally pivots the playable experience:
+This pass implemented the review backlog and the follow-up world direction (“way more houses and trees; road in grids like London streets”):
 
-- Removed: procedural humanoid, player movement/jump/sprint, RPG HUD, old country road layout, scattered village houses and extra village dressing modules.
-- Added: procedural Hilux model, vehicle physics, nitrous system, closed 518 m street circuit, strict four-corner road confinement, terraced London-style townhouse rows (44 units in 8 rows), pavement/kerb/double-yellow markings, start gantry, lamps/trees, time-trial HUD and `LapTracker`.
-- Kept/reused: fixed-timestep `GameLoop`, `Renderer`, `SceneManager`, `Environment` sky/fog/sun/shadow rig, `Terrain` height field, `InputManager` (bindings changed), `MathUtils`, debug API pattern, Vite/TypeScript/Playwright setup.
-- Added handover material: `AGENTS.md`, `docs/ARCHITECTURE.md`, this file, refreshed `README.md`.
+### Driving feel
+- **Braking:** `brakeDeceleration` 20 → **9.5 m/s²** (≈0.97 g); 100–0 km/h now ≈41–43 m with pedal ramp (measured in E2E and unit tests).
+- **Acceleration:** `engineAcceleration` 8.4 → **3.0 m/s²**, giving 0–100 km/h ≈11 s; high-speed thrust visibly tapers (unit + E2E tested).
+- **Pedal ramps:** `throttleAmount`/`brakeAmount` are ramped (0.22 s / 0.14 s rise, faster releases). Gamepad RT/LT are analog too.
+- **Nitrous:** only works with throttle (and not while braking/reversing); expressed as seconds: 4.5 s usable, 16 s recharge after a 1.2 s delay. Empty tank + Shift does nothing.
+- **W+S:** brake wins (throttle target forced to 0, brake force applies).
+- **Kerb contact:** scrub reduced to 0.04–0.35% per step, outward lateral velocity is gently reflected (0.28 restitution) and yaw is nudged back toward the road. Camera shake + kerb audio rumble added.
+- **Steering authority:** `lateralAccelLimit` 14 → **26 m/s²**, lock ≈5° at 30 m/s (was 2.7°), max lock 0.58 rad low speed.
+- **Slip/drift:** car now carries a world velocity vector; momentum is re-projected after each yaw change, with lateral grip decaying it at 10/s (1.9/s with handbrake). Handbrake turns produce real lateral slip (E2E: ~8 m/s lateral vs ~2 m/s normal at 18 m/s).
+- **Visual interpolation:** wheel spin, steering angle, acceleration pitch/roll, brake/reverse lights, flames and clock time are stored in previous/current snapshots and interpolated in `Car.syncModel(alpha, frameDt)`.
 
-## First 15 minutes for a new owner
+### Race flow, rivals and gameplay
+- **Countdown:** 3 s overlay (3, 2, 1, Get ready) with beeps; cars parked until GO, held throttle launches at lights-out. 0.9 s GO! banner.
+- **Laps/finish:** 3 laps; finish overlay shows final position, total time, best lap; car coasts behind the panel. HUD shows `Lap n/3`, `Pn/4`.
+- **Restart/pause:** `R` restarts from grid countdown; `P` toggles pause (clock, cars, countdown and rivals freeze); `M` mutes audio.
+- **Best lap persistence:** saved under `localStorage["sagebrook-street-circuit-best-lap-v1"]` on a faster lap/finish, loaded on page start, preserved on restart. E2E covers finish → save → reload.
+- **Sectors:** S1/S2 split times recorded at 1/3 and 2/3 lap progress and shown in the timing card.
+- **Opponents:** 3 AI rivals (`Rival.ts`) in blue/yellow/green Hiluxes; follow the grid at ±1.6 m lanes, brake for every 90° corner, race 3 laps with their own pace/finish times. Live/final position is ranked by distance and finish time. No car-to-car collision physics.
+- **Track variety / new world:** the oval is replaced by a 12-street horizontal/vertical grid circuit with 12 right-angle corners and jog chicanes; all streets are generated from `STREET_CORNERS`.
+- **Way more world:** 22 packed terrace rows (148 units) cover every street edge within inner/outer corner clearances; 92 plane trees are scattered in back gardens/blocks/corners; lamps line both pavements; benches, bins, pillar boxes, bollards and a bus shelter add street life. None of the furniture has colliders (the car stays on the road anyway).
+- **Gamepad:** standard mapping (left stick steer, RT throttle, LT brake, A handbrake, X/B nitrous) merged with keyboard controls.
+- **Look-back:** hold `B` to swing the chase camera in front of the car; release to return behind.
 
-1. Clone the repo and run `npm install`, `npm run dev`. Open http://127.0.0.1:5173.
-2. Read [AGENTS.md](../AGENTS.md) (invariants + change map) and skim [docs/ARCHITECTURE.md](ARCHITECTURE.md).
-3. Drive one lap with `W`, `A/D`, `Shift`, wheel zoom, and click-drag camera orbit. Inspect the car by orbiting while stationary.
-4. Run `npm run build`, `npm run test:unit`, `npm run test:e2e`.
-5. Open `src/config.ts` and `src/car/Car.ts` first for handling changes; `src/world/World.ts` + `Track.ts` for layout changes.
+### Audio and feedback
+- **Procedural audio** (`src/audio/GameAudio.ts`): engine saw/square through low-pass driven by speed/throttle, tyre squeal from lateral slip, nitrous whoosh, kerb rumble from edge contact, countdown/GO beeps and lap/finish chimes. Lazy AudioContext unlock on first key/pointer; graceful failure.
+- **Feedback:** kerb impact camera shake, HUD blue/orange boost vignette, exhaust flames, FOV kick, nitro gauge states.
 
-## Verification highlights
+### Visuals, performance and robustness
+- **Fog is now applied** (`scene.fog = Fog(fogColor, 48, 158)`) and ends before the terrain edge can show from the grid/camera envelope.
+- **Environment map:** PMREM `RoomEnvironment` applied via `scene.environment` (intensity 0.38) so paint, chrome, glass and rims pick up reflections.
+- **Camera:** near plane 0.1 → 0.3, minimum collision distance 0.45, look-ahead shortens when zooming in so the whole Hilux stays in frame.
+- **Shadows:** extent ±46 → **±74 m**, far 230, map 2048 (1024 on low quality).
+- **Ground:** procedural tarmac noise texture with world-space UVs; band tint variation reduced; soft contact shadows under every car and terrace footprint.
+- **Performance:** `mergeStaticGroup()` bakes all terrace geometry into ~25 material/geometry buckets, Streetscape into a handful of meshes, and each `CarModel`'s ~120 static body parts into material buckets. Draw calls on the grid fell from ~1,300+ to **~555–650** with 4 cars; HUD `backdrop-filter` blurs removed. `?quality=low` uses no MSAA, pixel ratio cap 1 and 1024² shadows.
+- **HUD accessibility:** labels raised to 11–12.5 px with higher contrast/opacity; larger keycaps; overlay text is large and high contrast.
+- **WebGL fallback:** startup failure renders a `.fatal` card explaining WebGL 2/hardware acceleration instead of a blank page.
+- **Debug API is DEV-only:** `window.__game` is no longer attached in production builds.
 
-- **Load**: no browser errors/warnings; 8 rows / 44 units / 8 colliders; initial 1440×900 canvas; chase camera begins directly behind the Hilux looking 2.2 m ahead; HUD values initialised.
-- **Longitudinal feel**: launch samples show acceleration tapering from ~8.4 m/s² to <4.2 m/s² at 35+ m/s; coasting decelerates gently; service braking averages ~20 m/s² in a smooth window, stops near zero before reverse engages, then gear `R` and reverse lights show.
-- **Nitrous**: speed climbs past the natural 43 m/s ceiling to >44 m/s while boosting, tank drains, FOV rises above 63°, HUD shows `Boosting`/active styling, flames render; tank recharges after release; empty tank cannot boost.
-- **Road confinement**: missed-corner at 30 m/s and deliberate hard-right scrape both keep `cornerLateralMax ≤ 5.704 m` against the 5.7 m limit for every sample, trigger edge contact, and never produce invalid positions.
-- **Camera**: stationary rig range <0.002 m; yaw follows the car through a left turn while remaining behind; stationary pivot matches look-ahead target; click-drag and pointer-lock orbits work; pitch clamps at 0.07 / 1.05 rad; wheel zoom reaches 14 m and 5 m without leaving terrain clearance; boom pulls in outside the south-outer terrace collider and recovers; manual orbit recentres while driving.
-- **Stall clamp**: a 0.9 s main-thread block moves the car only a bounded catch-up amount (<0.75 m) and controls remain responsive.
-- **Responsive layout**: 1440×900 → 960×600 → 780×1000 → restored; camera aspect, canvas bounds, car framing and non-overlapping HUD panels verified.
+### Code, tests and docs
+- **Unit tests:** now 13 tests across `driveMath.test.ts`, `lapTracker.test.ts`, `trackConstraint.test.ts`, run via `npm run test:unit` (`node --test tests/unit/*.test.ts`). E2E matches `**/*.spec.ts`; `npm test` runs both.
+- **Cleanup:** removed unused `InputManager.isMouseDown`/mouse-button set, `Terrain.getSurfaceHeightAt` and grid cache, `SceneManager.remove`, `ThirdPersonCamera.currentDistance`; replaced nitro capacity/drain constants with seconds.
+- **Documentation:** README, AGENTS, ARCHITECTURE and this file fully rewritten for the grid racing build.
 
-See `tests/game.spec.ts` and `tests/unit/lapTracker.test.ts` for exact assertions.
+## Verification summary
+
+- `npm run test:unit` — **13/13**
+  - 0–100 km/h with natural curve: >10 s; brake distance ≈40 m; pedal ramps ramp/release; steering lock at 30 m/s >4° with ≥24 m/s² authority; nitrous/coast/reverse math.
+  - Lap arming, beginRace, 3-lap finish, sector splits, best-lap reset/persistence, reverse-over-line guard.
+  - Grid has 12 orthogonal edges + 12 corners; all four corners stay within the 5.7 m limit across 30+ poses at street edges/90° corners; progress round-trips all corners.
+- `npm run test:e2e` — **13/13** in Google Chrome via Playwright
+  1. Load: world counts, low draw calls (<900), countdown grid, rivals present, HUD/sector/position markup, chase pose, showcase screenshots.
+  2. Countdown holds grid under held W; GO overlay; clock and rivals released; HUD updates.
+  3. Pedal ramp sampling, launch accel ≈3 m/s², speed after 2 s, coasting gentleness, high-speed taper, W+S brake-wins; driving screenshot.
+  4. 100→0 km/h in 2.5–3.7 s over 37–52 m, decel windows 8.6–10.4 m/s², stop then reverse gear/R; reversing screenshot.
+  5. Shift-only does nothing; W+Shift boosts, drains, raises FOV, flame/vignette/HUD states; gradual recharge; empty tank cannot boost.
+  6. Handbrake drift lateral slip >4.5 m/s and >2.2× normal cornering slip; still on asphalt.
+  7. Missed 90° corner + hard kerb scrape + shallow 10° scrape: `cornerLateralMax ≤ 5.705`, edge contact occurs, shallow scrape retains >17.5 m/s.
+  8. Pause freezes clock/car; resume continues; R restarts countdown; armFinalLap + drive across line finishes, saves best, shows FINISH/P1 overlay; reload restores best from localStorage.
+  9. Camera stationarity, follow, look-back, drag orbit, pitch clamps, zoom 14/5, obstruction outside `terrace-11-right`, recentre, pointer lock + unlock.
+  10. 0.9 s stall moves the car only a bounded catch-up amount (<1.1 m); handbrake still stops afterwards.
+  11. Resize 1440×900 → 960×600 → 780×1000 → restored with HUD panels non-overlapping and car framed.
+  12. `?quality=low` reports low quality/pixel ratio.
+  13. WebGL denial shows the `.fatal` fallback and no `window.__game`.
+- `npm run build` — passes; only the known >500 kB Three.js chunk advisory.
+- 17 screenshots generated fresh in `screenshots/`.
+
+## Deliberately deferred (not done in this pass)
+
+| Item | Why / suggested approach |
+| --- | --- |
+| Ghost car | Medium/big: record normalized best-lap samples (time, progress, lateral, yaw, wheelSpin, steer) to localStorage and replay with a translucent CarModel. Sectors + best-lap storage are already in place. |
+| Full key-rebinding UI | `InputManager.bind()` exists and is documented; a settings overlay + persisted JSON is the remaining work. |
+| Real GLB Hilux | Needs an external/licensed model asset; keep `applyState`/`resetPose` + `paintColor` seam. |
+| Skid marks / tyre smoke / kerb sparks | `lateralSpeed`, `edgeContact`, `kerbImpact` are exposed; add a pooled Points/instanced FX system. Currently feedback is audio + camera shake + vignette. |
+| Car-to-car collisions | Rivals are kinematic and pass-through with the player. Add a contact resolver or physics adapter; current ranking/lap logic already supports it. |
+| Skid/speed-streak lines | Vignette done; optional speed-line overlay not built. |
+| Street props with physics / parked cars | Furniture is visual only and merged; no colliders. No parked cars added. |
+| Touch/mobile controls, gamepad menus | Keyboard + gamepad driving only. |
+| CI browser matrix | Local Chrome tests pass; add GitHub Actions with bundled Chromium for Linux. |
+| Centralised geometry/material helper | `TownhouseKit`, `Streetscape`, and `CarModel` still each own similar box/material helpers for their distinct caching/key needs. Functional, low urgency. |
+
+## Rival AI notes / risks
+
+- Rivals are simulated kinematically on Track frames (not full Car physics), so they always stay on the road and never get stuck on kerbs. They slow to ~12–15 m/s for all 12 grid corners; top speeds 38–42.7 m/s depending on pace.
+- They do not collide with each other or the player. A player can drive through a rival visually; ranking is based on distance/finish time.
+- Rivals freeze when the player finishes. If a rival had already finished earlier, its finish time counts ahead of the player.
+- Only the first corner approach was observed in a throttled headless soak; full 3-lap AI pacing is arithmetic from the progress model rather than a wall-clock E2E test. If you change `STREET_CORNERS`, corner lengths, or rival pace, do a full-race soak in a foreground browser.
+
+## Tuning cheat sheet (`src/config.ts`)
+
+| Want to change | Values |
+| --- | --- |
+| Top speed / acceleration | `car.maxSpeed` (43 m/s), `car.engineAcceleration` (3.0), `car.engineAcceleration` scaling |
+| Brake bite / distance | `car.brakeDeceleration` (9.5), `car.brakeRiseTime` |
+| Pedal feel | `car.throttleRiseTime`/`throttleFallTime`, `brakeRiseTime`/`brakeFallTime` |
+| Coasting | `car.coastDeceleration`, `car.coastDrag` |
+| Steering / grip | `car.maxSteerAngle`, `lateralAccelLimit` (26), `steerSharpness`, `steerReturnSharpness` |
+| Drift | `car.lateralGrip` (10), `car.handbrakeLateralGrip` (1.9), `handbrakeYawBoost` (1.3), `handbrakeDeceleration` (5.5) |
+| Nitrous | `nitroAcceleration` (5.8), `nitroMaxSpeed` (55), `nitroDurationSeconds` (4.5), `nitroRechargeSeconds` (16), `nitroRegenDelay` (1.2) |
+| Kerbs | `edgeScrubMin/Max/Scale`, `kerbBounceRestitution` (0.28), `kerbYawNudge` (2.2) |
+| Race | `race.laps` (3), `countdownSeconds`, `goBannerSeconds`, `rivals[]` (name/color/startBack/lateral/pace) |
+| Camera | `camera.fov`, `speedFovBoost`, `nitroFovKick`, `lookAhead`, `initialDistance`, `minDistance`, `maxDistance`, `manualLookHold`, `recenterSharpness`, `kerbShake`, `near` |
+| World/fog/shadow | `world.fogNear/fogFar` (48/158), `townPadRadius`, `track.halfWidth`, `sidewalkWidth`, `kerbWidth`; Environment constants `SHADOW_EXTENT` (74), map size via quality |
+| HUD/world colors | `Track.ts` asphalt/yellow/checker colors, `Townhouse.ts` `TOWNHOUSE_PALETTES`, `CarModel` material colors |
+
+When changing `track.halfWidth`, track fencing, terrace constants or row packing, update the mirrored constants in tests (`ROAD_HALF_WIDTH = 5.8`, `EDGE_MARGIN = 0.1`, `SOUTH_STREET_Z = 55`, `PIVOT_LOOK_AHEAD = 2.2`) and re-run unit + E2E. Better: export/read them from config in tests if you tune frequently.
 
 ## Deployment
-
-The game is a static single-page app after build:
 
 ```bash
 npm ci
 npm run build
-# deploy dist/ to any static host (GitHub Pages, Netlify, Cloudflare Pages, S3, ...)
+# deploy dist/ to any static host
 ```
 
-`vite.config` is intentionally absent; defaults work. `index.html` references `/src/main.ts` in dev, Vite rewrites hashed assets in `dist/`. There is no backend, auth, analytics, env var or runtime network request. Vite's default `base: '/'` is fine for root domains; set `base` in a new `vite.config.ts` if hosting under a sub-path such as GitHub Pages project pages.
-
-## Tuning cheat sheet (`src/config.ts`)
-
-| Want to change | Value(s) |
-| --- | --- |
-| Natural top speed | `car.maxSpeed` (m/s), `engineAcceleration` |
-| Launch punch | `car.engineAcceleration` |
-| Braking distance / bite | `car.brakeDeceleration`, `handbrakeDeceleration` |
-| Coasting drag | `car.coastDeceleration`, `car.coastDrag` |
-| Steering agility / stability | `car.maxSteerAngle`, `lateralAccelLimit`, `steerSharpness`, `wheelbase` |
-| Nitrous | `nitroAcceleration`, `nitroMaxSpeed`, `nitroDrainPerSecond`, `nitroRegenPerSecond`, `nitroRegenDelay` |
-| Edge scrub | `edgeScrubScale`, `edgeScrubMin`, `edgeScrubMax` |
-| Road width / pavements | `track.halfWidth` (also affects `ROW_OFFSET` and placement), `sidewalkWidth`, `kerbWidth` |
-| Car start position | `car.startOffset`, `car.startLateral` |
-| Camera framing/FOV | `camera.fov`, `lookAhead`, `targetHeight`, `initialDistance`, `minDistance`, `maxDistance`, `initialElevation` |
-| Camera responsiveness | `followSharpness`, `yawFollowSharpness`, `zoomSharpness`, `manualLookHold`, `recenterSharpness` |
-| Town size / hills | `world.townPadRadius`, `townPadBlend`, `fogNear`, `fogFar` |
-| Simulation | `loop.fixedDelta`, `maxFrameTime`, `maxSubSteps` |
-
-When changing `track.halfWidth`, terrain pad or terrace dimensions, re-check row spans in `World.ROW_LAYOUT` and the test constants (`ROAD_HALF_WIDTH = 5.8`, `EDGE_MARGIN = 0.1`, `PIVOT_LOOK_AHEAD = 2.2` in `tests/game.spec.ts`). Better: export/read them from config in tests if you expect to tune frequently.
-
-## Known limitations
-
-- **Vehicle model**: detailed and recognisable but still a stylised procedural low-poly pickup. Not CAD-accurate, no interior beyond tinted glass, no door/steering wheel animation, fixed orange paint. The chrome emblem approximates the Toyota oval motif.
-- **Driving**: scalar-speed bicycle model, no tyre slip/drift simulation, no damage, no gears with shift logic (gear is a ratio-based display), no engine/tyre audio, no terrain/banking. Guardrail-like edge confinement is intentional.
-- **World**: town is flat and finite; houses are visual + camera obstacles, not enterable; no pedestrians, traffic, police, opponents, minimap, checkpoints, ghosts, weather or night.
-- **Controls**: keyboard + mouse only; no gamepad or touch controls. Pointer lock depends on browser support; drag fallback always works.
-- **Lap logic**: time trial only; lap completion requires −0.8 loop progress, and debug teleports reset the lap session. No persistence of best times across reloads.
-- **Testing**: browser suite targets installed Google Chrome on macOS (headless) through Playwright. It has not been run on Firefox, Safari, Linux/Windows or mobile devices. Rendering assumptions: WebGL2.
-- **Bundle**: single Three.js chunk ~630 kB minified (~163 kB gzip); Vite prints an advisory >500 kB warning.
-- **Debug API**: `window.__game` is always attached, including production builds. It is read-mostly plus teleport helpers; strip it in `main.ts` if shipping a competitive build.
-
-## Recommended next steps
-
-1. **Audio** — procedural Web Audio engine (RPM from speed/gear), nitrous hiss, tyre/kerb scrub, lap chime; unlock on first key press.
-2. **Race structure** — 3-lap countdown/start state, checkpoint/sector timing, best-time persistence (`localStorage`), restart button and results panel.
-3. **Opponents / ghost** — a rival using the same `CarModel` and track-based AI; a best-lap ghost recorded from interpolated poses.
-4. **World polish** — zebra crossings, traffic lights, red phone boxes/post boxes, a small park bandstand, corner-specific terraces, varied shopfronts.
-5. **Handling depth** — optional traction circle/drift, gear shift torque curves, brake bias, visual steering wheel/driver.
-6. **Input/platform** — gamepad API, touch steering/throttle, remapping screen, settings menu, pause on blur.
-7. **Asset pipeline** — GLB Hilux with named wheel nodes implementing the existing `applyState` interface; optional environment map for paint reflections.
-8. **CI** — GitHub Actions running `npm run build`, `npm run test:unit`, and Playwright with bundled Chromium on Linux (update `playwright.config.js` channel accordingly).
-
-## Assets, licensing and attribution
-
-- All geometry and canvas textures are generated at runtime from code in this repository.
-- Fonts: system font stacks only (`Iowan Old Style`, `Avenir Next`, `SF Mono`/Menlo fallbacks, Georgia/Arial in canvas textures); no font files are bundled.
-- Toyota Hilux is a trademark of Toyota Motor Corporation. This is an unaffiliated fan-made prototype using the name only to describe the procedural vehicle.
-- No third-party art, audio or model assets are included. Three.js is MIT-licensed; Vite, TypeScript, Playwright and type packages are dev tooling.
+Single-page static app; no backend, auth, analytics or env vars. Vite `base` default `/`; add `vite.config.ts` if hosting under a sub-path. Add `?quality=low` for low-power devices (URL query preserved by static hosts).
 
 ## Ownership / credentials
 
-- GitHub repository is owned by `strcoder4007` and was pushed from this machine using the authenticated `gh` CLI. No tokens or secrets are stored in the repository.
-- If transferring ownership, use GitHub's repository transfer or add the new owner as a collaborator/admin; no server-side configuration lives outside the repo.
+- GitHub repository `strcoder4007/sagebrook-street-circuit`, pushed from this machine via authenticated `gh` CLI. No tokens/secrets in the repo. Use GitHub transfer or add a collaborator to hand over.
+- Fan-made prototype; Toyota Hilux is a trademark of Toyota Motor Corporation, used only to describe the procedural vehicle. No third-party art/audio/models bundled.

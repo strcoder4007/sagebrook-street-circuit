@@ -63,6 +63,49 @@ test('a full forward loop completes the lap and records best time', () => {
   assert.equal(tracker.bestLapTime, tracker.lastLapTime);
 });
 
+test('beginRace starts the clock at lights-out and ignores the initial line crossing', () => {
+  const tracker = new LapTracker({ totalLaps: 3 });
+  tracker.reset(0.9908);
+  tracker.beginRace(0.9908);
+  advance(tracker, 0.9908, 0.02, 12);
+  assert.equal(tracker.started, true);
+  assert.equal(tracker.lap, 1);
+  assert.equal(tracker.lastLapTime, null);
+  assert.ok(tracker.currentLapTime > 0);
+});
+
+test('three laps finish the race, sectors split at thirds, and best survives reset', () => {
+  const tracker = new LapTracker({ totalLaps: 3, bestLapTime: 70 });
+  tracker.beginRace(0.01);
+  for (let lap = 1; lap <= 3; lap++) {
+    let progress = advance(tracker, 0.01, 0.5, 10, 0.1);
+    assert.ok(tracker.sectorTimes[0] !== null, 'S1 recorded by mid lap');
+    assert.equal(tracker.sectorTimes[1], null);
+    progress = advance(tracker, progress, 0.98, 10, 0.1);
+    assert.ok(tracker.sectorTimes[1] !== null, 'S2 recorded before the line');
+    advance(tracker, progress, 0.01, 10, 0.1);
+    if (lap < 3) {
+      assert.equal(tracker.lap, lap + 1);
+      assert.ok(tracker.lastLapTime !== null);
+      assert.equal(tracker.finished, false);
+      assert.equal(tracker.sectorTimes[0], null, 'sectors reset for the new lap');
+    }
+  }
+  assert.equal(tracker.lap, 4);
+  assert.equal(tracker.finished, true);
+  assert.ok(tracker.lastLapTime !== null && tracker.bestLapTime !== null);
+  assert.ok(tracker.bestLapTime < 70, 'new best lap replaces stored best');
+
+  const best = tracker.bestLapTime;
+  tracker.reset(0.01);
+  assert.equal(tracker.finished, false);
+  assert.equal(tracker.lap, 1);
+  assert.equal(tracker.currentLapTime, 0);
+  assert.equal(tracker.bestLapTime, best, 'restart keeps the best lap');
+  tracker.setBestLap(null);
+  assert.equal(tracker.bestLapTime, null);
+});
+
 test('reversing over the line cannot start or complete a lap', () => {
   const tracker = new LapTracker();
   tracker.reset(0.99);

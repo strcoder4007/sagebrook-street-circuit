@@ -2,6 +2,7 @@ import {
   AdditiveBlending,
   BoxGeometry,
   CanvasTexture,
+  Color,
   ConeGeometry,
   CylinderGeometry,
   ExtrudeGeometry,
@@ -24,6 +25,7 @@ import {
   type Texture,
 } from 'three';
 import { clamp, damp } from '../utils/MathUtils';
+import { mergeStaticGroup } from '../utils/StaticMerge';
 
 /** Real-world Hilux double-cab proportions used by the procedural model. */
 export const HILUX = {
@@ -44,6 +46,11 @@ export interface CarVisualState {
   reversing: boolean;
   nitroActive: boolean;
   time: number;
+}
+
+export interface CarModelOptions {
+  /** Body paint colour; rivals use blue, yellow and green variants. */
+  paintColor?: number;
 }
 
 const SHELL_PROFILE: readonly (readonly [number, number])[] = [
@@ -148,6 +155,23 @@ function createPlateTexture(text: string): CanvasTexture {
   });
 }
 
+function createContactShadowTexture(): CanvasTexture {
+  return createCanvasTexture(128, 128, (ctx) => {
+    ctx.clearRect(0, 0, 128, 128);
+    const gradient = ctx.createRadialGradient(64, 64, 12, 64, 64, 62);
+    gradient.addColorStop(0, 'rgba(0, 0, 0, 0.72)');
+    gradient.addColorStop(0.58, 'rgba(0, 0, 0, 0.42)');
+    gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.save();
+    ctx.translate(64, 64);
+    ctx.scale(1, 1.25);
+    ctx.translate(-64, -64);
+    ctx.fillStyle = gradient;
+    ctx.fillRect(-16, -40, 160, 208);
+    ctx.restore();
+  });
+}
+
 function createTailgateTexture(): CanvasTexture {
   return createCanvasTexture(512, 128, (ctx) => {
     ctx.clearRect(0, 0, 512, 128);
@@ -177,8 +201,12 @@ export class CarModel {
   private readonly flameGroups: Group[] = [];
   private readonly flameOuterMeshes: Mesh[] = [];
   private readonly flameInnerMeshes: Mesh[] = [];
+  private readonly paintColor: number;
+  private readonly paintDarkColor: Color;
+  private readonly contactShadowMaterial: MeshBasicMaterial;
 
   private readonly geometries: BufferGeometry[] = [];
+  private readonly mergedGeometries: BufferGeometry[] = [];
   private readonly materials: Material[] = [];
   private readonly textures: Texture[] = [];
 
@@ -222,8 +250,10 @@ export class CarModel {
   private pitch = 0;
   private roll = 0;
 
-  constructor() {
+  constructor(options: CarModelOptions = {}) {
     this.root.name = 'ToyotaHilux';
+    this.paintColor = options.paintColor ?? 0xdc5521;
+    this.paintDarkColor = new Color(this.paintColor).multiplyScalar(0.84);
 
     this.unitBox = this.trackGeometry(new BoxGeometry(1, 1, 1));
     this.unitCylinder = this.trackGeometry(new CylinderGeometry(1, 1, 1, 10));
@@ -242,6 +272,23 @@ export class CarModel {
     this.bodyPivot.add(this.body);
 
     this.createMaterials();
+    // Soft dark blob under the truck adds grounding beyond the directional shadow.
+    const shadowTexture = this.canvasTexture(createContactShadowTexture());
+    this.contactShadowMaterial = this.basic(
+      new MeshBasicMaterial({
+        map: shadowTexture,
+        transparent: true,
+        depthWrite: false,
+        toneMapped: false,
+        opacity: 0.55,
+      }),
+    );
+    const contactShadow = this.addMesh(this.root, this.unitPlane, this.contactShadowMaterial, 0, 0.022, 0, -Math.PI / 2, 0, 0);
+    contactShadow.scale.set(4.9, 6.9, 1);
+    contactShadow.castShadow = false;
+    contactShadow.receiveShadow = false;
+    contactShadow.renderOrder = 1;
+
     this.buildBodyShell();
     this.buildGreenhouse();
     this.buildCargoBed();
@@ -249,7 +296,24 @@ export class CarModel {
     this.buildRearFascia();
     this.buildSideDetails();
     this.buildWheels();
+    // Bake the 120+ static body parts into a few material-bucketed meshes;
+    // wheels and exhaust flames stay separate because they animate.
+    this.mergedGeometries.push(...mergeStaticGroup(this.body));
     this.buildExhaustFlames();
+    this.resetPose();
+  }
+
+  /** Clears transient wheel/steer/lean state, e.g. after a debug teleport or restart. */
+  resetPose(): void {
+    this.pitch = 0;
+    this.roll = 0;
+    this.bodyPivot.position.y = 0.6;
+    this.bodyPivot.rotation.set(0, 0, 0);
+    for (const steer of this.frontSteerGroups) steer.rotation.y = 0;
+    for (const spin of this.wheelSpinGroups) spin.rotation.x = 0;
+    for (const group of this.flameGroups) group.visible = false;
+    this.tailLight.emissiveIntensity = 0.35;
+    this.reverseLight.emissiveIntensity = 0;
   }
 
   applyState(state: CarVisualState, dt: number): void {
@@ -287,6 +351,8 @@ export class CarModel {
   dispose(): void {
     this.root.removeFromParent();
     this.root.clear();
+    for (const geometry of this.mergedGeometries) geometry.dispose();
+    this.mergedGeometries.length = 0;
     for (const geometry of this.geometries) geometry.dispose();
     for (const material of this.materials) material.dispose();
     for (const texture of this.textures) texture.dispose();
@@ -332,8 +398,8 @@ export class CarModel {
   }
 
   private createMaterials(): void {
-    this.paint = this.standard(0xdc5521, 0.34, 0.28);
-    this.paintDark = this.standard(0xbf471c, 0.4, 0.24);
+    this.paint = this.standard(this.paintColor, 0.34, 0.28);
+    this.paintDark = this.standard(this.paintDarkColor, 0.4, 0.24);
     this.blackTrim = this.standard(0x1c1f22, 0.72, 0.05);
     this.darkSteel = this.standard(0x30353a, 0.5, 0.32);
     this.steel = this.standard(0xc2c7cc, 0.3, 0.35);

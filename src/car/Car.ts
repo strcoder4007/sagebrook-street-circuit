@@ -6,9 +6,17 @@ import {
   type RoadContact,
   type Track,
 } from '../world/Track';
-import { clamp, damp, lerp, lerpAngle } from '../utils/MathUtils';
-import { CarModel } from './CarModel';
+import { clamp, damp, dampAngle, lerp, lerpAngle } from '../utils/MathUtils';
+import { CarModel, type CarVisualState } from './CarModel';
 import type { CarControls } from './CarController';
+import {
+  coastDecelAtSpeed,
+  engineAccelAtSpeed,
+  maxSteerAtSpeed,
+  nitroAccelAtSpeed,
+  pedalStep,
+  reverseAccelAtSpeed,
+} from './driveMath';
 
 export interface CarResetOptions {
   lateral?: number;
@@ -18,10 +26,29 @@ export interface CarResetOptions {
   nitro?: number;
 }
 
+function createVisualState(): CarVisualState {
+  return {
+    speed: 0,
+    steeringAngle: 0,
+    wheelSpin: 0,
+    longitudinalAccel: 0,
+    lateralAccel: 0,
+    braking: false,
+    reversing: false,
+    nitroActive: false,
+    time: 0,
+  };
+}
+
 /**
- * Arcade-simulation car: speed-based longitudinal dynamics, speed-sensitive
- * bicycle steering, nitrous tank, and strict road confinement through Track.
- * It knows nothing about input devices or camera implementation.
+ * Arcade-simulation pickup:
+ * - ramped throttle/brake pedals and tapering engine thrust,
+ * - a world-space velocity vector with separate longitudinal/lateral grip
+ *   (handbrake lowers rear grip, so momentum carries into a drift),
+ * - nitrous that only works while the throttle is applied,
+ * - kerb contact with a small bounce, yaw alignment and gentle speed scrub,
+ * - four-corner road confinement through Track.
+ * Visual wheel/steer/lean state is stored per step and interpolated in syncModel.
  */
 export class Car {
   readonly position = new Vector3();
@@ -30,9 +57,17 @@ export class Car {
 
   yaw = 0;
   previousYaw = 0;
+  /** Signed longitudinal speed in m/s (the component along the car's nose). */
   speed = 0;
+  /** World planar velocity (m/s). */
+  velocityX = 0;
+  velocityZ = 0;
+  /** Velocity component toward the car's right, m/s (positive = sliding right). */
+  lateralSpeed = 0;
   steeringAngle = 0;
   wheelSpin = 0;
+  throttleAmount = 0;
+  brakeAmount = 0;
 
   nitroTank = 1;
   nitroActive = false;
@@ -45,16 +80,22 @@ export class Car {
   tangentYaw = 0;
   cornerLateralMax = 0;
   edgeContact = false;
+  kerbImpact = 0;
   longitudinalAccel = 0;
   lateralAccel = 0;
+  /** Actual distance travelled since reset, metres (for race ranking). */
+  distance = 0;
 
   private readonly contact: RoadContact = createRoadContact();
   private readonly frame = createTrackFrame();
+  private readonly previousVisual: CarVisualState = createVisualState();
+  private readonly currentVisual: CarVisualState = createVisualState();
+  private readonly renderVisual: CarVisualState = createVisualState();
   private nitroRegenTimer = 0;
   private time = 0;
 
-  constructor(track: Track, startProgress: number, startLateral: number) {
-    this.model = new CarModel();
+  constructor(track: Track, startProgress: number, startLateral: number, paintColor?: number) {
+    this.model = new CarModel(paintColor === undefined ? {} : { paintColor });
     this.reset(track, startProgress, { lateral: startLateral, speed: 0, nitro: 1 });
   }
 
@@ -65,17 +106,16 @@ export class Car {
   get gear(): string {
     if (this.speed < -0.3) return 'R';
     if (this.speed < 0.3) return 'N';
-    const max = CONFIG.car.maxSpeed;
-    const ratio = this.speed / max;
-    if (ratio < 0.17) return '1';
-    if (ratio < 0.34) return '2';
-    if (ratio < 0.52) return '3';
-    if (ratio < 0.7) return '4';
-    if (ratio < 0.86) return '5';
+    const ratio = this.speed / CONFIG.car.maxSpeed;
+    if (ratio < 0.14) return '1';
+    if (ratio < 0.28) return '2';
+    if (ratio < 0.45) return '3';
+    if (ratio < 0.63) return '4';
+    if (ratio < 0.82) return '5';
     return '6';
   }
 
-  /** Place the car on the road with zeroed dynamics; used at startup and by debug teleport. */
+  /** Place the car on the road with zeroed dynamics; used at startup, restart and debug teleport. */
   reset(track: Track, progress: number, options: CarResetOptions = {}): void {
     const cfg = CONFIG.car;
     const lateral = options.lateral ?? 0;
@@ -87,19 +127,26 @@ export class Car {
     this.yaw = this.frame.yaw + (options.yawOffset ?? 0);
     this.previousYaw = this.yaw;
     this.speed = speed;
+    this.velocityX = Math.sin(this.yaw) * speed;
+    this.velocityZ = Math.cos(this.yaw) * speed;
+    this.lateralSpeed = 0;
     this.steeringAngle = 0;
     this.wheelSpin = 0;
+    this.throttleAmount = 0;
+    this.brakeAmount = 0;
     this.longitudinalAccel = 0;
     this.lateralAccel = 0;
     this.braking = false;
     this.reversing = speed < -0.3;
     this.handbrake = false;
     this.edgeContact = false;
+    this.kerbImpact = 0;
+    this.distance = 0;
+    this.time = 0;
     this.nitroActive = false;
     this.nitroRegenTimer = 0;
     if (options.nitro !== undefined) this.nitroTank = clamp(options.nitro, 0, 1);
 
-    // Keep even debug placements inside the asphalt.
     track.constrainVehicle(this.position, this.yaw, cfg.halfWidth, cfg.halfLength, this.contact);
     this.position.y = track.roadY;
     this.trackProgress = this.contact.progress;
@@ -107,25 +154,43 @@ export class Car {
     this.tangentYaw = this.contact.tangentYaw;
     this.cornerLateralMax = this.contact.cornerLateralMax;
 
-    this.applyModelState(0);
-    this.syncModel(1);
+    this.captureVisual();
+    this.copyVisual(this.previousVisual, this.currentVisual);
+    this.model.resetPose();
+    this.syncModel(1, 0);
   }
 
   fixedUpdate(dt: number, controls: CarControls, track: Track): void {
     const cfg = CONFIG.car;
     this.previousPosition.copy(this.position);
     this.previousYaw = this.yaw;
+    this.copyVisual(this.previousVisual, this.currentVisual);
 
-    const absSpeed = Math.abs(this.speed);
-    const prevSpeed = this.speed;
+    const prevLong = this.speed;
+    const absSpeed = Math.abs(prevLong);
 
-    // --- Steering: full lock at low speed, gentler at speed to limit lateral g. ---
-    const steerInput = (controls.steerLeft ? 1 : 0) - (controls.steerRight ? 1 : 0);
-    const maxSteerAtSpeed = Math.min(
-      cfg.maxSteerAngle,
-      Math.atan((cfg.lateralAccelLimit * cfg.wheelbase) / Math.max(absSpeed * absSpeed, 1e-4)),
+    // ---- Pedal travel: ~0.2 s ramps so keyboard input is not binary ----------
+    // Brake wins when both pedals are pressed (keyboard W+S or gamepad triggers).
+    const brakePedal = clamp(controls.brake, 0, 1);
+    const throttlePedal = brakePedal > 0.001 ? 0 : clamp(controls.throttle, 0, 1);
+    this.throttleAmount = pedalStep(
+      this.throttleAmount,
+      throttlePedal,
+      dt,
+      cfg.throttleRiseTime,
+      cfg.throttleFallTime,
     );
-    let targetSteer = steerInput * maxSteerAtSpeed;
+    this.brakeAmount = pedalStep(
+      this.brakeAmount,
+      brakePedal,
+      dt,
+      cfg.brakeRiseTime,
+      cfg.brakeFallTime,
+    );
+
+    // ---- Steering and yaw ------------------------------------------------
+    const steerInput = clamp(controls.steer, -1, 1);
+    let targetSteer = steerInput * maxSteerAtSpeed(absSpeed);
     if (controls.handbrake && absSpeed > 2) targetSteer *= cfg.handbrakeSteerBoost;
     this.steeringAngle = damp(
       this.steeringAngle,
@@ -134,87 +199,89 @@ export class Car {
       dt,
     );
 
-    // --- Longitudinal forces: tapering engine curve, brakes, reverse, coasting. ---
-    const throttle = controls.throttle && !controls.brake;
-    const serviceBrake = controls.brake && !controls.throttle;
-    const handbrakeActive = controls.handbrake && absSpeed > 0.01;
+    const yawBoost = controls.handbrake && absSpeed > 3 ? cfg.handbrakeYawBoost : 1;
+    const yawRate = (prevLong / cfg.wheelbase) * Math.tan(this.steeringAngle) * yawBoost;
+    this.yaw += yawRate * dt;
+
+    // Re-project existing world momentum onto the new heading. Rotating the
+    // nose converts some longitudinal speed into lateral slip.
+    const fx = Math.sin(this.yaw);
+    const fz = Math.cos(this.yaw);
+    const rx = -Math.cos(this.yaw); // car's right vector
+    const rz = Math.sin(this.yaw);
+    let vLong = this.velocityX * fx + this.velocityZ * fz;
+    let vLat = this.velocityX * rx + this.velocityZ * rz;
+
+    // ---- Longitudinal acceleration ---------------------------------------
+    const handbrakeActive = controls.handbrake && (Math.abs(vLong) > 0.02 || absSpeed > 0.02);
     let accel = 0;
 
-    if (throttle) {
-      if (prevSpeed < -0.3) {
-        accel += cfg.brakeDeceleration;
-      } else {
-        const ratio = clamp(Math.max(prevSpeed, 0) / cfg.maxSpeed, 0, 1);
-        accel += cfg.engineAcceleration * Math.max(0, 1 - ratio * ratio);
-      }
-    } else if (serviceBrake) {
-      if (prevSpeed > 0.3) {
-        accel -= cfg.brakeDeceleration;
-      } else {
-        const reverseRatio = clamp(Math.max(0, -prevSpeed) / cfg.reverseMaxSpeed, 0, 1);
-        accel -= cfg.reverseAcceleration * Math.max(0, 1 - reverseRatio * reverseRatio);
-      }
+    if (brakePedal > 0.001) {
+      // Brake wins over throttle: W+S is treated as a brake pedal, never a coast.
+      if (vLong > 0.3) accel -= this.brakeAmount * cfg.brakeDeceleration;
+      else accel -= this.brakeAmount * reverseAccelAtSpeed(Math.max(0, -vLong));
+    } else if (this.throttleAmount > 0.001) {
+      if (vLong < -0.3) accel += this.throttleAmount * cfg.brakeDeceleration;
+      else accel += this.throttleAmount * engineAccelAtSpeed(Math.max(0, vLong));
     } else if (!handbrakeActive) {
-      // Coasting and engine braking: stronger with speed, never reverses direction.
-      if (absSpeed > 0.001) {
-        accel -= Math.sign(prevSpeed) * (cfg.coastDeceleration + cfg.coastDrag * prevSpeed * prevSpeed);
+      if (Math.abs(vLong) > 0.001) {
+        accel -= Math.sign(vLong) * coastDecelAtSpeed(vLong);
       }
     }
 
-    if (handbrakeActive) {
-      accel -= Math.sign(prevSpeed) * cfg.handbrakeDeceleration;
-    }
+    if (handbrakeActive) accel -= Math.sign(vLong) * cfg.handbrakeDeceleration;
 
-    // Nitrous adds forward thrust with its own higher speed ceiling.
-    const nitroRequested = controls.nitrous && this.nitroTank > 0.001 && !serviceBrake && prevSpeed >= -0.2;
+    // Nitrous is throttle-gated and unavailable while braking/reversing.
+    const nitroRequested =
+      controls.nitrous &&
+      controls.throttle > 0.05 &&
+      brakePedal <= 0.01 &&
+      this.throttleAmount > 0.05 &&
+      this.nitroTank > 0.0005 &&
+      vLong >= -0.2;
     this.nitroActive = nitroRequested;
     if (this.nitroActive) {
-      const boostRatio = clamp(Math.max(prevSpeed, 0) / cfg.nitroMaxSpeed, 0, 1);
-      accel += cfg.nitroAcceleration * Math.max(0, 1 - boostRatio * boostRatio);
+      accel += nitroAccelAtSpeed(Math.max(0, vLong));
     }
 
-    let newSpeed = prevSpeed + accel * dt;
+    let newLong = vLong + accel * dt;
+    const throttleEngaged = brakePedal <= 0.001 && this.throttleAmount > 0.001;
+    const brakeEngaged = brakePedal > 0.001 && this.brakeAmount > 0.001;
 
-    // Smooth zero crossings: braking stops before reverse engages, coasting ends at rest.
-    if (!throttle && !serviceBrake) {
-      if (prevSpeed > 0 && newSpeed < 0) newSpeed = 0;
-      else if (prevSpeed < 0 && newSpeed > 0) newSpeed = 0;
-    } else if (serviceBrake && prevSpeed > 0.3 && newSpeed < 0) {
-      newSpeed = 0;
-    } else if (throttle && prevSpeed < -0.3 && newSpeed > 0) {
-      newSpeed = 0;
+    // Smooth zero crossings so brakes stop before reverse and coasting stops at rest.
+    if (!throttleEngaged && !brakeEngaged) {
+      if (vLong > 0 && newLong < 0) newLong = 0;
+      else if (vLong < 0 && newLong > 0) newLong = 0;
+    } else if (brakePedal > 0.001 && vLong > 0.3 && newLong < 0) {
+      newLong = 0;
+    } else if (throttleEngaged && vLong < -0.3 && newLong > 0) {
+      newLong = 0;
     }
+    newLong = clamp(newLong, -cfg.reverseMaxSpeed, cfg.nitroMaxSpeed);
+    if (Math.abs(newLong) < 0.008 && !throttleEngaged && !brakeEngaged) newLong = 0;
 
-    newSpeed = clamp(newSpeed, -cfg.reverseMaxSpeed, cfg.nitroMaxSpeed);
-    if (Math.abs(newSpeed) < 0.01 && !throttle && !serviceBrake) newSpeed = 0;
-    this.speed = newSpeed;
+    // ---- Lateral grip: normal driving stays planted; handbrake lets the tail slide
+    const grip = controls.handbrake ? cfg.handbrakeLateralGrip : cfg.lateralGrip;
+    let newLat = vLat * Math.exp(-grip * dt);
+    if (Math.abs(newLat) < 0.008) newLat = 0;
 
-    // Nitrous tank: drains while boosting, recharges only after Shift is released.
+    this.velocityX = fx * newLong + rx * newLat;
+    this.velocityZ = fz * newLong + rz * newLat;
+    this.speed = newLong;
+    this.lateralSpeed = newLat;
+
+    // ---- Integrate, then enforce the four-corner road constraint ----------
+    this.position.x += this.velocityX * dt;
+    this.position.z += this.velocityZ * dt;
+
     if (this.nitroActive) {
-      this.nitroTank = Math.max(
-        0,
-        this.nitroTank - (cfg.nitroDrainPerSecond / cfg.nitroCapacity) * dt,
-      );
+      this.nitroTank = Math.max(0, this.nitroTank - dt / cfg.nitroDurationSeconds);
       this.nitroRegenTimer = cfg.nitroRegenDelay;
       if (this.nitroTank <= 0) this.nitroActive = false;
     } else if (!controls.nitrous) {
       if (this.nitroRegenTimer > 0) this.nitroRegenTimer = Math.max(0, this.nitroRegenTimer - dt);
-      else {
-        this.nitroTank = Math.min(
-          1,
-          this.nitroTank + (cfg.nitroRegenPerSecond / cfg.nitroCapacity) * dt,
-        );
-      }
+      else this.nitroTank = Math.min(1, this.nitroTank + dt / cfg.nitroRechargeSeconds);
     }
-
-    // --- Bicycle-model yaw, then integrate and clamp every corner onto the asphalt. ---
-    const speedForTurn = (prevSpeed + this.speed) * 0.5;
-    const yawBoost = controls.handbrake && absSpeed > 3 ? cfg.handbrakeYawBoost : 1;
-    const yawRate = (speedForTurn / cfg.wheelbase) * Math.tan(this.steeringAngle) * yawBoost;
-    this.yaw += yawRate * dt;
-
-    this.position.x += Math.sin(this.yaw) * speedForTurn * dt;
-    this.position.z += Math.cos(this.yaw) * speedForTurn * dt;
 
     track.constrainVehicle(this.position, this.yaw, cfg.halfWidth, cfg.halfLength, this.contact);
     this.position.y = track.roadY;
@@ -222,28 +289,62 @@ export class Car {
     this.trackLateral = this.contact.lateral;
     this.tangentYaw = this.contact.tangentYaw;
     this.cornerLateralMax = this.contact.cornerLateralMax;
-    this.edgeContact = this.contact.correctedAmount > 1e-4;
+    this.kerbImpact = Math.max(0, this.kerbImpact - dt * 4.5);
 
-    if (this.edgeContact) {
+    if (this.contact.correctedAmount > 1e-4) {
+      this.edgeContact = true;
+      const side = Math.sign(this.contact.lateral);
+      let vT =
+        this.velocityX * this.contact.tangentX + this.velocityZ * this.contact.tangentZ;
+      let vR = this.velocityX * this.contact.rightX + this.velocityZ * this.contact.rightZ;
+      const outwardBefore = Math.abs(vR);
+
+      // Reflect the outward component gently off the kerb.
+      if (side > 0 && vR > 0) vR = -vR * cfg.kerbBounceRestitution;
+      else if (side < 0 && vR < 0) vR = -vR * cfg.kerbBounceRestitution;
+
       const scrub = clamp(
         this.contact.correctedAmount * cfg.edgeScrubScale,
         cfg.edgeScrubMin,
         cfg.edgeScrubMax,
       );
-      this.speed *= 1 - scrub;
-      if (Math.abs(this.speed) < 0.03) this.speed = 0;
+      vT *= 1 - scrub;
+      this.velocityX = this.contact.tangentX * vT + this.contact.rightX * vR;
+      this.velocityZ = this.contact.tangentZ * vT + this.contact.rightZ * vR;
+
+      // Nudge the nose toward the street instead of leaving the car pinned sideways.
+      const targetYaw = vT < -0.5 ? this.contact.tangentYaw + Math.PI : this.contact.tangentYaw;
+      this.yaw = dampAngle(this.yaw, targetYaw, cfg.kerbYawNudge, dt);
+
+      const nfx = Math.sin(this.yaw);
+      const nfz = Math.cos(this.yaw);
+      const nrx = -Math.cos(this.yaw);
+      const nrz = Math.sin(this.yaw);
+      this.speed = this.velocityX * nfx + this.velocityZ * nfz;
+      this.lateralSpeed = this.velocityX * nrx + this.velocityZ * nrz;
+      this.kerbImpact = Math.max(
+        this.kerbImpact,
+        clamp(outwardBefore / 8 + this.contact.correctedAmount * 3, 0.08, 1),
+      );
+    } else {
+      this.edgeContact = false;
     }
 
-    this.longitudinalAccel = clamp((this.speed - prevSpeed) / dt, -30, 20);
-    this.lateralAccel = clamp(this.speed * yawRate, -20, 20);
+    this.distance += Math.hypot(
+      this.position.x - this.previousPosition.x,
+      this.position.z - this.previousPosition.z,
+    );
+
+    this.longitudinalAccel = clamp((this.speed - prevLong) / dt, -30, 15);
+    this.lateralAccel = clamp(this.speed * yawRate, -25, 25);
     this.braking =
-      (serviceBrake && this.speed > 0.2) || (controls.handbrake && Math.abs(this.speed) > 0.5);
+      (brakePedal > 0.01 && this.brakeAmount > 0.05 && this.speed > 0.2) ||
+      (controls.handbrake && Math.abs(this.speed) > 0.5);
     this.reversing = this.speed < -0.3;
     this.handbrake = controls.handbrake;
-
-    this.wheelSpin = (this.wheelSpin + (this.speed / cfg.wheelRadius) * dt) % (Math.PI * 2);
+    this.wheelSpin += (this.speed / cfg.wheelRadius) * dt;
     this.time += dt;
-    this.applyModelState(dt);
+    this.captureVisual();
   }
 
   getInterpolatedPosition(alpha: number, out: Vector3): Vector3 {
@@ -258,30 +359,57 @@ export class Car {
     return lerpAngle(this.previousYaw, this.yaw, alpha);
   }
 
-  /** Root transform is render-interpolated; body lean and wheels were set in the fixed step. */
-  syncModel(alpha: number): void {
+  /**
+   * Render-frame sync: root pose, wheel spin, steering and body lean are all
+   * interpolated between fixed steps, so 120/144 Hz displays stay smooth.
+   */
+  syncModel(alpha: number, frameDt: number): void {
     this.getInterpolatedPosition(alpha, this.model.root.position);
     this.model.root.rotation.y = this.getInterpolatedYaw(alpha);
+
+    const prev = this.previousVisual;
+    const curr = this.currentVisual;
+    const out = this.renderVisual;
+    out.speed = lerp(prev.speed, curr.speed, alpha);
+    out.steeringAngle = lerp(prev.steeringAngle, curr.steeringAngle, alpha);
+    out.wheelSpin = lerp(prev.wheelSpin, curr.wheelSpin, alpha);
+    out.longitudinalAccel = lerp(prev.longitudinalAccel, curr.longitudinalAccel, alpha);
+    out.lateralAccel = lerp(prev.lateralAccel, curr.lateralAccel, alpha);
+    out.time = lerp(prev.time, curr.time, alpha);
+    const useCurrent = alpha >= 0.5;
+    out.braking = useCurrent ? curr.braking : prev.braking;
+    out.reversing = useCurrent ? curr.reversing : prev.reversing;
+    out.nitroActive = useCurrent ? curr.nitroActive : prev.nitroActive;
+
+    this.model.applyState(out, frameDt);
   }
 
   dispose(): void {
     this.model.dispose();
   }
 
-  private applyModelState(dt: number): void {
-    this.model.applyState(
-      {
-        speed: this.speed,
-        steeringAngle: this.steeringAngle,
-        wheelSpin: this.wheelSpin,
-        longitudinalAccel: this.longitudinalAccel,
-        lateralAccel: this.lateralAccel,
-        braking: this.braking,
-        reversing: this.reversing,
-        nitroActive: this.nitroActive,
-        time: this.time,
-      },
-      dt,
-    );
+  private captureVisual(): void {
+    const target = this.currentVisual;
+    target.speed = this.speed;
+    target.steeringAngle = this.steeringAngle;
+    target.wheelSpin = this.wheelSpin;
+    target.longitudinalAccel = this.longitudinalAccel;
+    target.lateralAccel = this.lateralAccel;
+    target.braking = this.braking;
+    target.reversing = this.reversing;
+    target.nitroActive = this.nitroActive;
+    target.time = this.time;
+  }
+
+  private copyVisual(target: CarVisualState, source: CarVisualState): void {
+    target.speed = source.speed;
+    target.steeringAngle = source.steeringAngle;
+    target.wheelSpin = source.wheelSpin;
+    target.longitudinalAccel = source.longitudinalAccel;
+    target.lateralAccel = source.lateralAccel;
+    target.braking = source.braking;
+    target.reversing = source.reversing;
+    target.nitroActive = source.nitroActive;
+    target.time = source.time;
   }
 }

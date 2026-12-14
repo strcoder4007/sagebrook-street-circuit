@@ -1,195 +1,225 @@
 # Architecture
 
-Sagebrook Street Circuit is a single-page Three.js game with a deliberately small set of systems. Each system owns one concern and communicates through small data objects, so rendering, vehicle physics, world generation, camera and UI can change independently.
+Sagebrook Street Circuit is a single-page Three.js game with small systems that own one concern each. Rendering, vehicle physics, AI rivals, race flow, camera, audio and world generation communicate through small data contracts and can change independently.
 
 ## System map
 
 ```text
-Browser events
-   │
-   ▼
-InputManager ──named actions──► CarController ──CarControls──► Car ──► CarModel
+Keyboard / mouse / gamepad
+        │
+        ▼
+InputManager ──named actions──► CarController ──CarControls──► Car ──► CarModel (merged body + wheels + flames)
    │                                                            │
-   │ mouse delta / wheel                                        ├──► Track.constrainVehicle
+   │ mouse / wheel                                              ├──► Track.constrainVehicle (4-corner clamp + kerb data)
    ▼                                                            ▼
-ThirdPersonCamera ◄──interpolated pose, speed, nitro────── Game orchestration
+ThirdPersonCamera ◄──interpolated car pose/speed/nitro/impact── Game orchestration ──► LapTracker
    │                                                            │
-   └────────────► CollisionWorld (raycast + ground) ◄───────────┤
-                                                                ▼
-Renderer ◄── Scene ◄── World (Terrain, Track, Townhouse rows, Streetscape, Environment)
-   │
-   ▼
-HUD (DOM overlay, updated in renderFrame)
+   └────────► CollisionWorld (OBB rays + ground) ◄──────────────┤
+                                                                ├──► Rival ×3 (Track progress AI, CarModel)
+                                                                ├──► GameAudio (procedural Web Audio)
+                                                                ├──► HUD (DOM overlay + race overlays)
+                                                                └──► Renderer ◄── Scene ◄── World
+                                                                                        (Terrain, Track, merged Terraces,
+                                                                                         merged Streetscape, Environment)
 ```
 
 ## Frame lifecycle
 
-`GameLoop` owns `requestAnimationFrame`:
+`GameLoop` (`src/core/GameLoop.ts`) uses `requestAnimationFrame`:
 
-1. Clamp the raw frame delta to `CONFIG.loop.maxFrameTime` (0.1 s) after computing the FPS readout.
-2. Accumulate time and run up to `maxSubSteps` (5) `fixedUpdate(1/60)` steps. Excess accumulator is dropped to avoid a death spiral.
-3. Call `renderFrame(frameDt, alpha)` with `alpha = accumulator / fixedDelta`.
+1. Clamp raw delta to `CONFIG.loop.maxFrameTime` (0.1 s) for simulation; compute FPS separately (raw delta clamped to 0.25 s).
+2. Accumulate time and run up to 5 `fixedUpdate(1/60)` steps; drop excess accumulator.
+3. Call `renderFrame(frameDt, alpha)`.
 
-`Game.fixedUpdate(dt)`:
+`Game.fixedUpdate(dt)` (`src/core/Game.ts`):
 
-```text
-CarController.update()                     // actions → CarControls
-Car.fixedUpdate(dt, controls, track)       // physics, nitro, road confinement, model state
-LapTracker.fixedUpdate(dt, progress, speed)
-InputManager.endFixedStep()                // expire edge-triggered input
-```
+1. Edge-triggered global keys (via `InputManager.wasPressed`): `M` mute, `R` restart, `P` pause (ignored after finish).
+2. If paused: expire edge input and return (race clock, car, rivals, countdown, audio state all freeze).
+3. If `racePhase === 'countdown'`: run the car with neutral controls, decrement `countdownRemaining`, beep on each number change; at 0 call `beginRacing()` (phase `racing`, `raceTime=0`, `lapTracker.beginRace`, GO banner timer, GO beep).
+4. If `racing`: `CarController.update()` → `Car.fixedUpdate` → `LapTracker.fixedUpdate` → `raceTime += dt` → each `Rival.fixedUpdate` → on lap count change play chime and possibly `finishRace()` → persist a new best lap → update live position.
+5. If `finished`: let the car coast with neutral controls; timers/rivals are frozen behind the results overlay.
 
 `Game.renderFrame(frameDt, alpha)`:
 
 ```text
 InputManager.consumePointerDelta() → ThirdPersonCamera.rotate()
 InputManager.consumeWheelDelta()   → ThirdPersonCamera.zoom()
-Car.syncModel(alpha)                         // interpolate root position/yaw
+Car.syncModel(alpha, frameDt)                  // pose + wheel spin + steering + lean interpolated
+Rivals[].syncModel(alpha, frameDt)
 Car.getInterpolatedPosition(alpha, focus)
-ThirdPersonCamera.update(frameDt, focus, interpolatedYaw, speed, nitroActive, collisionWorld)
-World.updateEnvironment(focus)               // sun shadow frustum + sky dome follow the car
+ThirdPersonCamera.update(frameDt, focus, interpolatedYaw, speed, nitroActive, lookBack, kerbImpact, collisionWorld)
+World.updateEnvironment(focus)                 // sun shadow target + sky dome follow
+GameAudio.update({ speedRatio, throttle, lateralSpeed, edgeContact, kerbImpact, nitroActive, paused })
 Renderer.render(scene, camera)
-HUD.update({ fps, speedKmh, gear, nitro, lap... })
+HUD.update(buildHudState())                    // sectors, timers, overlays, nitro, position
 ```
 
-Nothing in `renderFrame` mutates simulation state. Camera follow uses the clamped render delta, so a stalled tab produces one large-but-bounded camera step instead of a jump.
+Nothing in `renderFrame` changes simulation state.
 
-## Vehicle simulation (`src/car/Car.ts`)
+## Vehicle physics (`src/car/Car.ts`, `driveMath.ts`)
 
-State: `position`, `previousPosition`, `yaw`, `previousYaw`, `speed` (signed m/s), `steeringAngle`, `wheelSpin`, `nitroTank`, `nitroActive`, timers/flags and `RoadContact` data.
+State: `position`, previous pose, `yaw`, signed longitudinal `speed`, world `velocityX/velocityZ`, `lateralSpeed`, `steeringAngle`, unbounded `wheelSpin`, `throttleAmount`, `brakeAmount`, nitro tank/timer, race flags, `RoadContact`, and `previousVisual`/`currentVisual` snapshots.
 
-Fixed-step ordering:
+### Pedals
 
-1. **Steering target** — input `-1 / 0 / +1`; speed-sensitive lock:
-   `maxSteer(v) = min(0.55, atan(14 × 3.06 / max(v², 1e-4)))`.
-   Steering angle is exponentially damped at `steerSharpness` (6.5) toward target and `steerReturnSharpness` (8.5) back to 0. Handbrake multiplies target by 1.18 above 2 m/s.
-2. **Longitudinal acceleration**:
-   - Throttle (forward): `engineAcceleration × (1 − (v / maxSpeed)²)` → 8.4 m/s² at rest, tapering smoothly to 0 at 43 m/s (≈155 km/h).
-   - Throttle while reversing acts as a brake.
-   - Brake while moving forward: `−20 m/s²` until 0.3 m/s; at rest/low speed it becomes reverse acceleration `−4.6 × (1 − (|v| / 10)²)`.
-   - Coasting / neither pedal: `−sign(v) × (0.5 + 0.0012 × v²)` m/s²; stops at zero and never rolls backwards.
-   - Handbrake: `−sign(v) × 15 m/s²` and a 1.35× yaw-rate boost above 3 m/s.
-   - Nitrous: when requested, tank > 0, not service-braking and not reversing, adds `8.8 × (1 − (v / 58)²)` m/s². Top speed is clamped to 58 m/s (≈209 km/h).
-   - Zero-crossing guards keep braking from immediately engaging reverse inside one step and keep coasting from flipping sign.
-3. **Nitrous tank** — normalised 0..1. Drains `24 / 100` per second while active. On release of Shift, a 0.9 s regen delay precedes recharge at `6.5 / 100` per second. Holding Shift with an empty tank does not recharge, preventing stutter-boost.
-4. **Yaw and translation** — bicycle model: `yawRate = (v / wheelbase) × tan(steer) × handbrakeBoost`; `yaw += yawRate × dt`; position advances along `(sin yaw, cos yaw)` using the average of previous/current speed.
-5. **Road confinement** — see below. If corrected, speed is multiplied by `1 − clamp(correctedAmount × 0.6, 0.0015, 0.012)`.
-6. **Derived values** — actual longitudinal acceleration, lateral acceleration `speed × yawRate`, braking/reversing flags, wheel spin `(wheelSpin + speed / wheelRadius × dt) mod 2π`, then `CarModel.applyState(state, dt)`.
+`CarController` produces numeric `CarControls { throttle, brake, steer, handbrake, nitrous }`: keyboard gives 0/1 throttle/brake and ±1 steer; a connected standard-mapping gamepad contributes analog RT/LT triggers, dead-zoned left-stick steering and X/B nitrous + A handbrake. `Car` maps them through `pedalStep` ramps:
 
-The renderer-facing root transform is interpolated in `syncModel(alpha)` / `getInterpolatedYaw(alpha)`. Body pitch/roll, wheel rotation/steer, lamps and flames were already written during the fixed step.
+- throttle rise 0.22 s, fall 0.12 s;
+- brake rise 0.14 s, fall 0.10 s.
 
-### Road confinement (`Track.constrainVehicle`)
+Brake wins: if `controls.brake > 0.001`, the throttle target is 0 and only the brake branch applies that step.
 
-The circuit is a closed `CatmullRomCurve3` sampled at 600 evenly spaced points. `closestPoint(x, z, out)` scans the 600 segments (cheap at this scale), projects onto the nearest segment, and returns smooth spline tangent/right vectors, signed lateral offset, normalised progress and distance.
+### Longitudinal model
 
-`constrainVehicle(position, yaw, halfWidth, halfLength, out)`:
+Pure functions in `driveMath.ts` (unit-tested):
 
-1. Compute the four car corners in world space from local `(±halfWidth, ±halfLength)` using the car yaw.
-2. For each corner, run `closestPoint` and compare `|lateral|` with `limit = halfWidth − edgeMargin` (5.8 − 0.1 = 5.7 m).
-3. If a corner overhangs on the left/right, shift the car centre along the centreline right vector by the largest overhang; repeat for a second pass so bends converge.
-4. Recompute the final corner maximum, centre progress/lateral, tangent yaw and total correction into `RoadContact`.
+- Forward engine: `a = 3.0 × (1 − (v/43)²)` m/s² → 0–100 km/h in ≈11 s, top speed 43 m/s (155 km/h).
+- Nitrous: `a = 5.8 × (1 − (v/55)²)`, active only when `controls.nitrous && controls.throttle > 0.05 && brake <= 0.01 && throttleAmount > 0.05 && tank > 0 && v >= −0.2`. Tank drains in 4.5 s; recharge is 16 s after a 1.2 s delay, and only when Shift is released. Holding Shift alone or with an empty tank does nothing.
+- Service brake: `−9.5 × brakeAmount` m/s² above 0.3 m/s (≈0.97 g, 100–0 in ≈41 m); below 0.3 m/s it becomes reverse acceleration `−2.6 × (1 − (|v|/9)²)`.
+- Throttle while reversing brakes toward zero. Coasting: `−sign(v) × (0.45 + 0.0012 v²)`. Handbrake adds `−sign(v) × 5.5` m/s².
+- Zero-crossing guards stop coasting/braking at 0 before reverse engages; speeds clamp to `[−9, 55]` m/s.
+- `longitudinalAccel = (newLong − prevLong)/dt` drives visual pitch.
 
-This keeps every corner on the asphalt rather than only the car centre. `cornerLateralMax` and `edgeContact` are exposed in the debug state and asserted in the browser tests. A missed bend behaves like a guardrail: the car slides along the boundary while scrubbing speed.
+### Steering, yaw and drift
+
+- Steering lock: `min(0.58, atan(26 × 3.06 / max(v², 1e-4)))` rad; at 30 m/s that is ≈5° and 26 m/s² cornering authority. Handbrake adds 1.15× lock above 2 m/s.
+- Steering angle is exponentially damped (7.0 toward target, 8.5 back to centre).
+- Yaw rate: `(v / 3.06) × tan(steer) × (handbrake && |v| > 3 ? 1.3 : 1)`; `yaw += yawRate × dt`.
+- World momentum is then re-projected on the new heading: `vLong = v·forward`, `vLat = v·right` (`right = (−cos yaw, sin yaw)`). Rotating the nose while momentum keeps its old direction creates slip.
+- Lateral velocity decays by `exp(−grip×dt)`, grip = 10/s normally, 1.9/s with Space held. Handbrake likewise lowers longitudinal braking to allow drifting instead of stopping instantly.
+- World velocity = `forward×newLong + right×newLat`; position integrates from world velocity.
+
+### Road confinement and kerbs (`Track.constrainVehicle`)
+
+The grid centerline consists of 13 straight segments (progress 0 at the start line inside the south street). `closestPoint(x, z, out)` scans the 13 segments, projects, and yields tangent/right, signed lateral offset, progress and distance. `constrainVehicle` tests all four car corners (local ±halfWidth, ±halfLength) against `limit = 5.8 − 0.1 = 5.7 m`, shifts the centre along the road right vector for up to three passes, then reports final centre lateral, progress, tangent/right and `cornerLateralMax`.
+
+If corrected:
+
+1. the road-relative lateral velocity component is reflected if it pointed outward (`−vR × 0.28`);
+2. longitudinal speed is scrubbed by `clamp(corrected × 0.35, 0.0004, 0.0035)` per step (≈8.6%–19%/s worst case instead of the old ~50%/s);
+3. the yaw is nudged toward the street tangent (`dampAngle` at 2.2/s, toward tangent+π when reversing);
+4. `kerbImpact` (0..1) feeds camera shake, kerb audio and (future) sparks.
+
+`cornerLateralMax`, `kerbImpact`, `edgeContact`, `trackProgress`, `trackLateral` are exposed in debug state and covered by unit + browser tests.
+
+### Visual interpolation
+
+At the start of each fixed step `previousVisual` copies `currentVisual`; at the end the new numeric/flag state is captured. In `renderFrame`, `Car.syncModel(alpha, frameDt)` lerps position, yaw, speed, steering, wheel spin, accelerations and time, picks booleans at alpha ≥ 0.5, and calls `CarModel.applyState(state, frameDt)`. `CarModel` damps body pitch/roll there with the real frame delta, so wheel rotation, steering and lean are smooth at 120/144 Hz. Rivals use the same snapshot pattern. Position/yaw use `lerp`/`lerpAngle`.
 
 ## Camera (`src/camera/ThirdPersonCamera.ts`)
 
-- Pivot is damped toward `car position + forward × lookAhead + (0, targetHeight, 0)`. `lookAhead` (2.2 m) scales down to 0.33 m as zoom approaches the 5 m minimum, which keeps the whole Hilux in frame when zoomed in.
-- Boom yaw follows `carYaw + π + orbitOffset` with exponential damping (`yawFollowSharpness` 4.8). `orbitOffset` is changed by mouse look, wrapped to `[-π, π]`.
-- Manual look starts a `manualLookHold` (2 s) timer. While moving faster than `recenterMinSpeed` (1.5 m/s) and the timer has expired, `orbitOffset` damps back to 0 (behind the car). Stationary orbit is preserved.
-- Elevation is clamped `[0.07, 1.05]`; zoom Eases toward `[5, 14]` m (`zoomSharpness` 10).
-- FOV is damped toward `58 + 7 × clamp(|speed| / 43, 0, 1.15) + 5 (nitro)`.
-- Boom collision: a ray from pivot to desired camera position is tested against `CollisionWorld` OBBs (one per terrace row); a hit shortens the boom to `max(minCollisionDistance, hitDistance − obstacleMargin)`. Fourteen samples along the boom check terrain clearance. Shortening is immediate; recovery eases at 5/s. The final camera height is clamped above terrain clearance.
-- `snapTo()` places the rig instantly for startup, debug teleport and debug camera placement.
+- Pivot = car position + forward × lookAhead + (0, 1.45, 0), damped at 11/s. `lookAhead` (2.2 m) scales from 0.33 m at the 5 m minimum zoom up to 2.2 m at the 8.8 m default; above that the road view stays.
+- Boom yaw follows `carYaw + π + orbitOffset` (4.8/s). Holding `B` (look-back) targets `carYaw + orbitOffset` at 12/s; releasing returns behind. Mouse drag/pointer lock changes `orbitOffset` and elevation (0.07..1.05 rad) and resets a 2 s manual-look hold; while moving > 1.5 m/s with no fresh look input, `orbitOffset` recentres at 2.6/s.
+- Zoom eases toward 5..14 m at 10/s. FOV eases toward `58 + 7×clamp(|v|/43, 0, 1.15) + 5 (nitro)`.
+- Obstacle avoidance: ray from pivot to desired camera against `CollisionWorld` OBBs (one per terrace row), boom shortened to `max(0.45, hitDist − 0.3)`; 14 terrain-clearance probes; immediate pull-in and 5/s recovery; final camera height clamped above terrain. `kerbImpact` adds a deterministic high-frequency positional shake after look-at.
 
-`CollisionWorld` implements the two-method `CollisionQuery` interface (`getGroundHeight`, `raycastObstacles`). The camera has no dependency on `World` or `Car`.
+## Race flow, rivals and persistence
 
-## World (`src/world/`)
+### Lap tracker (`src/race/LapTracker.ts`)
 
-### Terrain and environment
+Pure TypeScript. `beginRace(progress)` starts the clock at GO without waiting for the first line crossing. `fixedUpdate(dt, progress, speed)`:
 
-- `Terrain` builds a 520 m × 520 m, 150-segment non-indexed height field with vertex-coloured flat-shaded grass triangles. The analytic `getHeightAt(x,z)` blends rolling sine-based hills with flat pads. The town uses one circular flat pad (radius 112 m, 30 m blend) so the entire circuit, pavements and terraces sit level.
-- `Environment` provides the gradient shader sky dome (fog-coloured horizon so distant terrain blends), `Fog`, hemisphere fill, and a directional sun with a 2048² PCF shadow map (`shadow.radius = 3`). The sun rig and sky dome follow the car; the shadow target is snapped to a 1 m grid to limit swimming. Extent is ±46 m, enough for the car and nearby terraces.
+- Forward line crossing = `lastProgress > 0.8 && progress < 0.2 && speed > 0.5`.
+- Completion requires forward progress accumulated since the lap began > 0.8 (blocks reverse-over-line cheating and prevents the initial 6.5 m run to the line from counting as a lap).
+- On completion: record `lastLapTime`, update `bestLapTime`, increment `lap`, reset sectors/timer. When `lap > totalLaps` (3) set `finished = true`. `lap` becomes 4 for the finish state; HUD clamps display to 3/3.
+- Sectors: when accumulated forward progress crosses 1/3 and 2/3 of the loop, `sectorTimes[0]`/`[1]` record the split; S3 is the line crossing. Splits reset each lap.
+- `reset(progress)` keeps the best lap; `setBestLap`/`beginRace` exist for persistence and override.
 
-### Circuit (`Track.ts`)
+`Game.loadBestLap()` reads `localStorage["sagebrook-street-circuit-best-lap-v1"]`; `persistBestIfNeeded()` writes a new best after any lap and at finish. Storage failures are swallowed (private mode). Restart keeps best; page reload restores it into LapTracker + HUD.
 
-`TRACK_POINTS` is a 21-point closed loop. Extents are roughly x ∈ [−82, 82], z ∈ [−66, 58]; total length ≈ 518 m. The start/finish line is progress 0 at (0, 58), heading east. `frameAt(progress, lateral, out)` returns world position/tangent/yaw for placement.
+### Game race state (`src/core/Game.ts`)
 
-`Track` builds static meshes from 600 centreline frames:
+- `racePhase`: `countdown → racing → finished`; `R` returns to countdown from any phase; `P` toggles `paused` (not while finished).
+- Countdown: 3 s; overlay shows 3, 2, 1, Get ready; cars are parked with neutral controls; held throttle launches at GO automatically.
+- GO: `goTimer = 0.9 s`; overlay shows GO! with `3 laps · 4 cars`; clock starts.
+- Finish: when `lapTracker.lap > totalLaps`; `playerFinishTime = raceTime`; final position counts rivals with a smaller finish time; car coasts under neutral controls; overlay shows `FINISH · Pn`, total time, best lap and `R Restart · M Mute`.
+- Overlays are pure derived state (`overlayState()`), only rewritten by HUD when the signature changes.
 
-- asphalt ribbon in six tonal bands with subtle per-segment colour variation;
-- raised pavement ribbons and kerb tops (both sides) plus vertical kerb riser faces;
-- two continuous yellow lines per side (London double yellow lines) offset from the kerbs;
-- a 14 × 2 chequered start/finish line.
+### Rivals (`src/car/Rival.ts`)
 
-Surfaces are slightly lifted above the terrain pad (`roadLift 0.08`, `sidewalkLift 0.16`, markings `0.014`) so they never z-fight the grass. The meshes are static (`matrixAutoUpdate = false`).
+Three rivals (A. Patel blue, M. Chen yellow, S. Jones green) start staggered behind the player's left-lane slot. Each uses a `CarModel` with a unique `paintColor`. AI state: `distance` since GO, speed, lane (`±1.6 m`), lap, finished/finishTime. Every fixed step:
 
-### Terraced townhouses (`Townhouse.ts`, `World.ts`)
+- Compute distance to the next `track.routeCorners` entry; target corner speed `15.2 × (0.7 + 0.3×pace)`; allowed speed `sqrt(vCorner² + 2×7.6×max(0, dist − 8.5))`; target = min(topSpeed=`43×(0.66+0.34×pace)`, allowed).
+- Accelerate with `engineAccelAtSpeed(v, 3.0×(0.95+0.12×pace), topSpeed)` or brake at 7.6 m/s².
+- Advance `distance`; progress = `startProgress + distance/totalLength`; place via `track.frameAt(progress, lane)`; damp yaw toward tangent (10/s); steering visual from yaw error + upcoming corner; body roll from `v²/22`.
+- Completed laps = `floor((distance − (startOffset + startBack)) / totalLength)` once past the line. On reaching `CONFIG.race.laps`, set `finished`, `finishTime = raceTime`, then ease to a stop; no further rank changes for unfinished players.
 
-`TownhouseKit` is one shared resource kit owned by `World`:
+Rivals never leave the asphalt (they are placed by Track frames) and do not collide with cars. Live player position = 1 + rivals that are finished or have greater distance. Final position = 1 + rivals finished with earlier finishTime.
 
-- one unit box, unit plane, unit cylinder and one extruded roof prism (shape in Z/Y, extruded across the 5.2 m unit width);
-- colour-keyed `MeshStandardMaterial` cache;
-- procedural `CanvasTexture` assets: a Georgian sash window (glass gradient, reflection, white sash bars/frame/sill) and a panel door per door colour (fanlight, four raised panels, brass knob, surround).
+## World
 
-`TerraceRow` builds `units` attached houses of 5.2 m frontage × 6.8 m depth, 8.55 m body height, 2.25 m roof rise. Each unit adds: body, plinth, two string courses, cornice, slate roof prism, fascia, chimney stack with cap and two terracotta pots, door plane, stone step, canopy, downpipe, and six sash-window planes (one ground floor, two per upper storey). Adjacent boxes abut exactly, producing continuous London street walls. Chimney side, door side, door/window position, door colour and wall variation alternate deterministically by unit index and row `variation`. Each row exposes one OBB collider (width = all units, depth = house depth + 0.66 m for steps) for camera avoidance.
+### Grid circuit (`src/world/Track.ts`)
 
-`World.ROW_LAYOUT` has 8 rows / 44 units:
+`STREET_CORNERS` (12 vertices, clockwise) with `START_LINE=(0,55)` inside the south edge (`C11 → C0`, 140 m). Edges: 140, 30, 35, 50, 45, 45, 160, 45, 45, 50, 35, 30 = 710 m. Physics segments: `START → C0 → … → C11 → START` (13 straight segments). Progress 0 at the start line; `routeCorners[0..11]` hold each corner's progress and turn sign (+1 left / −1 right).
 
-| Row | Centre | Rotation (local +Z faces road) | Units | Style |
-| --- | --- | --- | --- | --- |
-| `south-outer` | (−3, 58 + offset) | π | 9 | redbrick |
-| `south-inner` | (15, 58 − offset) | 0 | 6 | cream |
-| `east-outer` | (82 + offset, −11) | −π/2 | 5 | stock |
-| `east-inner` | (82 − offset, −19) | π/2 | 4 | umber |
-| `north-outer` | (−10, −66 − offset) | 0 | 6 | stock |
-| `north-inner` | (−38, −66 + offset) | π | 5 | redbrick |
-| `west-outer` | (−82 − offset, 11) | π/2 | 5 | redbrick |
-| `west-inner` | (−82 + offset, 11) | −π/2 | 4 | cream |
+Surface meshes (built from the 12 physical edges, no spline ribbons):
 
-`offset = halfWidth + sidewalkWidth + terraceSetback + depth / 2 = 11.98 m`.
+- Road: non-overlapping asphalt strips shortened by `halfWidth` at each end + axis-aligned `2×halfWidth` square junction pads at all 12 corners and at the straight start-line joint; 4 colour bands, subtle per-quad tint, world-space UVs (`x/3.2, z/3.2`) with a 128² procedural tarmac CanvasTexture; roughness .95.
+- Pavements/kerbs: strips from vertex to vertex on both sides; per-edge sub-centimetre lift `(index % 5) × 0.0016` avoids z-fighting where inner-corner strips overlap. Kerb risers line road strips and all four sides of junction pads.
+- Double yellow lines along every street between junctions (4 strips per edge, cut back from the corners), plus 14×2 chequered start/finish line.
+- `frameAt`, `closestPoint`, `constrainVehicle`, `distanceToCenterline`, `sidewalkYForEdge`.
 
-### Streetscape (`Streetscape.ts`)
+### Terraces (`src/world/Townhouse.ts`, `World.createTerraceRows`)
 
-- 26 cast-iron lamp posts (loop every 0.075 progress, both sides, near the kerb) with base, pole, brass collar, warm emissive glass, four-sided cap and finial.
-- 16 low-poly plane trees (trunk + three `IcosahedronGeometry(1,1)` blobs, three leaf tones): 8 in the central park inside the circuit and 8 at the outer corners between terrace rows.
-- Start/finish gantry at progress 0: posts on both pavements, truss beam, hanging banner box and two banner planes using an auto-fitted canvas texture `SAGEBROOK STREET CIRCUIT` with chequered edging.
+`TownhouseKit` owns one box/plane/cylinder/roof-extrusion geometry set, colour-keyed standard materials, a CanvasTexture sash window, panel-door textures per door colour and a soft contact-shadow texture. `TerraceRow` builds 3-storey, 5.2 m-frontage × 6.8 m-deep houses (body 8.55 m, roof rise 2.25 m): body, plinth, two string courses, cornice, slate roof prism, fascia, chimney stack + cap + two terracotta pots, door plane/step/canopy, downpipe, six sash windows per unit, plus a footprint contact shadow. Party walls touch exactly.
 
-### Legacy RPG modules
+`World` auto-packs both sides of every street edge:
 
-The previous on-foot RPG (`src/player/*`, `House.ts`, country `Roads.ts`, `Details.ts`, `Trees.ts`, `Props.ts`, `Random.ts`) and its village world were removed during the racing pivot. Git history begins with the racing prototype, so there is no dead RPG code in the tree.
+- `ROW_OFFSET = 5.8 + 0.22 + 2.6 + 0.18 + 3.4 = 12.2 m`.
+- Inside-of-turn clearance = `ROW_OFFSET + depth/2 + 0.08 = 15.68 m` (adjacent inner rows cannot overlap at the back); outside clearance = corridor half-width `8.62 + 0.28 = 8.9 m`.
+- Units = `floor((edgeLength − cStart − cEnd) / 5.2)`; all units are centred in the leftover space. Current result: **22 rows, 148 townhouses**, with 22 OBB colliders (one per row) for camera avoidance.
+- Style cycles redbrick / cream / stock / umber; wall colour, chimney side, door position, door colour and window rhythm vary deterministically by unit index + row variation.
 
-## HUD and input
+After all rows are created, `mergeStaticGroup(terraces)` bakes every townhouse mesh into material/geometry buckets (≈25 meshes total for the entire town) and returns merged geometries owned/disposed by World.
 
-- `InputManager` binds named actions: `accelerate` (`W`, `↑`), `brake` (`S`, `↓`), `steerLeft` (`A`, `←`), `steerRight` (`D`, `→`), `nitrous` (`ShiftLeft/Right`), `handbrake` (`Space`). `bind(action, ...codes)` replaces bindings for future actions.
-- Keyboard events are suppressed for mapped codes unless Meta/Ctrl/Alt is held. Window blur and tab hiding clear all pressed/transient state. Pointer lock is requested on a canvas click when the mouse moved < 5 px; left/right dragging rotates the camera as a fallback. Wheel deltas are normalised and clamped to ±240 per event.
-- `HUD` builds a DOM overlay once and only writes changed values. Speed/gear/nitro come from the car each render frame; the timer/best/lap come from `LapTracker`; FPS comes from `GameLoop`. Nitrous states drive `data-mode` (`ready`, `low`, `active`, `empty`) styling. Pointer-lock changes update body class and hint text.
+### Streetscape (`src/world/Streetscape.ts`)
 
-## Race timing (`src/race/LapTracker.ts`)
+- Lamp posts on both pavements of every edge (4.5..length−4.5 every 17.5 m): base, pole, brass collar, emissive glass, 4-sided cap, finial.
+- Plane trees: deterministic scatter (seed 20261215, attempts 5000, target 92, min spacing 5 m, radius 104 m) rejecting points inside the street corridor (`distanceToCenterline < 8.77 m`) or any row OBB inflated by 1.1–1.4 m. 92 trees currently; trunk + three icosahedron blobs.
+- Street furniture: 11 benches + bins near the kerb, 8 red pillar boxes, 12 bollards, and a bus shelter + sign on the south street's north pavement.
+- Start/finish gantry at progress 0: posts, trusses, banner box and two banner planes with an auto-fitted canvas texture `SAGEBROOK STREET CIRCUIT`.
+- Everything (including nested groups) is merged by `mergeStaticGroup(this.group)` into a handful of meshes; merged geometries are disposed on teardown.
 
-Pure TypeScript, no Three.js or DOM dependencies. `reset(progress)` is called at startup and after debug teleports. The car starts 6.5 m before the line. On the first forward crossing (`lastProgress > 0.8 && progress < 0.2 && speed > 0.5`) the tracker arms lap 1 and resets the clock. Later forward crossings complete a lap only if accumulated forward progress since the lap began exceeds 0.8 of the loop, which blocks reverse-over-line cheating. `bestLapTime` keeps the minimum; `lastLapTime` is set on completion. Covered by Node unit tests in `tests/unit/lapTracker.test.ts`.
+### Terrain, environment and rendering
 
-## Rendering and performance
+- `Terrain`: 520 m × 520 m, 150-segment non-indexed height field; analytic rolling sine hills blended into a circular flat town pad (radius 112 m, blend 30 m). Vertex colours give low-poly grass variation.
+- `Environment`: gradient sky dome (horizon = fog colour), hemisphere fill, directional sun with follow rig (1 m snapped target, ±74 m shadow extents, far 230, map 2048 high / 1024 low, radius 2.5, bias −0.0004, normalBias 0.045). PCFShadowMap.
+- `SceneManager`: scene background = fog colour, **`Fog(fogColor, 48, 158)`** so the ±260 m terrain boundary never shows from the grid/camera envelope; environment texture (PMREM of `RoomEnvironment`) with intensity 0.38 for paint, chrome, glass and rims; disposed on teardown.
+- `Renderer`: WebGL2, antialias on high only, pixel ratio cap 2 high / 1 low, ACES Filmic tone mapping, sRGB, PCF shadows, resize handling, `?quality=low` preset (`main.ts` reads `quality` query) uses 1024² shadows, no MSAA and ratio cap 1.
+- `CarModel`: three extruded body profiles (shell, greenhouse, roof), shared unit box/cylinder/plane, emissive materials for lamps, instanced 11-lug tread and 6 lug nuts per wheel, two additive flame cones per exhaust, contact-shadow plane on the root, and three chrome emblem tori. Before exhausts are built, `mergeStaticGroup(this.body)` bakes ~120 static body parts into material buckets; wheels (4×14 meshes) and two flame groups stay dynamic. Light materials (`tailLight`, `reverseLight`) are shared references so dimming/brightening still works after merging.
 
-- `Renderer`: WebGL2, antialias, pixel ratio capped at 2, `PCFShadowMap`, `ACESFilmicToneMapping`, sRGB output. Window resize updates renderer size and camera aspect/projection.
-- Typical initial view: ~1,000 draw calls and ~88k triangles (including shadows) at 60 FPS in headless Chrome on the development Mac.
-- Reuse: every terrace unit shares one box/plane/cylinder/roof geometry set and colour-keyed materials; `CarModel` shares unit geometries and tracks all disposables; wheel tread lugs and lug nuts are `InstancedMesh` (one draw call per set per wheel); lamp/tree materials and geometries are shared in `Streetscape`.
-- No post-processing, no per-frame object creation in the hot path (scratch vectors/points for camera, track queries and car interpolation). `startSampling`-style allocations exist only in tests.
+### Draw-call budget (measured via `getState().renderer.calls`)
 
-## Debug API
+| Scene | Before merging | After merging |
+| --- | --- | --- |
+| Grid countdown (4 cars + town) | ~1,300+ | **~555** |
+| Racing near start | — | **~603–650** |
 
-`window.__game` (see `GameDebugApi` in `src/core/Game.ts`) is attached in `src/main.ts`:
+Merged geometry increases the triangle count on screen (~220k incl. shadows; ~50k for townhouses because buckets span the whole town and lose per-row culling) but cut draw-call CPU cost is the win. No CSS `backdrop-filter` blurs remain over the WebGL canvas.
 
-- `getState()` — deep-enough snapshot (new plain objects each call, so call it only from tests/devtools or HUD-adjacent tooling, not in the game loop).
-- `teleportCar(progress, options)` — places car by normalized circuit progress, resets dynamics + lap tracker, snaps camera.
-- `roadProgressAt(x, z)` — closest centerline progress for a world point.
-- `setCamera(orbitOffset?, elevation?, distance?)` — debug rig placement; snaps camera.
-- `getCarScreenPosition()` — projected position of the car above its root plus visibility.
+## Audio (`src/audio/GameAudio.ts`)
 
-Types for `window.__game` live in `src/vite-env.d.ts`.
+No files. On the first keydown/pointerdown the class creates an AudioContext, a master gain (0.32, mute-toggleable) and a shared 1.2 s white-noise buffer. Sources:
 
-## Extending safely
+- Engine: sawtooth + detuned square (0.35 gain) → lowpass (230–1730 Hz depending on speed/throttle) → gain `0.018 + 0.036×throttle + 0.017×speedRatio` (near-silent when paused).
+- Tyres: looped noise → bandpass 950 Hz Q1.6 → gain from `clamp((|lateralSpeed| − 0.8)/5, 0, 1) × 0.085`.
+- Nitrous: noise → highpass 1600 Hz → gain 0.1 while boosting and not paused.
+- Kerb: noise → lowpass 160 Hz → gain `clamp(kerbImpact, 0.18, 1) × 0.16` while `edgeContact`.
+- One-shot oscillators: `playBeep` for countdown (440 Hz) and GO (880 Hz); `playChime` (880/1108/1319 Hz triangle arpeggio) for lap completion and finish. Mute is `M` / `toggleMute()`.
 
-- Add new gameplay as separate systems fed by `Game.fixedUpdate` (simulation) and consumed in `renderFrame` (view). Avoid adding fields to `Game` for domain logic that belongs in a system.
-- If you need collision beyond the road, introduce a vehicle-collision adapter rather than putting house checks inside `Car`; keep `CollisionQuery` for the camera.
-- If you add resources, add them to the owning system's disposal list, and verify `Game.dispose()` (used by `beforeunload` and Vite HMR dispose) still tears down cleanly.
-- Keep the tests' setup hooks (`roadProgressAt`, `teleportCar`) working; they are the deterministic way to place the car on straights and corners.
+All parameter automation uses `setTargetAtTime`; audio failures are swallowed so the game never breaks without Web Audio.
+
+## Input, HUD, accessibility and robustness
+
+- `InputManager` actions: `accelerate` (W, ↑), `brake` (S, ↓), `steerLeft` (A, ←), `steerRight` (D, →), `nitrous` (Shift L/R), `handbrake` (Space), `pause` (P), `restart` (R), `lookBack` (B), `mute` (M). `bind(action, ...codes)` replaces a binding. Keyboard preventDefault applies to mapped codes except when Meta/Ctrl/Alt is held. Window blur/tab hide clears pressed + transient state. Pointer lock on canvas click (movement < 5 px) or click-drag fallback; wheel normalised and clamped ±240/event.
+- `HUD`: timing card (lap/3, position, FPS, timer, best lap, S1/S2), dash (speed, gear, nitrous state + bar, model label), controls (keys + B/P/R/M hint line), mouse hint, boost vignette (`data-active`), full-screen overlay (`countdown`, `go`, `paused`, `finished`). DOM writes are guarded by previous-value caches. Fonts are 11–12 px minimum for labels with ≥0.8 alpha; panels are opaque glass without backdrop blur.
+- WebGL fallback: `main.ts` wraps `new Game(...)` in try/catch; `showFatalError()` replaces `#app` with a styled `.fatal` card explaining WebGL 2 is required. Tested by nulling `getContext('webgl2'/'webgl')` in Playwright.
+- Debug API: attached only when `import.meta.env.DEV`; the production build contains no callable `window.__game`.
+
+## Extension seams
+
+- New race features live in `Game.fixedUpdate`/`finishRace` and `LapTracker`; keep HUD rendering derived from `getHudState`.
+- Ghost: record interpolated poses + `trackProgress` per fixed step of the best lap, persist compressed samples under a second localStorage key, replay in renderFrame; `Rival` already demonstrates track-frame playback.
+- Real GLB Hilux: implement `applyState` + `resetPose` on a view wrapper, keep `paintColor` option for variants and `CarModel`/`HILUX` dimensions for physics.
+- Car-to-car collisions: add a vehicle contact resolver in Game or a shared `RaceWorld` layer using track progress/lateral separation; do not hide it inside `Rival` or `CarModel`.
+- Extra city blocks: `STREET_CORNERS` drives roads, rows, lamps, rivals; trees/furniture are generated procedurally and merged automatically. If adding non-route decorative streets, extend `Track` mesh generation rather than drawing ad-hoc boxes so progress/pavement geometry stays consistent.

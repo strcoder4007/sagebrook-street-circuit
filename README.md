@@ -1,21 +1,24 @@
 # Sagebrook Street Circuit
 
-A browser-based third-person street-racing time trial built with **Three.js**, **TypeScript**, and **Vite**. You drive a detailed procedural **Toyota Hilux** around a closed London-style circuit lined with packed terraced townhouses. Nitrous, arcade-simulation handling, strict on-road confinement, a chase camera, and a compact racing HUD are included. Everything is generated in code — no external models, textures, fonts, or APIs.
+A browser-based third-person street race built with **Three.js**, **TypeScript**, and **Vite**. Drive a detailed procedural **Toyota Hilux** through a **grid of London-style streets** packed with terraced townhouses and plane trees, against three AI rivals, with nitrous, drift physics, procedural audio and a full 3-lap race flow. Everything is generated in code — no external models, textures, sounds, fonts or APIs.
 
-## Features
+## Highlights
 
-- **Detailed procedural Toyota Hilux double cab** — sculpted body shell, dark greenhouse with A/B/C pillars, roof rails and crossbars, mirrors, wipers, chrome grille frame with three-oval badge, LED headlights/DRLs/fog lamps, skid plate, bumper, door seams and handles, side steps, fender flares, mud flaps, open cargo bed with sports bar and LED light bar, tailgate lettering, plates (`SB22 HLX`), bed-mounted nitrous bottle, tinted lights, brake/reverse lamp logic, 6-spoke alloys with all-terrain tread blocks, brake discs, calipers, six lug nuts per wheel, and twin nitrous exhaust flames.
-- **Driving model** — tapering engine acceleration, progressive service brakes, automatic reverse when holding brake at rest, gentle coasting, speed-sensitive steering, handbrake, body pitch/roll, rotating/steering wheels. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-- **Nitrous** — hold `Shift` for extra thrust and a higher speed ceiling; drains the tank, adds an FOV kick, body shake, exhaust flames, and HUD warning states. Recharges after releasing Shift.
-- **Strict road confinement** — all four corners of the car are tested against the track and clamped inside the asphalt every physics step. Scraping an edge slows the car; it cannot leave the road.
-- **London street world** — closed 518 m circuit, 8 terrace rows with 44 attached three-storey townhouses, 14 sash-window/panel-door texture variants, slate roofs, chimney stacks, pavements, kerbs, double yellow lines, start/finish chequered line and gantry, 26 cast-iron lamp posts, and 16 low-poly plane trees.
-- **Chase camera** — damped follow, speed/nitrous FOV, look-ahead that shortens as you zoom in, mouse orbit with automatic recentring while driving, click-to-capture pointer lock, zoom limits, and obstacle/terrain avoidance.
-- **Time trial HUD** — lap counter, live lap timer, best lap, speedometer, gear, nitrous gauge, controls. Lap timing arms on the first forward crossing of the start line and only counts complete forward laps.
-- **Engine quality** — fixed 60 Hz simulation with render interpolation, delta clamp after tab suspension, resize handling, shared GPU resources, explicit disposal, seeded/deterministic world content.
+- **Grid street circuit, not an oval** — twelve horizontal/vertical streets (710 m, twelve 90° corners) laid out as a London street grid, with kerbs, pavements, double yellow lines and square junction pads.
+- **Way more houses and trees** — 22 packed terrace rows with **148 attached townhouses** (three storeys, slate roofs, chimneys, sash windows, panelled doors, downpipes), **92 scattered plane trees**, lamp posts lining both pavements, plus benches, bins, red pillar boxes, a bus shelter and bollards.
+- **Detailed Toyota Hilux** — sculpted shell, pillars, roof rails, mirrors, chrome grille and three-oval badge, LEDs, bumpers, skid plate, flares, side steps, open bed with sports bar, HILUX tailgate, plates, nitrous bottle, alloys with tread, brakes and exhaust flames. The orange player truck is joined by blue, yellow and green rivals.
+- **Natural driving feel** — 0.22 s throttle / 0.14 s brake pedal ramps, realistic ~3.0 m/s² engine thrust (0–100 km/h in >10 s, unit-tested), ~9.5 m/s² service brakes (100–0 km/h in ~40 m), brake wins over throttle, throttle-gated nitrous (4.5 s usable, 16 s recharge), speed-sensitive steering, and **world-velocity slip** so handbrake turns actually drift.
+- **Kerb behaviour** — all four car corners stay on the asphalt; kerb contact gently scrubs speed, reflects outward velocity (0.28 restitution) and nudges the nose back toward the street. No more guardrail-braking.
+- **Full race flow** — 3-2-1-GO countdown, 3 laps, live position `P1/4`, S1/S2 sector splits, best lap saved to `localStorage`, finish results overlay, `R` restart, `P` pause, and three AI rivals that brake for grid corners.
+- **Audio & feedback** — fully procedural Web Audio: engine tone from speed/throttle, tyre squeal from lateral slip, nitrous whoosh, kerb rumble, countdown beeps and lap chimes. Kerb impacts shake the camera; nitrous adds FOV kick, flame jets and a blue/orange HUD vignette.
+- **Visual polish** — fog is applied and ends before the terrain boundary, environment reflections for paint/chrome/rims, 74 m shadow reach, tarmac noise texture, contact shadows under every car and terrace footprint, smooth wheels/steering/body lean interpolation on high-refresh displays.
+- **Performance** — static terraces, street furniture, trees, lamps and the gantry are baked into a few merged meshes; car bodies are merged too. Initial grid scene is roughly **550–650 draw calls** (down from ~1,300) at 60 FPS, with no `backdrop-filter` blurs over the canvas.
+- **Quality preset** — append `?quality=low` for pixel ratio 1, no MSAA and a 1024² shadow map.
+- **Robust startup** — WebGL failure shows a readable fallback card instead of a blank page. The `window.__game` test API is gated behind `import.meta.env.DEV`.
 
 ## Quick start
 
-Requires Node.js 24 recommended (Vite 8 itself needs 20.19+ or 22.12+; the unit tests use Node's native TypeScript stripping, available unflagged from Node 22.18+).
+Requires Node.js 24 recommended (Vite 8 needs 20.19+/22.12+; unit tests rely on native TypeScript type stripping, available from Node 22.18+).
 
 ```bash
 npm install
@@ -24,12 +27,12 @@ npm run dev        # http://127.0.0.1:5173
 
 | Script | Purpose |
 | --- | --- |
-| `npm run dev` | Start Vite dev server on `127.0.0.1:5173` |
-| `npm run build` | Type-check and produce a production bundle in `dist/` |
+| `npm run dev` | Vite dev server on `127.0.0.1:5173` |
+| `npm run build` | Type-check and build production bundle in `dist/` |
 | `npm run preview` | Preview the production build |
 | `npm run typecheck` | `tsc --noEmit` |
-| `npm run test:unit` | Node unit tests (lap tracker) |
-| `npm run test:e2e` | Playwright browser tests (starts/reuses Vite, uses installed Google Chrome) |
+| `npm run test:unit` | Node tests: drive math, grid track constraint, lap tracker (13 tests) |
+| `npm run test:e2e` | Playwright browser tests (13 tests, installed Google Chrome) |
 | `npm test` | Unit + browser suites |
 
 ## Controls
@@ -38,66 +41,64 @@ npm run dev        # http://127.0.0.1:5173
 | --- | --- |
 | `W` / `↑` | Accelerate |
 | `S` / `↓` | Brake; hold at standstill to reverse |
-| `A` `D` / `←` `→` | Steer left / right |
-| `Shift` | Nitrous boost (hold) |
-| `Space` | Handbrake |
-| Click canvas, then move mouse | Capture pointer and orbit the camera (`Esc` releases) |
-| Click-drag | Orbit camera without pointer lock |
-| Mouse wheel | Zoom (5 m – 14 m) |
+| `A` `D` / `←` `→` | Steer |
+| `Shift` | Nitrous (only with throttle) |
+| `Space` | Handbrake / initiate drift |
+| `B` | Hold to look behind |
+| `P` | Pause / resume |
+| `R` | Restart race from the grid |
+| `M` | Mute / unmute procedural audio |
+| Click canvas, then move mouse | Capture pointer and orbit camera (`Esc` releases) |
+| Click-drag / mouse wheel | Orbit camera / zoom 5–14 m |
+| Gamepad (standard mapping) | Left stick steer, RT throttle, LT brake, A handbrake, X/B nitrous |
 
-While driving, a manual camera orbit recentres behind the car after two seconds without mouse movement. While stationary it stays where you put it, so you can inspect the Hilux from any angle.
+While driving, manual camera orbit recentres behind the car after two seconds without mouse movement. While stationary it stays put for inspecting the Hilux.
 
 ## Project layout
 
 ```text
 src/
-├── main.ts                  Entry point; mounts Game and window.__game
-├── config.ts                Every handling, camera, track and loop tuning value
-├── style.css                Racing HUD and responsive layout
-├── core/
-│   ├── Game.ts              Composition root, fixed/render orchestration, debug API
-│   ├── GameLoop.ts          rAF, fixed timestep, delta clamp, FPS
-│   ├── Renderer.ts          WebGL renderer, ACES tone mapping, PCF shadows, resize
-│   └── SceneManager.ts      Scene root
+├── main.ts                  Entry; quality preset, WebGL fallback, DEV-only debug API
+├── config.ts                Handling, race, rivals, camera, track, world, loop tuning
+├── style.css                Racing HUD, overlays, boost vignette, fallback card
+├── audio/GameAudio.ts       Procedural Web Audio engine/tyres/nitrous/kerb/chimes
 ├── car/
-│   ├── Car.ts               Vehicle simulation, nitrous tank, road confinement, interpolation
-│   ├── CarController.ts     Named input actions → CarControls
-│   └── CarModel.ts          Procedural Toyota Hilux, wheels, lights, flames, pose/lean
-├── camera/
-│   └── ThirdPersonCamera.ts Chase camera with orbit, zoom, FOV, collision avoidance
-├── world/
-│   ├── World.ts             Composes terrain, track, terraces, streetscape, colliders
-│   ├── Track.ts             Spline circuit, asphalt/pavement meshes, closest-point + corner clamp
-│   ├── Terrain.ts           Low-poly height-field mesh + analytic ground height
-│   ├── Environment.ts       Sky shader, fog, sun, hemisphere light, follow shadow rig
-│   ├── Townhouse.ts         Shared townhouse kit + packed terrace rows
-│   └── Streetscape.ts       Lamp posts, plane trees, start/finish gantry
-├── race/
-│   └── LapTracker.ts        Start-line arming, lap timing, best-lap tracking
-├── input/
-│   └── InputManager.ts      Keyboard/mouse actions, pointer lock, drag fallback, blur reset
-├── physics/
-│   └── CollisionWorld.ts    CollisionQuery interface + OBB ray tests for camera obstacles
-├── ui/
-│   └── HUD.ts               Speed, gear, nitrous, lap timing, controls, FPS
-└── utils/
-    └── MathUtils.ts         clamp, lerp, damp, smoothstep, angle helpers
+│   ├── Car.ts               Velocity-vector physics, pedals, nitrous, drift, kerb bounce
+│   ├── CarController.ts     Keyboard + analog gamepad → CarControls
+│   ├── CarModel.ts          Procedural Toyota Hilux (merged body, animated wheels/flames)
+│   ├── Rival.ts             Three AI rivals: grid-corner braking, lanes, laps, finish times
+│   └── driveMath.ts         Pure engine/brake/steer/pedal math (unit-tested in Node)
+├── camera/ThirdPersonCamera.ts  Chase camera, look-back, zoom, FOV, shake, collision
+├── core/                    Game, GameLoop, Renderer, SceneManager
+├── input/InputManager.ts    Named actions, pointer lock, drag fallback, blur reset
+├── physics/CollisionWorld.ts    CollisionQuery + OBB ray tests for camera obstacles
+├── race/LapTracker.ts       Laps, total laps, finish, sectors, best-lap persistence support
+├── ui/HUD.ts                Timing/position/sectors, speed, nitrous, overlays, controls
+├── utils/                   MathUtils, StaticMerge
+└── world/
+    ├── World.ts             Composes terrain, grid track, 22 terrace rows, streetscape
+    ├── Track.ts             Orthogonal 12-street circuit, road/pavement meshes, corner clamp
+    ├── Terrain.ts           Low-poly height field + flat town pad
+    ├── Environment.ts       Sky shader, lights, follow sun + shadow rig
+    ├── Townhouse.ts         Shared townhouse kit + packed terrace rows
+    └── Streetscape.ts       Lamps, 92 trees, benches, bins, post boxes, bus stop, gantry
 ```
 
 ## Documentation
 
-- **[AGENTS.md](AGENTS.md)** — read-first instructions for the next coding agent: invariants, commands, extension map, testing expectations.
-- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — data flow, vehicle equations, road-confinement algorithm, camera, world and rendering details.
-- **[docs/HANDOVER.md](docs/HANDOVER.md)** — project status, verification evidence, limitations, deployment, recommended next steps.
+- **[AGENTS.md](AGENTS.md)** — read-first handover for coding agents: invariants, commands, extension map, testing notes.
+- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — data flow, vehicle math, drift model, grid track, race/rival systems, rendering/performance.
+- **[docs/HANDOVER.md](docs/HANDOVER.md)** — status, verification, what was intentionally deferred, tuning cheat sheet, deployment.
 
 ## Verification
 
-- `npm run test:unit`: **3/3 passed** — lap arming, lap completion/best time, reverse-over-line anti-cheat.
-- `npm run test:e2e`: **8/8 passed** in installed Google Chrome with no browser console errors or warnings — clean load, smooth acceleration/taper/coast, braking + reverse, nitrous boost/drain/recharge, corner confinement against missed bends and deliberate kerb scrapes, camera jitter/follow/orbit/clamps/zoom/recentre/obstruction/pointer lock, stall clamping, HUD and resizing.
-- `npm run build`: passes; Vite reports only the advisory chunk-size warning for the Three.js bundle.
-- 14 verification screenshots live in [`screenshots/`](screenshots/).
+- `npm run test:unit` — **13/13 passed**: engine curve (0–100 >10 s), brake distance (~40 m), pedal ramps, high-speed steering authority, nitrous/coast/reverse math, lap arming/completion/finish/sectors/persistence, 12-edge orthogonal grid, all-corner road constraint around 90° junctions.
+- `npm run test:e2e` — **13/13 passed** in Google Chrome with no console errors/warnings: load & draw-call budget, countdown/GO, pedal ramps & taper & coast & W+S, 100–0 braking distance + reverse, throttle-gated nitrous + recharge, handbrake drift vs normal cornering, missed 90° corners + kerb scrapes, pause/finish/restart/localStorage reload, camera follow/orbit/look-back/zoom/recentre/obstruction/pointer lock, stall clamp, resizing, `?quality=low`, WebGL fallback.
+- `npm run build` passes (Vite reports only the advisory >500 kB Three.js chunk warning).
+- 17 verification screenshots live in [`screenshots/`](screenshots/).
 
 ## Notes
 
-- This is a fan-made prototype and is not affiliated with or endorsed by Toyota. "Toyota Hilux" is used as a nominative description of the vehicle depicted.
-- No runtime network access is used. Fonts are system fonts; every mesh and texture is procedural.
+- Fan-made prototype, not affiliated with or endorsed by Toyota. "Toyota Hilux" describes the procedurally modelled vehicle.
+- No runtime network access. System fonts only; every mesh, texture and audio sample is generated at runtime.
+- Still deliberately out of scope in this pass: ghost car, full key-rebinding UI, GLB car model, skid marks/smoke particles, car-to-car contact physics, touch controls.

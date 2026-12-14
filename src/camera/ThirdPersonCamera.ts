@@ -21,7 +21,6 @@ export class ThirdPersonCamera {
   desiredDistance: number = CONFIG.camera.initialDistance;
   zoomedDistance: number = CONFIG.camera.initialDistance;
   collisionDistance: number = CONFIG.camera.initialDistance;
-  currentDistance: number = CONFIG.camera.initialDistance;
 
   private readonly pivot = new Vector3();
   private readonly offsetDirection = new Vector3();
@@ -29,6 +28,7 @@ export class ThirdPersonCamera {
   private readonly probe = new Vector3();
   private manualLookTimer = 0;
   private fov: number = CONFIG.camera.fov;
+  private shakeTime = 0;
   private initialized = false;
 
   constructor(aspect: number) {
@@ -63,11 +63,12 @@ export class ThirdPersonCamera {
     this.aimPivot(target, targetYaw, true);
     this.yaw = targetYaw + Math.PI + this.orbitOffset;
     this.manualLookTimer = 0;
+    this.shakeTime = 0;
     this.fov = c.fov;
     this.camera.fov = c.fov;
     this.camera.updateProjectionMatrix();
     this.initialized = true;
-    this.placeCamera(0, collision);
+    this.placeCamera(0, collision, 0);
   }
 
   update(
@@ -76,6 +77,8 @@ export class ThirdPersonCamera {
     targetYaw: number,
     speed: number,
     nitroActive: boolean,
+    lookBack: boolean,
+    kerbImpact: number,
     collision: CollisionQuery,
   ): void {
     const c = CONFIG.camera;
@@ -89,8 +92,10 @@ export class ThirdPersonCamera {
         this.orbitOffset = damp(this.orbitOffset, 0, c.recenterSharpness, dt);
       }
 
-      const desiredYaw = targetYaw + Math.PI + this.orbitOffset;
-      this.yaw = dampAngle(this.yaw, desiredYaw, c.yawFollowSharpness, dt);
+      // Holding look-back swings the boom in front of the car (i.e. camera yaw = car yaw).
+      const desiredYaw = targetYaw + (lookBack ? 0 : Math.PI) + this.orbitOffset;
+      const yawSharpness = lookBack ? 12 : c.yawFollowSharpness;
+      this.yaw = dampAngle(this.yaw, desiredYaw, yawSharpness, dt);
       this.zoomedDistance = damp(this.zoomedDistance, this.desiredDistance, c.zoomSharpness, dt);
 
       const speedRatio = clamp(Math.abs(speed) / CONFIG.car.maxSpeed, 0, 1.15);
@@ -98,7 +103,7 @@ export class ThirdPersonCamera {
         c.fov + (nitroActive ? c.nitroFovKick : 0) + c.speedFovBoost * speedRatio;
       this.fov = damp(this.fov, targetFov, 4, dt);
     } else {
-      this.yaw = targetYaw + Math.PI + this.orbitOffset;
+      this.yaw = targetYaw + (lookBack ? 0 : Math.PI) + this.orbitOffset;
     }
 
     const follow = 1 - Math.exp(-c.followSharpness * dt);
@@ -106,7 +111,7 @@ export class ThirdPersonCamera {
 
     this.camera.fov = this.fov;
     this.camera.updateProjectionMatrix();
-    this.placeCamera(dt, collision);
+    this.placeCamera(dt, collision, kerbImpact);
   }
 
   /** Copies the damped look-at pivot (used by the read-only debug API). */
@@ -140,7 +145,7 @@ export class ThirdPersonCamera {
     }
   }
 
-  private placeCamera(dt: number, collision: CollisionQuery): void {
+  private placeCamera(dt: number, collision: CollisionQuery, kerbImpact: number): void {
     const c = CONFIG.camera;
     const cosElevation = Math.cos(this.elevation);
     const dir = this.offsetDirection.set(
@@ -188,7 +193,6 @@ export class ThirdPersonCamera {
     }
 
     const distance = Math.min(this.collisionDistance, this.zoomedDistance);
-    this.currentDistance = distance;
     this.camera.position.copy(this.pivot).addScaledVector(dir, distance);
 
     const floor =
@@ -197,5 +201,14 @@ export class ThirdPersonCamera {
     if (this.camera.position.y < floor) this.camera.position.y = floor;
 
     this.camera.lookAt(this.pivot);
+
+    // Short deterministic kerb-strike shake layered on top of the look-at pose.
+    this.shakeTime += dt;
+    const shake = clamp(kerbImpact, 0, 1) * c.kerbShake;
+    if (shake > 0.0002) {
+      this.camera.position.x += Math.sin(this.shakeTime * 63) * shake;
+      this.camera.position.y += Math.sin(this.shakeTime * 79 + 1.3) * shake * 0.7;
+      this.camera.position.z += Math.sin(this.shakeTime * 57 + 2.1) * shake;
+    }
   }
 }

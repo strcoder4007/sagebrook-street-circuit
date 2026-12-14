@@ -15,9 +15,9 @@ import { CONFIG } from '../config';
 export const SUN_DIRECTION = new Vector3(-0.48, 0.74, 0.47).normalize();
 
 const SKY_RADIUS = 460;
-const SUN_DISTANCE = 90;
-const SHADOW_EXTENT = 46;
-const SHADOW_MAP_SIZE = 2048;
+const SUN_DISTANCE = 96;
+const SHADOW_EXTENT = 74;
+const SHADOW_FAR = 230;
 
 const SKY_VERTEX_SHADER = /* glsl */ `
   varying vec3 vDirection;
@@ -64,7 +64,7 @@ export class Environment {
   private readonly sky: Mesh<SphereGeometry, ShaderMaterial>;
   private readonly sunOffset = new Vector3();
 
-  constructor() {
+  constructor(shadowMapSize = 2048) {
     this.group.name = 'Environment';
 
     const fogColor = CONFIG.world.fogColor;
@@ -94,16 +94,16 @@ export class Environment {
     this.sun = new DirectionalLight(0xfff1d6, 3.0);
     this.sun.name = 'SunLight';
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
+    this.sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
     this.sun.shadow.camera.left = -SHADOW_EXTENT;
     this.sun.shadow.camera.right = SHADOW_EXTENT;
     this.sun.shadow.camera.top = SHADOW_EXTENT;
     this.sun.shadow.camera.bottom = -SHADOW_EXTENT;
     this.sun.shadow.camera.near = 1;
-    this.sun.shadow.camera.far = 200;
+    this.sun.shadow.camera.far = SHADOW_FAR;
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.045;
-    this.sun.shadow.radius = 3;
+    this.sun.shadow.radius = 2.5;
     this.sun.shadow.camera.updateProjectionMatrix();
     this.group.add(this.sun, this.sun.target);
 

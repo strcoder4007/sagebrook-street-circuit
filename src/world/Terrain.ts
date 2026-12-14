@@ -1,6 +1,6 @@
 import { BufferAttribute, BufferGeometry, Color, Mesh, MeshStandardMaterial } from 'three';
-import { CONFIG } from '../config';
-import { clamp, lerp, smoothstep } from '../utils/MathUtils';
+import { CONFIG } from '../config.ts';
+import { clamp, lerp, smoothstep } from '../utils/MathUtils.ts';
 
 export interface TerrainPad {
   x: number;
@@ -56,46 +56,11 @@ export class Terrain {
   readonly mesh: Mesh<BufferGeometry, MeshStandardMaterial>;
 
   private readonly pads: readonly TerrainPad[];
-  private gridHeights = new Float32Array(0);
-  private gridRow = 0;
-  private gridCell = 0;
 
   constructor(pads: readonly TerrainPad[]) {
     this.pads = pads;
     this.mesh = this.buildMesh();
     this.mesh.name = 'Terrain';
-  }
-
-  /**
-   * Height of the rendered low-poly mesh (linear within each triangle), as
-   * opposed to the analytic height field. Used to drape props onto the surface.
-   */
-  getSurfaceHeightAt(x: number, z: number): number {
-    const segments = CONFIG.world.terrainSegments;
-    const half = CONFIG.world.terrainSize / 2;
-    const gx = clamp((x + half) / this.gridCell, 0, segments - 1e-6);
-    const gz = clamp((z + half) / this.gridCell, 0, segments - 1e-6);
-    const ix = Math.floor(gx);
-    const iz = Math.floor(gz);
-    const fx = gx - ix;
-    const fz = gz - iz;
-    const row = this.gridRow;
-    const h = this.gridHeights;
-    const h00 = h[iz * row + ix]!;
-    const h01 = h[(iz + 1) * row + ix]!;
-    const h10 = h[iz * row + ix + 1]!;
-    const h11 = h[(iz + 1) * row + ix + 1]!;
-
-    if ((ix + iz) & 1) {
-      // Diagonal (x0,z0)-(x1,z1)
-      return fx > fz
-        ? h00 + (h10 - h00) * fx + (h11 - h10) * fz
-        : h00 + (h01 - h00) * fz + (h11 - h01) * fx;
-    }
-    // Diagonal (x0,z1)-(x1,z0)
-    return fx + fz <= 1
-      ? h00 + (h10 - h00) * fx + (h01 - h00) * fz
-      : h11 + (h01 - h11) * (1 - fx) + (h10 - h11) * (1 - fz);
   }
 
   getHeightAt(x: number, z: number): number {
@@ -135,9 +100,6 @@ export class Terrain {
         heights[iz * row + ix] = this.getHeightAt(-half + ix * cell, z);
       }
     }
-    this.gridHeights = heights;
-    this.gridRow = row;
-    this.gridCell = cell;
 
     const triangleCount = segments * segments * 2;
     const positions = new Float32Array(triangleCount * 3 * 3);

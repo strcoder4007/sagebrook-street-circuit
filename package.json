@@ -1,8 +1,8 @@
 {
   "name": "sagebrook-street-circuit",
   "private": true,
-  "version": "0.2.0",
-  "description": "Third-person Toyota Hilux time trial through a London-style street circuit, built with Three.js and TypeScript.",
+  "version": "0.3.0",
+  "description": "Third-person Toyota Hilux street race through a grid of London-style terraces, with rivals, drift, nitrous and procedural audio. Built with Three.js and TypeScript.",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
