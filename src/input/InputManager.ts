@@ -4,9 +4,9 @@ const DEFAULT_BINDINGS: Readonly<Record<string, readonly string[]>> = {
   steerLeft: ['KeyA', 'ArrowLeft'],
   steerRight: ['KeyD', 'ArrowRight'],
   nitrous: ['ShiftLeft', 'ShiftRight'],
-  handbrake: ['Space'],
+  drift: ['Space'],
   pause: ['KeyP'],
-  restart: ['KeyR'],
+  reset: ['KeyR'],
   lookBack: ['KeyB'],
   mute: ['KeyM'],
 };
@@ -234,6 +234,7 @@ export class InputManager {
 
   private onPointerLockChange = (): void => {
     const locked = document.pointerLockElement === this.canvas;
+    document.body.classList.toggle('pointer-locked', locked);
     if (locked !== this.pointerLocked) {
       this.pointerLocked = locked;
       this.pointerDeltaX = 0;

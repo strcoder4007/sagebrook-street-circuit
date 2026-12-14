@@ -78,7 +78,7 @@ export class ThirdPersonCamera {
     speed: number,
     nitroActive: boolean,
     lookBack: boolean,
-    kerbImpact: number,
+    impact: number,
     collision: CollisionQuery,
   ): void {
     const c = CONFIG.camera;
@@ -111,7 +111,7 @@ export class ThirdPersonCamera {
 
     this.camera.fov = this.fov;
     this.camera.updateProjectionMatrix();
-    this.placeCamera(dt, collision, kerbImpact);
+    this.placeCamera(dt, collision, impact);
   }
 
   /** Copies the damped look-at pivot (used by the read-only debug API). */
@@ -145,7 +145,7 @@ export class ThirdPersonCamera {
     }
   }
 
-  private placeCamera(dt: number, collision: CollisionQuery, kerbImpact: number): void {
+  private placeCamera(dt: number, collision: CollisionQuery, impact: number): void {
     const c = CONFIG.camera;
     const cosElevation = Math.cos(this.elevation);
     const dir = this.offsetDirection.set(
@@ -202,9 +202,9 @@ export class ThirdPersonCamera {
 
     this.camera.lookAt(this.pivot);
 
-    // Short deterministic kerb-strike shake layered on top of the look-at pose.
+    // Short deterministic collision/kerb bump shake layered on top of the look-at pose.
     this.shakeTime += dt;
-    const shake = clamp(kerbImpact, 0, 1) * c.kerbShake;
+    const shake = clamp(impact, 0, 1) * c.impactShake;
     if (shake > 0.0002) {
       this.camera.position.x += Math.sin(this.shakeTime * 63) * shake;
       this.camera.position.y += Math.sin(this.shakeTime * 79 + 1.3) * shake * 0.7;

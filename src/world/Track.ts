@@ -10,7 +10,6 @@ import {
   MeshStandardMaterial,
   RepeatWrapping,
   SRGBColorSpace,
-  Vector3,
   type Side,
 } from 'three';
 import { CONFIG } from '../config.ts';
@@ -18,9 +17,8 @@ import { clamp } from '../utils/MathUtils.ts';
 import type { Terrain } from './Terrain.ts';
 
 /**
- * Grid circuit corners in clockwise driving order. Every street is horizontal
- * or vertical, so the route reads as a London street grid instead of an oval.
- * The start/finish line sits mid-way along the south street (C11 → C0).
+ * Riny Land's grid streets in clockwise order. Every street is horizontal or
+ * vertical (London-style grid), with the main avenue starting at START_LINE.
  */
 export const STREET_CORNERS: readonly (readonly [number, number])[] = [
   [70, 55],
@@ -39,6 +37,18 @@ export const STREET_CORNERS: readonly (readonly [number, number])[] = [
 
 export const START_LINE = { x: 0, z: 55 } as const;
 
+export type SurfaceKind = 'road' | 'pavement' | 'grass';
+
+export interface SurfaceInfo {
+  surface: SurfaceKind;
+  /** Height of the driving surface at this point. */
+  height: number;
+}
+
+export function createSurfaceInfo(): SurfaceInfo {
+  return { surface: 'road', height: 0 };
+}
+
 export interface TrackPoint {
   x: number;
   z: number;
@@ -46,9 +56,9 @@ export interface TrackPoint {
   tangentZ: number;
   rightX: number;
   rightZ: number;
-  /** Signed metres from the centerline along the right vector. */
+  /** Signed metres from the nearest street centerline along the right vector. */
   lateral: number;
-  /** Normalised [0, 1) progress around the loop. */
+  /** Normalised [0, 1) position around the street grid. */
   progress: number;
   distance: number;
 }
@@ -67,35 +77,6 @@ export function createTrackPoint(): TrackPoint {
   };
 }
 
-export interface RoadContact {
-  progress: number;
-  lateral: number;
-  tangentX: number;
-  tangentZ: number;
-  /** Road right vector in world XZ. */
-  rightX: number;
-  rightZ: number;
-  tangentYaw: number;
-  /** Largest absolute lateral offset of any of the car's four corners. */
-  cornerLateralMax: number;
-  /** Total metres the car centre had to be pushed back onto the road this step. */
-  correctedAmount: number;
-}
-
-export function createRoadContact(): RoadContact {
-  return {
-    progress: 0,
-    lateral: 0,
-    tangentX: 0,
-    tangentZ: 1,
-    rightX: -1,
-    rightZ: 0,
-    tangentYaw: 0,
-    cornerLateralMax: 0,
-    correctedAmount: 0,
-  };
-}
-
 export interface TrackFrame {
   x: number;
   z: number;
@@ -108,7 +89,7 @@ export function createTrackFrame(): TrackFrame {
   return { x: 0, z: 0, tangentX: 0, tangentZ: 1, yaw: 0 };
 }
 
-/** A physical street between two grid corners (used for rows, lamps and trees). */
+/** One physical street between two grid corners (rows, lamps and parked cars use these). */
 export interface StreetEdge {
   index: number;
   ax: number;
@@ -123,13 +104,6 @@ export interface StreetEdge {
   yaw: number;
 }
 
-/** A 90° turn on the route, used by rival AI to plan corner braking. */
-export interface RouteCorner {
-  progress: number;
-  /** +1 = left turn, -1 = right turn. */
-  turnSign: number;
-}
-
 interface TrackSegment {
   ax: number;
   az: number;
@@ -141,84 +115,122 @@ interface TrackSegment {
   cumulative: number;
 }
 
-const CORNER_SIGNS: readonly (readonly [number, number])[] = [
-  [-1, -1],
-  [-1, 1],
-  [1, -1],
-  [1, 1],
-];
-
 const COLOR_ASPHALT_EDGE = new Color(0x44474b);
 const COLOR_ASPHALT_MID = new Color(0x4c4f53);
 const COLOR_ASPHALT_CENTER = new Color(0x525559);
-const COLOR_KERB = new Color(0xc7c1b4);
-const COLOR_SIDEWALK = new Color(0xaaa498);
+const COLOR_KERB = new Color(0xd0cabe);
+const COLOR_SIDEWALK = new Color(0xb9b3a7);
 const COLOR_YELLOW = new Color(0xd8b23e);
-const COLOR_CHECK_WHITE = new Color(0xece8dd);
-const COLOR_CHECK_DARK = new Color(0x1e2225);
+const COLOR_ROAD_WHITE = new Color(0xe9e6dc);
+const COLOR_MANHOLE = new Color(0x2f3236);
 
 function hash01(value: number): number {
   const s = Math.sin(value * 127.1 + 311.7) * 43758.5453;
   return s - Math.floor(s);
 }
 
-function createTarmacTexture(): CanvasTexture | null {
+function makeTexture(draw: (ctx: CanvasRenderingContext2D) => void, repeat = true): CanvasTexture | null {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
   canvas.width = 128;
   canvas.height = 128;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
-  ctx.fillStyle = '#e6e6e6';
-  ctx.fillRect(0, 0, 128, 128);
-  let seed = 918273;
-  const random = (): number => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
-  for (let i = 0; i < 1400; i++) {
-    const shade = Math.round(150 + random() * 100);
-    ctx.fillStyle = `rgba(${shade}, ${shade}, ${shade}, ${0.18 + random() * 0.22})`;
-    const size = random() < 0.85 ? 1 : 2;
-    ctx.fillRect(Math.floor(random() * 128), Math.floor(random() * 128), size, size);
-  }
-  // Soft aggregate streaks for a low-key tarmac grain.
-  for (let i = 0; i < 12; i++) {
-    ctx.fillStyle = `rgba(90, 90, 90, ${0.05 + random() * 0.06})`;
-    ctx.fillRect(0, Math.floor(random() * 128), 128, 1 + Math.floor(random() * 2));
-  }
+  draw(ctx);
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
-  texture.wrapS = RepeatWrapping;
-  texture.wrapT = RepeatWrapping;
+  if (repeat) {
+    texture.wrapS = RepeatWrapping;
+    texture.wrapT = RepeatWrapping;
+  }
   texture.anisotropy = 4;
   texture.needsUpdate = true;
   return texture;
 }
 
+function createTarmacTexture(): CanvasTexture | null {
+  return makeTexture((ctx) => {
+    ctx.fillStyle = '#e6e6e6';
+    ctx.fillRect(0, 0, 128, 128);
+    let seed = 918273;
+    const random = (): number => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    for (let i = 0; i < 1400; i++) {
+      const shade = Math.round(150 + random() * 100);
+      ctx.fillStyle = `rgba(${shade}, ${shade}, ${shade}, ${0.18 + random() * 0.22})`;
+      const size = random() < 0.85 ? 1 : 2;
+      ctx.fillRect(Math.floor(random() * 128), Math.floor(random() * 128), size, size);
+    }
+    for (let i = 0; i < 12; i++) {
+      ctx.fillStyle = `rgba(90, 90, 90, ${0.05 + random() * 0.06})`;
+      ctx.fillRect(0, Math.floor(random() * 128), 128, 1 + Math.floor(random() * 2));
+    }
+  });
+}
+
+/** York-stone style paving slab pattern for pavements. */
+function createPavingTexture(): CanvasTexture | null {
+  return makeTexture((ctx) => {
+    ctx.fillStyle = '#f4f1ea';
+    ctx.fillRect(0, 0, 128, 128);
+    let seed = 4451;
+    const random = (): number => {
+      seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+      return seed / 4294967296;
+    };
+    // Two rows of offset slabs with subtle per-slab tone variation.
+    const slabH = 32;
+    const slabW = 64;
+    for (let row = 0; row < 4; row++) {
+      const offset = row % 2 === 0 ? 0 : slabW / 2;
+      for (let col = -1; col < 3; col++) {
+        const shade = Math.round(226 + random() * 22);
+        ctx.fillStyle = `rgb(${shade}, ${shade - 3}, ${shade - 8})`;
+        ctx.fillRect(offset + col * slabW + 1, row * slabH + 1, slabW - 2, slabH - 2);
+      }
+    }
+    ctx.strokeStyle = 'rgba(140, 134, 124, 0.55)';
+    ctx.lineWidth = 2;
+    for (let row = 0; row <= 4; row++) {
+      ctx.beginPath();
+      ctx.moveTo(0, row * slabH);
+      ctx.lineTo(128, row * slabH);
+      ctx.stroke();
+    }
+    for (let row = 0; row < 4; row++) {
+      const offset = row % 2 === 0 ? 0 : slabW / 2;
+      for (let col = -1; col < 3; col++) {
+        const x = offset + col * slabW;
+        ctx.beginPath();
+        ctx.moveTo(x, row * slabH);
+        ctx.lineTo(x, (row + 1) * slabH);
+        ctx.stroke();
+      }
+    }
+  });
+}
+
 /**
- * Orthogonal grid street circuit. The physics centerline is 13 straight
- * segments starting at the start/finish line; the road mesh is built from the
- * 12 physical grid streets plus non-overlapping square corner junctions.
+ * Orthogonal 12-street grid with detailed asphalt, slab-patterned pavements,
+ * double yellow lines, zebra crossings, centre dashes and manhole covers.
+ * The car is free to leave the asphalt: this class only supplies the street
+ * surface queries used for ride height, off-road drag and the minimap-free HUD.
  */
 export class Track {
   readonly group = new Group();
   readonly halfWidth = CONFIG.track.halfWidth;
   readonly totalLength: number;
-  readonly sampleCount = CONFIG.track.sampleCount;
-  /** Terrain height under the flat town pad. */
   readonly groundY: number;
   readonly roadY: number;
   readonly sidewalkY: number;
-  /** 12 physical streets between grid corners (C_i → C_{i+1}). */
   readonly edges: StreetEdge[] = [];
-  /** The 12 right-angle corners in driving order starting at C0. */
-  readonly routeCorners: RouteCorner[] = [];
 
   private readonly segments: TrackSegment[] = [];
-  private readonly contactCenter = createTrackPoint();
-  private readonly cornerPoint = createTrackPoint();
+  private readonly surfacePoint = createTrackPoint();
   private tarmacTexture: CanvasTexture | null = null;
+  private pavingTexture: CanvasTexture | null = null;
 
   constructor(terrain: Terrain) {
     this.group.name = 'Track';
@@ -236,26 +248,14 @@ export class Track {
     }
     this.totalLength = total;
 
-    const edgeCount = this.edges.length;
-    for (let i = 0; i < edgeCount; i++) {
-      const incoming = this.edges[(i - 1 + edgeCount) % edgeCount]!;
-      const outgoing = this.edges[i]!;
-      const turnsLeft = outgoing.dirX * incoming.rightX + outgoing.dirZ * incoming.rightZ < 0;
-      this.routeCorners.push({
-        progress: this.segments[i + 1]!.cumulative / this.totalLength,
-        turnSign: turnsLeft ? 1 : -1,
-      });
-    }
-
     this.buildSurfaceMeshes();
   }
 
-  /** Small per-street pavement lift avoids z-fighting where corner strips meet. */
+  /** Sub-centimetre per-street pavement lift avoids z-fighting at shared corners. */
   sidewalkYForEdge(edgeIndex: number): number {
     return this.sidewalkY + (edgeIndex % 5) * 0.0016;
   }
 
-  /** World-space frame at a normalised progress and lateral offset. */
   frameAt(progress: number, lateral: number, out: TrackFrame): void {
     const u = ((progress % 1) + 1) % 1;
     const distance = u * this.totalLength;
@@ -274,7 +274,6 @@ export class Track {
     out.yaw = Math.atan2(segment.dirX, segment.dirZ);
   }
 
-  /** Closest point on the grid centerline. Mutates `out`; allocates nothing. */
   closestPoint(x: number, z: number, out: TrackPoint): void {
     let bestDistanceSq = Infinity;
     let best: TrackSegment = this.segments[0]!;
@@ -321,71 +320,26 @@ export class Track {
     out.distance = Math.sqrt(bestDistanceSq);
   }
 
-  /** Shortest distance from (x, z) to the street centerline. */
   distanceToCenterline(x: number, z: number): number {
-    this.closestPoint(x, z, this.cornerPoint);
-    return this.cornerPoint.distance;
+    this.closestPoint(x, z, this.surfacePoint);
+    return this.surfacePoint.distance;
   }
 
-  /**
-   * Keeps every corner of the car inside the asphalt. Works in two passes so
-   * the four corners stay tight even through 90° grid junctions.
-   */
-  constrainVehicle(
-    position: Vector3,
-    yaw: number,
-    halfWidth: number,
-    halfLength: number,
-    out: RoadContact,
-  ): void {
-    const limit = this.halfWidth - CONFIG.track.edgeMargin;
-    const cosYaw = Math.cos(yaw);
-    const sinYaw = Math.sin(yaw);
-    let corrected = 0;
-
-    this.closestPoint(position.x, position.z, this.contactCenter);
-
-    for (let pass = 0; pass < 3; pass++) {
-      let excessRight = 0;
-      let excessLeft = 0;
-      for (let k = 0; k < 4; k++) {
-        const sx = CORNER_SIGNS[k]![0] * halfWidth;
-        const sz = CORNER_SIGNS[k]![1] * halfLength;
-        const cx = position.x + cosYaw * sx + sinYaw * sz;
-        const cz = position.z - sinYaw * sx + cosYaw * sz;
-        this.closestPoint(cx, cz, this.cornerPoint);
-        const lateral = this.cornerPoint.lateral;
-        if (lateral > limit) excessRight = Math.max(excessRight, lateral - limit);
-        else if (lateral < -limit) excessLeft = Math.max(excessLeft, -limit - lateral);
-      }
-
-      const shift = excessLeft - excessRight;
-      if (Math.abs(shift) < 1e-5) break;
-      position.x += this.contactCenter.rightX * shift;
-      position.z += this.contactCenter.rightZ * shift;
-      corrected += Math.abs(shift);
-      this.closestPoint(position.x, position.z, this.contactCenter);
+  /** Road, pavement or grass at a world point plus the corresponding ride height. */
+  surfaceInfoAt(x: number, z: number, out: SurfaceInfo): void {
+    this.closestPoint(x, z, this.surfacePoint);
+    const corridorHalf =
+      CONFIG.track.halfWidth + CONFIG.track.kerbWidth + CONFIG.track.sidewalkWidth;
+    if (this.surfacePoint.distance <= CONFIG.track.halfWidth) {
+      out.surface = 'road';
+      out.height = this.roadY;
+    } else if (this.surfacePoint.distance <= corridorHalf) {
+      out.surface = 'pavement';
+      out.height = this.sidewalkY;
+    } else {
+      out.surface = 'grass';
+      out.height = this.groundY;
     }
-
-    let cornerLateralMax = 0;
-    for (let k = 0; k < 4; k++) {
-      const sx = CORNER_SIGNS[k]![0] * halfWidth;
-      const sz = CORNER_SIGNS[k]![1] * halfLength;
-      const cx = position.x + cosYaw * sx + sinYaw * sz;
-      const cz = position.z - sinYaw * sx + cosYaw * sz;
-      this.closestPoint(cx, cz, this.cornerPoint);
-      cornerLateralMax = Math.max(cornerLateralMax, Math.abs(this.cornerPoint.lateral));
-    }
-
-    out.progress = this.contactCenter.progress;
-    out.lateral = this.contactCenter.lateral;
-    out.tangentX = this.contactCenter.tangentX;
-    out.tangentZ = this.contactCenter.tangentZ;
-    out.rightX = this.contactCenter.rightX;
-    out.rightZ = this.contactCenter.rightZ;
-    out.tangentYaw = Math.atan2(this.contactCenter.tangentX, this.contactCenter.tangentZ);
-    out.cornerLateralMax = cornerLateralMax;
-    out.correctedAmount = corrected;
   }
 
   dispose(): void {
@@ -403,7 +357,9 @@ export class Track {
       }
     });
     this.tarmacTexture?.dispose();
+    this.pavingTexture?.dispose();
     this.tarmacTexture = null;
+    this.pavingTexture = null;
     this.group.removeFromParent();
     this.group.clear();
   }
@@ -435,7 +391,6 @@ export class Track {
   }
 
   private buildSegments(): void {
-    // Progress 0 is the start/finish line, which sits inside the south street (edge 11).
     const vertices: Array<readonly [number, number]> = [
       [START_LINE.x, START_LINE.z],
       ...STREET_CORNERS,
@@ -467,13 +422,17 @@ export class Track {
     const sidewalk = CONFIG.track.sidewalkWidth;
     const sidewalkWidth = kerb + sidewalk;
     const edgeLift = (edgeIndex: number): number => (edgeIndex % 5) * 0.0016;
+    const lift = CONFIG.track.markingLift;
 
     this.tarmacTexture = createTarmacTexture();
+    this.pavingTexture = createPavingTexture();
+
     const roadPositions: number[] = [];
     const roadColors: number[] = [];
     const roadUvs: number[] = [];
     const pavementPositions: number[] = [];
     const pavementColors: number[] = [];
+    const pavementUvs: number[] = [];
     const riserPositions: number[] = [];
     const markingPositions: number[] = [];
     const markingColors: number[] = [];
@@ -488,20 +447,17 @@ export class Track {
       dx: number, dz: number,
       y: number,
       color: Color,
-      colorB?: Color,
+      uvScale: number,
     ): void => {
-      // a/b are left/right at the start, c/d are left/right at the end.
+      // a/b are left/right at the start of the strip, c/d are left/right at the end.
       positions.push(
         ax, y, az, bx, y, bz, cx, y, cz,
         bx, y, bz, dx, y, dz, cx, y, cz,
       );
       if (colors) {
-        const c0 = color;
-        const c1 = colorB ?? color;
-        // vertices: a, b, c, b, d, c
         colors.push(
-          c0.r, c0.g, c0.b, c1.r, c1.g, c1.b, c0.r, c0.g, c0.b,
-          c1.r, c1.g, c1.b, c1.r, c1.g, c1.b, c0.r, c0.g, c0.b,
+          color.r, color.g, color.b, color.r, color.g, color.b, color.r, color.g, color.b,
+          color.r, color.g, color.b, color.r, color.g, color.b, color.r, color.g, color.b,
         );
       }
       if (uvs) {
@@ -509,29 +465,25 @@ export class Track {
           [ax, az], [bx, bz], [cx, cz],
           [bx, bz], [dx, dz], [cx, cz],
         ]) {
-          uvs.push(x / 3.2, z / 3.2);
+          uvs.push(x / uvScale, z / uvScale);
         }
       }
     };
 
     const offsetPoint = (
-      originX: number,
-      originZ: number,
-      dirX: number,
-      dirZ: number,
-      rightX: number,
-      rightZ: number,
+      edge: StreetEdge,
       along: number,
       lateral: number,
     ): [number, number] => [
-      originX + dirX * along + rightX * lateral,
-      originZ + dirZ * along + rightZ * lateral,
+      edge.ax + edge.dirX * along + edge.rightX * lateral,
+      edge.az + edge.dirZ * along + edge.rightZ * lateral,
     ];
 
     const addStrip = (
       positions: number[],
       colors: number[] | null,
       uvs: number[] | null,
+      uvScale: number,
       edge: StreetEdge,
       from: number,
       to: number,
@@ -542,16 +494,19 @@ export class Track {
       seed: number,
       variance: number,
     ): void => {
-      const [ax, az] = offsetPoint(edge.ax, edge.az, edge.dirX, edge.dirZ, edge.rightX, edge.rightZ, from, lateralA);
-      const [bx, bz] = offsetPoint(edge.ax, edge.az, edge.dirX, edge.dirZ, edge.rightX, edge.rightZ, from, lateralB);
-      const [cx, cz] = offsetPoint(edge.ax, edge.az, edge.dirX, edge.dirZ, edge.rightX, edge.rightZ, to, lateralA);
-      const [dx, dz] = offsetPoint(edge.ax, edge.az, edge.dirX, edge.dirZ, edge.rightX, edge.rightZ, to, lateralB);
+      const [ax, az] = offsetPoint(edge, from, lateralA);
+      const [bx, bz] = offsetPoint(edge, from, lateralB);
+      const [cx, cz] = offsetPoint(edge, to, lateralA);
+      const [dx, dz] = offsetPoint(edge, to, lateralB);
       const tint = 1 + variance * (hash01(seed * 37.7 + edge.index * 11.3) * 2 - 1);
-      const shaded = color.clone().multiplyScalar(tint);
-      pushQuad(positions, colors, uvs, ax, az, bx, bz, cx, cz, dx, dz, y, shaded);
+      pushQuad(
+        positions, colors, uvs,
+        ax, az, bx, bz, cx, cz, dx, dz,
+        y, color.clone().multiplyScalar(tint), uvScale,
+      );
     };
 
-    // ---- Asphalt: non-overlapping strips + square junction pads ------------
+    // ---- Asphalt strips + square junction pads -----------------------------
     const roadBands: readonly (readonly [number, Color])[] = [
       [-1, COLOR_ASPHALT_EDGE],
       [-0.45, COLOR_ASPHALT_MID],
@@ -561,24 +516,16 @@ export class Track {
     ];
     for (const edge of this.edges) {
       for (let band = 0; band < roadBands.length - 1; band++) {
-        const color = roadBands[band]![1];
         addStrip(
-          roadPositions,
-          roadColors,
-          roadUvs,
-          edge,
-          hw,
-          edge.length - hw,
-          roadBands[band]![0] * hw,
-          roadBands[band + 1]![0] * hw,
-          this.roadY,
-          color,
-          band + 1,
-          0.025,
+          roadPositions, roadColors, roadUvs, 3.2,
+          edge, hw, edge.length - hw,
+          roadBands[band]![0] * hw, roadBands[band + 1]![0] * hw,
+          this.roadY, roadBands[band]![1], band + 1, 0.025,
         );
       }
     }
-    // Junction pads at all 12 corners and at the straight start-line joint.
+    // Junction pads at all 12 corners and at the mid-street start-line joint.
+    // Vertex order: west-south, east-south, west-north, east-north → +Y normal.
     const joints: Array<readonly [number, number]> = [
       [START_LINE.x, START_LINE.z],
       ...STREET_CORNERS,
@@ -589,8 +536,9 @@ export class Track {
       const color = COLOR_ASPHALT_CENTER.clone().multiplyScalar(tint);
       pushQuad(
         roadPositions, roadColors, roadUvs,
-        vx - hw, vz - hw, vx + hw, vz - hw, vx - hw, vz + hw, vx + hw, vz + hw,
-        this.roadY, color,
+        vx - hw, vz + hw, vx + hw, vz + hw,
+        vx - hw, vz - hw, vx + hw, vz - hw,
+        this.roadY, color, 3.2,
       );
     }
 
@@ -612,28 +560,28 @@ export class Track {
     road.matrixAutoUpdate = false;
     this.group.add(road);
 
-    // ---- Pavements and kerb tops (both sides of every physical street) -----
+    // ---- Kerbs and paving-slab pavements on both sides of every street ------
     for (const edge of this.edges) {
-      const lift = edgeLift(edge.index);
+      const liftY = edgeLift(edge.index);
       for (const side of [-1, 1]) {
         const kerbA = Math.min(side * hw, side * (hw + kerb));
         const kerbB = Math.max(side * hw, side * (hw + kerb));
         addStrip(
-          pavementPositions, pavementColors, null,
+          pavementPositions, pavementColors, pavementUvs, 2.2,
           edge, 0, edge.length, kerbA, kerbB,
-          this.sidewalkY + lift, COLOR_KERB, edge.index * 2 + (side > 0 ? 1 : 0), 0.018,
+          this.sidewalkY + liftY, COLOR_KERB, edge.index * 2 + (side > 0 ? 1 : 0), 0.016,
         );
         const walkA = Math.min(side * (hw + kerb), side * (hw + sidewalkWidth));
         const walkB = Math.max(side * (hw + kerb), side * (hw + sidewalkWidth));
         addStrip(
-          pavementPositions, pavementColors, null,
+          pavementPositions, pavementColors, pavementUvs, 2.2,
           edge, 0, edge.length, walkA, walkB,
-          this.sidewalkY + lift, COLOR_SIDEWALK, edge.index * 2 + (side > 0 ? 2 : 3), 0.03,
+          this.sidewalkY + liftY, COLOR_SIDEWALK, edge.index * 2 + (side > 0 ? 2 : 3), 0.025,
         );
       }
     }
 
-    // ---- Kerb risers: along road strips and around each junction pad -------
+    // ---- Kerb risers -------------------------------------------------------
     const pushRiser = (x1: number, z1: number, x2: number, z2: number, top: number): void => {
       riserPositions.push(
         x1, this.roadY, z1, x2, this.roadY, z2, x1, top, z1,
@@ -643,8 +591,8 @@ export class Track {
     for (const edge of this.edges) {
       const top = this.sidewalkY + edgeLift(edge.index);
       for (const side of [-1, 1]) {
-        const [x1, z1] = offsetPoint(edge.ax, edge.az, edge.dirX, edge.dirZ, edge.rightX, edge.rightZ, hw, side * hw);
-        const [x2, z2] = offsetPoint(edge.ax, edge.az, edge.dirX, edge.dirZ, edge.rightX, edge.rightZ, edge.length - hw, side * hw);
+        const [x1, z1] = offsetPoint(edge, hw, side * hw);
+        const [x2, z2] = offsetPoint(edge, edge.length - hw, side * hw);
         pushRiser(x1, z1, x2, z2, top);
       }
     }
@@ -655,7 +603,7 @@ export class Track {
       pushRiser(vx - hw, vz + hw, vx - hw, vz - hw, this.sidewalkY);
     }
 
-    // ---- London double yellow lines along every street ---------------------
+    // ---- Road markings: double yellow lines, centre dashes, zebra crossings, manholes
     const lineWidth = 0.075;
     const lineCenters = [hw - 0.48, hw - 0.63];
     for (const edge of this.edges) {
@@ -664,13 +612,90 @@ export class Track {
           const a = side * center - lineWidth / 2;
           const b = side * center + lineWidth / 2;
           addStrip(
-            markingPositions, markingColors, null,
+            markingPositions, markingColors, null, 1,
             edge, hw + 0.55, edge.length - hw - 0.55,
             Math.min(a, b), Math.max(a, b),
-            this.roadY + CONFIG.track.markingLift, COLOR_YELLOW,
-            side > 0 ? 5 : 6, 0.04,
+            this.roadY + lift, COLOR_YELLOW, side > 0 ? 5 : 6, 0.035,
           );
         }
+      }
+    }
+
+    // Broken white centre line on the two long avenues and the central cross streets.
+    for (const edge of this.edges) {
+      if (edge.length < 50) continue;
+      const from = hw + 6;
+      const to = edge.length - hw - 6;
+      for (let u = from; u + 3 <= to; u += 8) {
+        addStrip(
+          markingPositions, markingColors, null, 1,
+          edge, u, u + 3, -0.065, 0.065,
+          this.roadY + lift + 0.001, COLOR_ROAD_WHITE, edge.index + 31, 0.03,
+        );
+      }
+    }
+
+    // Zebra crossings just before each junction at the end of every street, plus a stop bar.
+    const crossingLength = 2.6;
+    const barWidth = 0.46;
+    const barGap = 0.5;
+    const crossingLatMax = hw - 0.5;
+    for (const edge of this.edges) {
+      const crossingEnd = edge.length - hw - 1.0;
+      const crossingStart = crossingEnd - crossingLength;
+      if (crossingStart < hw + 1.5) continue;
+      const usable = crossingLatMax * 2;
+      const bars = Math.floor(usable / (barWidth + barGap));
+      const totalBars = bars * barWidth + (bars - 1) * barGap;
+      let lat = -totalBars / 2;
+      for (let i = 0; i < bars; i++) {
+        addStrip(
+          markingPositions, markingColors, null, 1,
+          edge, crossingStart, crossingEnd, lat, lat + barWidth,
+          this.roadY + lift + 0.003, COLOR_ROAD_WHITE, edge.index * 17 + i, 0.025,
+        );
+        lat += barWidth + barGap;
+      }
+      addStrip(
+        markingPositions, markingColors, null, 1,
+        edge, crossingStart - 0.75, crossingStart - 0.5, -hw + 0.45, 0.3,
+        this.roadY + lift + 0.002, COLOR_ROAD_WHITE, edge.index + 71, 0.02,
+      );
+    }
+
+    // Circular cast-iron manhole covers (triangle fans, counter-clockwise from above).
+    const pushDisc = (
+      cx: number, cz: number, radius: number, segments: number, y: number, color: Color,
+    ): void => {
+      for (let i = 0; i < segments; i++) {
+        const a0 = (i / segments) * Math.PI * 2;
+        const a1 = ((i + 1) / segments) * Math.PI * 2;
+        const x0 = cx + Math.cos(a0) * radius;
+        const z0 = cz + Math.sin(a0) * radius;
+        const x1 = cx + Math.cos(a1) * radius;
+        const z1 = cz + Math.sin(a1) * radius;
+        // (next, centre, current) has +Y winding.
+        markingPositions.push(x1, y, z1, cx, y, cz, x0, y, z0);
+        for (let v = 0; v < 3; v++) markingColors.push(color.r, color.g, color.b);
+      }
+    };
+    let manholeIndex = 0;
+    for (const edge of this.edges) {
+      const spots: ReadonlyArray<readonly [number, number]> =
+        edge.length >= 60
+          ? [[0.28, -1.9], [0.55, 1.75], [0.78, -1.4]]
+          : edge.length >= 45
+            ? [[0.34, 1.8], [0.66, -1.7]]
+            : [[0.4, 1.4]];
+      for (const [fraction, lateral] of spots) {
+        const along = hw + 1.5 + fraction * (edge.length - 2 * hw - 3);
+        if (along > edge.length - hw - 6.5) continue;
+        const [x, z] = offsetPoint(edge, along, lateral);
+        const tint = 1 + 0.08 * (hash01(manholeIndex * 13.3) * 2 - 1);
+        pushDisc(x, z, 0.36, 8, this.roadY + lift + 0.0015, COLOR_MANHOLE.clone().multiplyScalar(tint));
+        // Concentric inner ring detail.
+        pushDisc(x, z, 0.17, 8, this.roadY + lift + 0.0025, COLOR_MANHOLE.clone().multiplyScalar(tint * 1.22));
+        manholeIndex++;
       }
     }
 
@@ -678,6 +703,8 @@ export class Track {
       name: string,
       positions: number[],
       colors: number[] | null,
+      uvs: number[] | null,
+      map: CanvasTexture | null,
       options: {
         vertexColors: boolean;
         color?: number;
@@ -689,10 +716,12 @@ export class Track {
       const geometry = new BufferGeometry();
       geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
       if (colors) geometry.setAttribute('color', new BufferAttribute(new Float32Array(colors), 3));
+      if (uvs) geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
       geometry.computeVertexNormals();
       const material = new MeshStandardMaterial({
         vertexColors: options.vertexColors,
         color: options.vertexColors ? 0xffffff : (options.color ?? 0xffffff),
+        map,
         roughness: options.roughness ?? 0.92,
         metalness: 0,
         flatShading: true,
@@ -706,9 +735,12 @@ export class Track {
       return mesh;
     };
 
-    makeMesh('Pavements', pavementPositions, pavementColors, { vertexColors: true, roughness: 0.95 });
+    makeMesh('Pavements', pavementPositions, pavementColors, pavementUvs, this.pavingTexture, {
+      vertexColors: true,
+      roughness: 0.94,
+    });
 
-    const risers = makeMesh('KerbFaces', riserPositions, null, {
+    const risers = makeMesh('KerbFaces', riserPositions, null, null, null, {
       vertexColors: false,
       color: COLOR_KERB.getHex(),
       side: DoubleSide,
@@ -717,69 +749,12 @@ export class Track {
     });
     risers.castShadow = false;
 
-    const markings = makeMesh('YellowLines', markingPositions, markingColors, {
+    const markings = makeMesh('RoadMarkings', markingPositions, markingColors, null, null, {
       vertexColors: true,
-      roughness: 0.85,
+      roughness: 0.82,
       receiveShadow: false,
     });
     markings.castShadow = false;
     markings.renderOrder = 1;
-
-    this.buildStartLine();
-  }
-
-  private buildStartLine(): void {
-    const hw = this.halfWidth;
-    const frame = createTrackFrame();
-    this.frameAt(0, 0, frame);
-    const rx = -frame.tangentZ;
-    const rz = frame.tangentX;
-    const columns = 14;
-    const rows = 2;
-    const lateralMargin = 0.28;
-    const cellLateral = (hw * 2 - lateralMargin * 2) / columns;
-    const cellLong = 0.46;
-    const y = this.roadY + CONFIG.track.markingLift + 0.004;
-
-    const positions: number[] = [];
-    const colors: number[] = [];
-    const point = (lateral: number, along: number): [number, number] => [
-      frame.x + rx * lateral + frame.tangentX * along,
-      frame.z + rz * lateral + frame.tangentZ * along,
-    ];
-
-    for (let row = 0; row < rows; row++) {
-      const s0 = (row - 1) * cellLong;
-      const s1 = row * cellLong;
-      for (let col = 0; col < columns; col++) {
-        const l0 = -hw + lateralMargin + col * cellLateral;
-        const l1 = l0 + cellLateral;
-        const [a0x, a0z] = point(l0, s0);
-        const [a1x, a1z] = point(l1, s0);
-        const [b0x, b0z] = point(l0, s1);
-        const [b1x, b1z] = point(l1, s1);
-        const color = (row + col) % 2 === 0 ? COLOR_CHECK_WHITE : COLOR_CHECK_DARK;
-        positions.push(a0x, y, a0z, a1x, y, a1z, b0x, y, b0z);
-        positions.push(a1x, y, a1z, b1x, y, b1z, b0x, y, b0z);
-        for (let v = 0; v < 6; v++) colors.push(color.r, color.g, color.b);
-      }
-    }
-
-    const geometry = new BufferGeometry();
-    geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
-    geometry.setAttribute('color', new BufferAttribute(new Float32Array(colors), 3));
-    geometry.computeVertexNormals();
-    const material = new MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.8,
-      metalness: 0,
-      flatShading: true,
-    });
-    const mesh = new Mesh(geometry, material);
-    mesh.name = 'StartFinishLine';
-    mesh.receiveShadow = true;
-    mesh.matrixAutoUpdate = false;
-    mesh.renderOrder = 2;
-    this.group.add(mesh);
   }
 }

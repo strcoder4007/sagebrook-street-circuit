@@ -8,7 +8,8 @@ export interface CarControls {
   brake: number;
   /** Steering axis -1 (right) .. +1 (left). */
   steer: number;
-  handbrake: boolean;
+  /** Space: engage drift above the required speed; low-speed handbrake below it. */
+  drift: boolean;
   nitrous: boolean;
 }
 
@@ -27,14 +28,14 @@ function stickValue(axis: number | undefined): number {
 
 /**
  * Merges named keyboard actions with an optional standard-mapping gamepad
- * (left stick steer, RT throttle, LT brake, A handbrake, X/B nitrous).
+ * (left stick steer, RT throttle, LT brake, A drift/handbrake, X/B nitrous).
  */
 export class CarController {
   readonly controls: CarControls = {
     throttle: 0,
     brake: 0,
     steer: 0,
-    handbrake: false,
+    drift: false,
     nitrous: false,
   };
 
@@ -49,7 +50,7 @@ export class CarController {
     let throttle = input.isDown('accelerate') ? 1 : 0;
     let brake = input.isDown('brake') ? 1 : 0;
     let steer = (input.isDown('steerLeft') ? 1 : 0) - (input.isDown('steerRight') ? 1 : 0);
-    let handbrake = input.isDown('handbrake');
+    let drift = input.isDown('drift');
     let nitrous = input.isDown('nitrous');
 
     const pads = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : null;
@@ -67,7 +68,7 @@ export class CarController {
         brake = Math.max(brake, triggerValue(pad.buttons[6]?.value));
         const padSteer = -stickValue(pad.axes[0]);
         if (Math.abs(padSteer) > Math.abs(steer)) steer = padSteer;
-        handbrake = handbrake || Boolean(pad.buttons[0]?.pressed);
+        drift = drift || Boolean(pad.buttons[0]?.pressed);
         nitrous = nitrous || Boolean(pad.buttons[2]?.pressed || pad.buttons[1]?.pressed);
       }
     }
@@ -76,7 +77,7 @@ export class CarController {
     controls.throttle = throttle;
     controls.brake = brake;
     controls.steer = steer;
-    controls.handbrake = handbrake;
+    controls.drift = drift;
     controls.nitrous = nitrous;
   }
 }

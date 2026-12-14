@@ -2,16 +2,13 @@ import { Vector3 } from 'three';
 import { GameAudio } from '../audio/GameAudio';
 import { ThirdPersonCamera } from '../camera/ThirdPersonCamera';
 import { Car, type CarResetOptions } from '../car/Car';
-import { CarController, type CarControls } from '../car/CarController';
-import { Rival } from '../car/Rival';
+import { CarController } from '../car/CarController';
 import { CONFIG } from '../config';
 import { InputManager, type PointerDelta } from '../input/InputManager';
 import type { BoxCollider } from '../physics/CollisionWorld';
-import { LapTracker } from '../race/LapTracker';
 import { HUD, type HudOverlayState, type HudState } from '../ui/HUD';
 import { clamp, wrapAngle } from '../utils/MathUtils';
 import { World } from '../world/World';
-import { createTrackPoint } from '../world/Track';
 import { GameLoop } from './GameLoop';
 import { Renderer, type QualityPreset } from './Renderer';
 import { SceneManager } from './SceneManager';
@@ -22,19 +19,9 @@ interface Vec3State {
   z: number;
 }
 
-export type RacePhase = 'countdown' | 'racing' | 'finished';
-
-export interface RivalDebugState {
-  name: string;
-  color: number;
-  progress: number;
-  distance: number;
-  speed: number;
-  lap: number;
-  finished: boolean;
-  finishTime: number | null;
-  position: Vec3State;
-  yaw: number;
+export interface TeleportOptions extends CarResetOptions {
+  /** World yaw in radians: 0 faces +Z (south), π/2 faces +X (east). */
+  yaw?: number;
 }
 
 export interface GameDebugState {
@@ -55,13 +42,10 @@ export interface GameDebugState {
     wheelSpin: number;
     braking: boolean;
     reversing: boolean;
-    handbrake: boolean;
-    edgeContact: boolean;
-    kerbImpact: number;
-    trackProgress: number;
-    trackLateral: number;
-    tangentYaw: number;
-    cornerLateralMax: number;
+    drifting: boolean;
+    surface: 'road' | 'pavement' | 'grass';
+    impact: number;
+    collisions: number;
     longitudinalAccel: number;
     lateralAccel: number;
     distance: number;
@@ -87,45 +71,28 @@ export interface GameDebugState {
     steerLeft: boolean;
     steerRight: boolean;
     nitrous: boolean;
-    handbrake: boolean;
+    drift: boolean;
     lookBack: boolean;
     pointerLocked: boolean;
   };
-  race: {
-    phase: RacePhase;
-    paused: boolean;
-    countdown: number;
-    goTimer: number;
-    raceTime: number;
-    started: boolean;
-    finished: boolean;
-    lap: number;
-    totalLaps: number;
-    lapTime: number;
-    lastLapTime: number | null;
-    bestLapTime: number | null;
-    storedBestLap: number | null;
-    sectors: [number | null, number | null];
-    position: number;
-    totalRacers: number;
-    playerFinishTime: number | null;
-  };
-  rivals: RivalDebugState[];
+  paused: boolean;
+  audioMuted: boolean;
   world: {
-    trackLength: number;
+    name: string;
+    boundaryRadius: number;
+    wallRadius: number;
+    edgeCount: number;
     roadHalfWidth: number;
     roadY: number;
-    edgeMargin: number;
-    edgeCount: number;
     terraceRows: number;
     townhouseUnits: number;
     treeCount: number;
-    colliderCount: number;
+    parkedCarCount: number;
+    cameraColliderCount: number;
+    vehicleColliderCount: number;
     terrainHeightAtCar: number;
     terrainHeightAtCamera: number;
-    startProgress: number;
-    startLateral: number;
-    colliders: BoxCollider[];
+    spawn: { x: number; z: number; yaw: number };
   };
   renderer: {
     calls: number;
@@ -139,41 +106,22 @@ export interface GameDebugState {
 
 export interface GameDebugApi {
   getState(): GameDebugState;
-  /** Places the car at normalised circuit progress [0, 1) and starts a rolling debug session. */
-  teleportCar(progress: number, options?: CarResetOptions): void;
-  roadProgressAt(x: number, z: number): number;
-  /** orbitOffset 0 is directly behind the car; PI looks at the front. */
+  /** Places the car anywhere inside the map boundary; x east, z south. */
+  teleportCar(x: number, z: number, options?: TeleportOptions): void;
+  /** Returns the car to the Riny Land gateway spawn. */
+  resetCar(): void;
+  /** Copies of every static car-obstacle box (houses, trees, lamps, furniture, parked cars, gateway posts). */
+  getColliders(): BoxCollider[];
   setCamera(orbitOffset?: number, elevation?: number, distance?: number): void;
   getCarScreenPosition(): { x: number; y: number; visible: boolean };
-  /** Restart the full race from the grid countdown. */
-  restartRace(): void;
-  /** Dev/test helper: place the car on the final lap just before the line. */
-  armFinalLap(): void;
 }
 
 export interface GameOptions {
   quality?: QualityPreset;
 }
 
-const NEUTRAL_CONTROLS: CarControls = {
-  throttle: 0,
-  brake: 0,
-  steer: 0,
-  handbrake: false,
-  nitrous: false,
-};
-
 function vec(state: Vector3): Vec3State {
   return { x: state.x, y: state.y, z: state.z };
-}
-
-function formatRaceTime(seconds: number | null): string {
-  if (seconds === null) return '--:--.--';
-  const centis = Math.max(0, Math.floor(seconds * 100));
-  const minutes = Math.floor(centis / 6000);
-  const secs = Math.floor((centis % 6000) / 100);
-  const rest = centis % 100;
-  return `${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(rest).padStart(2, '0')}`;
 }
 
 /** Composition root: builds systems once and connects them without owning their logic. */
@@ -183,10 +131,8 @@ export class Game {
   private readonly input: InputManager;
   private readonly world: World;
   private readonly car: Car;
-  private readonly rivals: Rival[];
   private readonly controller: CarController;
   private readonly thirdPersonCamera: ThirdPersonCamera;
-  private readonly lapTracker: LapTracker;
   private readonly audio: GameAudio;
   private readonly hud: HUD;
   private readonly loop: GameLoop;
@@ -195,18 +141,10 @@ export class Game {
   private readonly focusPoint = new Vector3();
   private readonly debugPivot = new Vector3();
   private readonly debugProjection = new Vector3();
-  private readonly debugTrackPoint = createTrackPoint();
 
-  private racePhase: RacePhase = 'countdown';
   private paused = false;
-  private countdownRemaining: number = CONFIG.race.countdownSeconds;
-  private goTimer = 0;
-  private raceTime = 0;
-  private playerFinishTime: number | null = null;
-  private playerPosition = 1;
-  private lastCountdownBeep = 4;
-  private storedBestLap: number | null = null;
   private disposed = false;
+  private crashCooldown = 0;
 
   constructor(canvas: HTMLCanvasElement, hudRoot: HTMLElement, options: GameOptions = {}) {
     const quality = options.quality ?? 'high';
@@ -221,18 +159,9 @@ export class Game {
     this.thirdPersonCamera = new ThirdPersonCamera(this.renderer.aspect);
     this.renderer.setCamera(this.thirdPersonCamera.camera);
 
-    this.car = new Car(this.world.track, this.world.carStartProgress, this.world.carStartLateral);
+    const spawn = this.world.spawn;
+    this.car = new Car(this.world.track, spawn.x, spawn.z, spawn.yaw);
     this.sceneManager.add(this.car.model.root);
-
-    this.rivals = CONFIG.race.rivals.map((setup) => new Rival(this.world.track, setup));
-    for (const rival of this.rivals) this.sceneManager.add(rival.model.root);
-
-    this.storedBestLap = this.loadBestLap();
-    this.lapTracker = new LapTracker({
-      totalLaps: CONFIG.race.laps,
-      bestLapTime: this.storedBestLap,
-    });
-    this.lapTracker.reset(this.car.trackProgress);
 
     this.thirdPersonCamera.snapTo(this.car.position, this.car.yaw, this.world.collisionWorld);
     this.world.updateEnvironment(this.car.position);
@@ -261,7 +190,6 @@ export class Game {
     this.audio.dispose();
     this.input.dispose();
     this.car.dispose();
-    for (const rival of this.rivals) rival.dispose();
     this.world.dispose();
     this.thirdPersonCamera.dispose();
     this.renderer.dispose();
@@ -272,26 +200,17 @@ export class Game {
     const c = CONFIG.camera;
     return {
       getState: () => this.getDebugState(),
-      teleportCar: (progress, options) => {
-        const wrapped = ((progress % 1) + 1) % 1;
-        this.car.reset(this.world.track, wrapped, options);
-        this.lapTracker.reset(this.car.trackProgress);
-        this.lapTracker.beginRace(this.car.trackProgress);
-        this.racePhase = 'racing';
+      teleportCar: (x, z, options = {}) => {
+        this.car.reset(this.world.track, x, z, options.yaw ?? 0, {
+          speed: options.speed,
+          nitro: options.nitro ?? 1,
+        });
         this.paused = false;
-        this.countdownRemaining = 0;
-        this.goTimer = 0;
-        this.raceTime = 0;
-        this.playerFinishTime = null;
-        this.playerPosition = 1;
-        for (const rival of this.rivals) rival.reset(this.world.track);
         this.thirdPersonCamera.snapTo(this.car.position, this.car.yaw, this.world.collisionWorld);
         this.world.updateEnvironment(this.car.position);
       },
-      roadProgressAt: (x, z) => {
-        this.world.track.closestPoint(x, z, this.debugTrackPoint);
-        return this.debugTrackPoint.progress;
-      },
+      resetCar: () => this.resetCar(),
+      getColliders: () => this.world.vehicleColliders.map((box) => ({ ...box })),
       setCamera: (orbitOffset, elevation, distance) => {
         if (orbitOffset !== undefined) this.thirdPersonCamera.orbitOffset = wrapAngle(orbitOffset);
         if (elevation !== undefined) {
@@ -305,103 +224,45 @@ export class Game {
         this.thirdPersonCamera.snapTo(this.car.position, this.car.yaw, this.world.collisionWorld);
       },
       getCarScreenPosition: () => this.getCarScreenPosition(),
-      restartRace: () => this.restartRace(),
-      armFinalLap: () => this.armFinalLap(),
     };
   }
 
-  /** Dev/test helper: 34 m before the line on the final lap at 20 m/s. */
-  private armFinalLap(): void {
-    const track = this.world.track;
-    const progress = (1 - 34 / track.totalLength) % 1;
-    this.car.reset(track, progress, { lateral: this.world.carStartLateral, speed: 20, nitro: 0.5 });
-    this.lapTracker.reset(this.car.trackProgress);
-    this.lapTracker.debugArmFinalLap(this.car.trackProgress, 62.5);
-    for (const rival of this.rivals) rival.reset(track);
-    this.racePhase = 'racing';
+  /** R key: return to the gateway spawn with zeroed dynamics. */
+  resetCar(): void {
+    const spawn = this.world.spawn;
+    this.car.reset(this.world.track, spawn.x, spawn.z, spawn.yaw, { speed: 0, nitro: 1 });
     this.paused = false;
-    this.countdownRemaining = 0;
-    this.goTimer = 0;
-    this.raceTime = 118;
-    this.playerFinishTime = null;
-    this.playerPosition = 1;
-    this.thirdPersonCamera.snapTo(this.car.position, this.car.yaw, this.world.collisionWorld);
-    this.world.updateEnvironment(this.car.position);
-  }
-
-  /** Restart key / debug helper: back to the grid for a fresh countdown. */
-  restartRace(): void {
-    this.car.reset(this.world.track, this.world.carStartProgress, {
-      lateral: this.world.carStartLateral,
-      speed: 0,
-      nitro: 1,
-    });
-    this.lapTracker.reset(this.car.trackProgress);
-    for (const rival of this.rivals) rival.reset(this.world.track);
-    this.racePhase = 'countdown';
-    this.paused = false;
-    this.countdownRemaining = CONFIG.race.countdownSeconds;
-    this.goTimer = 0;
-    this.raceTime = 0;
-    this.playerFinishTime = null;
-    this.playerPosition = 1;
-    this.lastCountdownBeep = 4;
     this.thirdPersonCamera.snapTo(this.car.position, this.car.yaw, this.world.collisionWorld);
     this.world.updateEnvironment(this.car.position);
   }
 
   private readonly fixedUpdate = (dt: number): void => {
     if (this.input.wasPressed('mute')) this.audio.toggleMute();
-    if (this.input.wasPressed('restart')) {
-      this.restartRace();
+    if (this.input.wasPressed('reset')) {
+      this.resetCar();
       this.input.endFixedStep();
       return;
     }
-    if (this.input.wasPressed('pause') && this.racePhase !== 'finished') {
-      this.paused = !this.paused;
-    }
+    if (this.input.wasPressed('pause')) this.paused = !this.paused;
     if (this.paused) {
       this.input.endFixedStep();
       return;
     }
 
-    if (this.racePhase === 'countdown') {
-      this.car.fixedUpdate(dt, NEUTRAL_CONTROLS, this.world.track);
-      this.countdownRemaining = Math.max(0, this.countdownRemaining - dt);
-      const number = Math.ceil(this.countdownRemaining);
-      if (number > 0 && number !== this.lastCountdownBeep) {
-        this.lastCountdownBeep = number;
-        this.audio.playBeep(440, 0.14);
-      }
-      if (this.countdownRemaining <= 0) this.beginRacing();
-      this.input.endFixedStep();
-      return;
+    this.controller.update();
+    this.crashCooldown = Math.max(0, this.crashCooldown - dt);
+    this.car.fixedUpdate(
+      dt,
+      this.controller.controls,
+      this.world.track,
+      this.world.vehicleColliders,
+      this.world.boundaryRadius,
+    );
+    // Only real impacts make a sound; leaning on a wall does not re-trigger it.
+    if (this.car.collisionImpact > 1.2 && this.crashCooldown <= 0) {
+      this.audio.playCrash(clamp(this.car.collisionImpact / 12, 0.25, 1));
+      this.crashCooldown = 0.22;
     }
-
-    if (this.racePhase === 'racing') {
-      this.controller.update();
-      this.car.fixedUpdate(dt, this.controller.controls, this.world.track);
-      const lapBefore = this.lapTracker.lap;
-      this.lapTracker.fixedUpdate(dt, this.car.trackProgress, this.car.speed);
-      this.raceTime += dt;
-      if (this.goTimer > 0) this.goTimer = Math.max(0, this.goTimer - dt);
-
-      for (const rival of this.rivals) {
-        rival.fixedUpdate(dt, this.world.track, this.raceTime);
-      }
-
-      if (this.lapTracker.lap !== lapBefore) {
-        this.audio.playChime();
-        if (this.lapTracker.lap > CONFIG.race.laps) this.finishRace();
-      }
-      this.persistBestIfNeeded();
-      if (this.racePhase === 'racing') this.playerPosition = this.computeLivePosition();
-      this.input.endFixedStep();
-      return;
-    }
-
-    // Finished: the Hilux coasts to a stop behind the result overlay.
-    this.car.fixedUpdate(dt, NEUTRAL_CONTROLS, this.world.track);
     this.input.endFixedStep();
   };
 
@@ -411,7 +272,6 @@ export class Game {
     this.thirdPersonCamera.zoom(this.input.consumeWheelDelta());
 
     this.car.syncModel(alpha, frameDt);
-    for (const rival of this.rivals) rival.syncModel(alpha, frameDt);
     this.car.getInterpolatedPosition(alpha, this.focusPoint);
     const cameraYaw = this.car.getInterpolatedYaw(alpha);
     const lookBack = this.input.isDown('lookBack');
@@ -423,7 +283,7 @@ export class Game {
       this.car.speed,
       this.car.nitroActive,
       lookBack,
-      this.car.kerbImpact,
+      this.car.impact,
       this.world.collisionWorld,
     );
     this.world.updateEnvironment(this.focusPoint);
@@ -432,111 +292,24 @@ export class Game {
       speedRatio: Math.abs(this.car.speed) / CONFIG.car.maxSpeed,
       throttle: this.car.throttleAmount,
       lateralSpeed: this.car.lateralSpeed,
-      edgeContact: this.car.edgeContact,
-      kerbImpact: this.car.kerbImpact,
       nitroActive: this.car.nitroActive,
-      paused: this.paused || this.racePhase === 'finished',
+      paused: this.paused,
+      offRoad: this.car.surface !== 'road',
     });
 
     this.renderer.render(this.sceneManager.scene, this.thirdPersonCamera.camera);
     this.hud.update(this.buildHudState());
   };
 
-  private beginRacing(): void {
-    this.racePhase = 'racing';
-    this.raceTime = 0;
-    this.goTimer = CONFIG.race.goBannerSeconds;
-    this.lapTracker.beginRace(this.car.trackProgress);
-    this.playerPosition = this.computeLivePosition();
-    this.audio.playBeep(880, 0.26);
-  }
-
-  private finishRace(): void {
-    this.racePhase = 'finished';
-    this.goTimer = 0;
-    this.playerFinishTime = this.raceTime;
-    this.playerPosition = this.computeFinalPosition();
-    this.audio.playChime();
-    this.persistBestIfNeeded();
-  }
-
-  private computeLivePosition(): number {
-    let ahead = 0;
-    for (const rival of this.rivals) {
-      if (rival.finished || rival.distance > this.car.distance) ahead += 1;
-    }
-    return 1 + ahead;
-  }
-
-  private computeFinalPosition(): number {
-    const finish = this.playerFinishTime ?? this.raceTime;
-    let ahead = 0;
-    for (const rival of this.rivals) {
-      if (rival.finished && rival.finishTime !== null && rival.finishTime < finish) ahead += 1;
-    }
-    return 1 + ahead;
-  }
-
-  private loadBestLap(): number | null {
-    try {
-      const raw = window.localStorage.getItem(CONFIG.race.bestLapStorageKey);
-      if (!raw) return null;
-      const value = Number.parseFloat(raw);
-      return Number.isFinite(value) && value > 0 ? value : null;
-    } catch {
-      return null;
-    }
-  }
-
-  private saveBestLap(seconds: number): void {
-    try {
-      window.localStorage.setItem(CONFIG.race.bestLapStorageKey, seconds.toFixed(3));
-    } catch {
-      // Private browsing or storage quotas can reject writes; the session best still works.
-    }
-  }
-
-  private persistBestIfNeeded(): void {
-    const best = this.lapTracker.bestLapTime;
-    if (best === null) return;
-    if (this.storedBestLap === null || best < this.storedBestLap - 1e-6) {
-      this.storedBestLap = best;
-      this.saveBestLap(best);
-    }
+  private headingDegrees(yaw: number): number {
+    // Compass: 0° = north (-Z), 90° = east (+X). Forward = (sin yaw, cos yaw).
+    const degrees = (Math.atan2(Math.sin(yaw), -Math.cos(yaw)) * 180) / Math.PI;
+    return ((degrees % 360) + 360) % 360;
   }
 
   private overlayState(): HudOverlayState {
     if (this.paused) {
-      return {
-        kind: 'paused',
-        title: 'PAUSED',
-        subtitle: 'Race clock stopped',
-        hint: 'P Resume \u00b7 R Restart \u00b7 M Mute',
-      };
-    }
-    if (this.racePhase === 'countdown') {
-      return {
-        kind: 'countdown',
-        title: String(Math.max(1, Math.ceil(this.countdownRemaining))),
-        subtitle: 'Get ready',
-        hint: 'W accelerate \u00b7 S brake \u00b7 A / D steer',
-      };
-    }
-    if (this.racePhase === 'racing' && this.goTimer > 0) {
-      return {
-        kind: 'go',
-        title: 'GO!',
-        subtitle: `${CONFIG.race.laps} laps \u00b7 ${this.rivals.length + 1} cars`,
-        hint: '',
-      };
-    }
-    if (this.racePhase === 'finished') {
-      return {
-        kind: 'finished',
-        title: `FINISH \u00b7 P${this.playerPosition}`,
-        subtitle: `Total ${formatRaceTime(this.playerFinishTime)} \u00b7 Best lap ${formatRaceTime(this.lapTracker.bestLapTime)}`,
-        hint: 'R Restart \u00b7 M Mute',
-      };
+      return { kind: 'paused', title: 'PAUSED' };
     }
     return { kind: 'none' };
   }
@@ -548,13 +321,11 @@ export class Game {
       gear: this.car.gear,
       nitroFraction: this.car.nitroTank,
       nitroActive: this.car.nitroActive,
-      lap: this.lapTracker.lap,
-      totalLaps: CONFIG.race.laps,
-      position: this.playerPosition,
-      totalRacers: this.rivals.length + 1,
-      lapTime: this.lapTracker.currentLapTime,
-      bestLapTime: this.lapTracker.bestLapTime,
-      sectors: this.lapTracker.sectorTimes,
+      drifting: this.car.drifting,
+      headingDeg: this.headingDegrees(this.car.yaw),
+      x: this.focusPoint.x,
+      z: this.focusPoint.z,
+      surface: this.car.surface,
       overlay: this.overlayState(),
     };
   }
@@ -584,13 +355,10 @@ export class Game {
         wheelSpin: car.wheelSpin,
         braking: car.braking,
         reversing: car.reversing,
-        handbrake: car.handbrake,
-        edgeContact: car.edgeContact,
-        kerbImpact: car.kerbImpact,
-        trackProgress: car.trackProgress,
-        trackLateral: car.trackLateral,
-        tangentYaw: car.tangentYaw,
-        cornerLateralMax: car.cornerLateralMax,
+        drifting: car.drifting,
+        surface: car.surface,
+        impact: car.impact,
+        collisions: car.collisions,
         longitudinalAccel: car.longitudinalAccel,
         lateralAccel: car.lateralAccel,
         distance: car.distance,
@@ -616,59 +384,28 @@ export class Game {
         steerLeft: this.input.isDown('steerLeft'),
         steerRight: this.input.isDown('steerRight'),
         nitrous: this.input.isDown('nitrous'),
-        handbrake: this.input.isDown('handbrake'),
+        drift: this.input.isDown('drift'),
         lookBack: this.input.isDown('lookBack'),
         pointerLocked: this.input.isPointerLocked,
       },
-      race: {
-        phase: this.racePhase,
-        paused: this.paused,
-        countdown: this.countdownRemaining,
-        goTimer: this.goTimer,
-        raceTime: this.raceTime,
-        started: this.lapTracker.started,
-        finished: this.lapTracker.finished,
-        lap: this.lapTracker.lap,
-        totalLaps: CONFIG.race.laps,
-        lapTime: this.lapTracker.currentLapTime,
-        lastLapTime: this.lapTracker.lastLapTime,
-        bestLapTime: this.lapTracker.bestLapTime,
-        storedBestLap: this.storedBestLap,
-        sectors: [this.lapTracker.sectorTimes[0], this.lapTracker.sectorTimes[1]],
-        position: this.playerPosition,
-        totalRacers: this.rivals.length + 1,
-        playerFinishTime: this.playerFinishTime,
-      },
-      rivals: this.rivals.map((rival) => ({
-        name: rival.name,
-        color: rival.setup.color,
-        progress: rival.progress,
-        distance: rival.distance,
-        speed: rival.speed,
-        lap: rival.lap,
-        finished: rival.finished,
-        finishTime: rival.finishTime,
-        position: vec(rival.position),
-        yaw: rival.yaw,
-      })),
+      paused: this.paused,
+      audioMuted: this.audio.muted,
       world: {
-        trackLength: world.track.totalLength,
+        name: 'Riny Land',
+        boundaryRadius: world.boundaryRadius,
+        wallRadius: world.streetscape.boundaryWallRadius,
+        edgeCount: world.track.edges.length,
         roadHalfWidth: world.track.halfWidth,
         roadY: world.track.roadY,
-        edgeMargin: CONFIG.track.edgeMargin,
-        edgeCount: world.track.edges.length,
         terraceRows: world.rows.length,
         townhouseUnits: world.townhouseUnits,
         treeCount: world.streetscape.treeCount,
-        colliderCount: world.collisionWorld.getBoxes().length,
-        terrainHeightAtCar: world.collisionWorld.getGroundHeight(car.position.x, car.position.z),
-        terrainHeightAtCamera: world.collisionWorld.getGroundHeight(
-          cam.camera.position.x,
-          cam.camera.position.z,
-        ),
-        startProgress: world.carStartProgress,
-        startLateral: world.carStartLateral,
-        colliders: world.collisionWorld.getBoxes().map((box) => ({ ...box })),
+        parkedCarCount: world.streetscape.parkedCarCount,
+        cameraColliderCount: world.collisionWorld.getBoxes().length,
+        vehicleColliderCount: world.vehicleColliders.length,
+        terrainHeightAtCar: world.terrain.getHeightAt(car.position.x, car.position.z),
+        terrainHeightAtCamera: world.terrain.getHeightAt(cam.camera.position.x, cam.camera.position.z),
+        spawn: { x: world.spawn.x, z: world.spawn.z, yaw: world.spawn.yaw },
       },
       renderer: {
         calls: stats.calls,

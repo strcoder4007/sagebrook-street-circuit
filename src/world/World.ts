@@ -1,6 +1,6 @@
 import { Group, Vector3, type BufferGeometry } from 'three';
 import { CONFIG } from '../config';
-import { CollisionWorld } from '../physics/CollisionWorld';
+import { CollisionWorld, type BoxCollider } from '../physics/CollisionWorld';
 import { mergeStaticGroup } from '../utils/StaticMerge';
 import { Environment } from './Environment';
 import { Streetscape } from './Streetscape';
@@ -14,6 +14,11 @@ import {
   type TownhouseStyleName,
 } from './Townhouse';
 
+export interface WorldOptions {
+  shadowMapSize?: number;
+}
+
+
 /** Distance from the street centerline to the centre of a terrace row. */
 const ROW_OFFSET =
   CONFIG.track.halfWidth +
@@ -22,20 +27,17 @@ const ROW_OFFSET =
   CONFIG.track.terraceSetback +
   TOWNHOUSE_DEPTH / 2;
 
-export interface WorldOptions {
-  shadowMapSize?: number;
-}
-
-/** Clearance from a junction centre so rows never collide with the cross street. */
 const OUTER_CORNER_CLEARANCE =
   CONFIG.track.halfWidth + CONFIG.track.kerbWidth + CONFIG.track.sidewalkWidth + 0.28;
 const INNER_CORNER_CLEARANCE = ROW_OFFSET + TOWNHOUSE_DEPTH / 2 + 0.08;
-
 const ROW_STYLES: readonly TownhouseStyleName[] = ['redbrick', 'cream', 'stock', 'umber'];
 
 /**
- * Composes terrain, atmosphere, the orthogonal grid circuit, dense terrace
- * rows on every street edge, trees/lamps and camera-blocking colliders.
+ * Riny Land world: terrain, atmosphere, the 12-street grid, 22 packed terrace
+ * rows, detailed streetscape, trees, parked cars, the RINY LAND gateway and
+ * the circular stone map boundary. Camera ray blockers are just the house rows;
+ * `vehicleColliders` adds every tree, lamp, prop, parked car and gateway post
+ * for free-roam car collisions.
  */
 export class World {
   readonly group = new Group();
@@ -44,15 +46,18 @@ export class World {
   readonly track: Track;
   readonly streetscape: Streetscape;
   readonly rows: TerraceRow[];
+  /** Camera-ray obstacles (terrace rows). */
   readonly collisionWorld: CollisionWorld;
-  readonly carStartProgress: number;
-  readonly carStartLateral = CONFIG.car.startLateral;
+  /** All static obstacles the car can hit, including trees, props and parked cars. */
+  readonly vehicleColliders: readonly BoxCollider[];
+  readonly boundaryRadius = CONFIG.world.boundaryRadius;
+  readonly spawn = { x: CONFIG.car.spawnX, z: CONFIG.car.spawnZ, yaw: CONFIG.car.spawnYaw };
 
   private readonly townhouseKit: TownhouseKit;
   private readonly terraceGeometries: BufferGeometry[];
 
   constructor(options: WorldOptions = {}) {
-    this.group.name = 'World';
+    this.group.name = 'RinyLand';
 
     const pad: TerrainPad = {
       x: 0,
@@ -82,14 +87,17 @@ export class World {
       terraces.add(row.group);
       this.collisionWorld.addBox(row.collider);
     }
-    // Bake every townhouse into a handful of material-bucketed meshes.
     this.terraceGeometries = mergeStaticGroup(terraces);
 
     this.streetscape = new Streetscape(this.track, this.terrain, this.rows);
     this.group.add(this.streetscape.group);
 
-    // Start on the grid a few metres before the start/finish gantry.
-    this.carStartProgress = (1 - CONFIG.car.startOffset / this.track.totalLength) % 1;
+    // The circular safety boundary is solved analytically in resolveCarCollisions;
+    // the visible stone wall stands just outside CONFIG.world.boundaryRadius.
+    this.vehicleColliders = [
+      ...this.rows.map((row) => ({ ...row.collider })),
+      ...this.streetscape.vehicleColliders,
+    ];
   }
 
   get terraceCount(): number {
@@ -121,11 +129,6 @@ export class World {
     this.group.clear();
   }
 
-  /**
-   * Packs terraces along both sides of every grid street. Corner clearances
-   * differ for the inside and outside of each 90° turn so perpendicular rows
-   * never interpenetrate.
-   */
   private createTerraceRows(): TerraceRow[] {
     const edges = this.track.edges;
     const count = edges.length;
@@ -136,7 +139,6 @@ export class World {
       const previous = edges[(i - 1 + count) % count]!;
       const next = edges[(i + 1) % count]!;
 
-      // Which side of this edge is on the inside of the turn at each endpoint?
       const turnsLeftAtStart = edge.dirX * previous.rightX + edge.dirZ * previous.rightZ < 0;
       const turnsLeftAtEnd = next.dirX * edge.rightX + next.dirZ * edge.rightZ < 0;
       const innerSideAtStart = turnsLeftAtStart ? 1 : -1;
@@ -157,7 +159,6 @@ export class World {
           edge.ax + edge.dirX * centerAlong + edge.rightX * side * ROW_OFFSET;
         const centerZ =
           edge.az + edge.dirZ * centerAlong + edge.rightZ * side * ROW_OFFSET;
-        // Local +Z (the facade) must face back toward the street.
         const rotation =
           side > 0
             ? Math.atan2(edge.dirZ, -edge.dirX)

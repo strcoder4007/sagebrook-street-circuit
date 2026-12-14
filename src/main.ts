@@ -7,9 +7,9 @@ function showFatalError(): void {
   mount.innerHTML = `
     <div class="fatal" role="alert">
       <div class="fatal__card">
-        <span class="fatal__eyebrow">Sagebrook Street Circuit</span>
-        <h1>This circuit needs WebGL 2</h1>
-        <p>Your browser could not create a WebGL 2 graphics context, so the 3D scene cannot start.</p>
+        <span class="fatal__eyebrow">Riny Land</span>
+        <h1>Riny Land needs WebGL 2</h1>
+        <p>Your browser could not create a WebGL 2 graphics context, so the 3D world cannot start.</p>
         <p>Try a recent desktop version of Chrome, Edge, Firefox or Safari with hardware acceleration enabled, then reload.</p>
       </div>
     </div>
@@ -28,7 +28,7 @@ if (!canvas || !hudRoot) {
     const game = new Game(canvas, hudRoot, { quality });
     game.start();
 
-    // The teleport/debug helpers are development-only and omitted from production bundles.
+    // The teleport/debug helpers are development-only and omitted from production builds.
     if (import.meta.env.DEV) window.__game = game.createDebugApi();
 
     const dispose = (): void => {
@@ -38,7 +38,7 @@ if (!canvas || !hudRoot) {
     window.addEventListener('beforeunload', dispose, { once: true });
     if (import.meta.hot) import.meta.hot.dispose(dispose);
   } catch (error) {
-    console.error('Failed to start Sagebrook Street Circuit', error);
+    console.error('Failed to start Riny Land', error);
     showFatalError();
   }
 }

@@ -1,4 +1,4 @@
-/** Central tuning values. Gameplay code reads these instead of scattering magic numbers. */
+/** Central tuning values for Riny Land. Gameplay reads these instead of scattering magic numbers. */
 export const CONFIG = {
   loop: {
     fixedDelta: 1 / 60,
@@ -6,17 +6,18 @@ export const CONFIG = {
     maxSubSteps: 5,
   },
   world: {
-    terrainSize: 520,
-    terrainSegments: 150,
-    townPadRadius: 112,
-    townPadBlend: 30,
+    terrainSize: 700,
+    terrainSegments: 170,
+    townPadRadius: 126,
+    townPadBlend: 32,
     fogColor: 0xcfddd6,
-    /** Ends before the nearest terrain edge so the ±260 m boundary is never visible. */
-    fogNear: 48,
-    fogFar: 158,
+    fogNear: 46,
+    fogFar: 156,
+    /** Soft map boundary radius for the car; the stone perimeter wall stands just outside it. */
+    boundaryRadius: 118,
   },
   track: {
-    /** Total asphalt width is twice this value. */
+    /** Asphalt half-width. */
     halfWidth: 5.8,
     sidewalkWidth: 2.6,
     kerbWidth: 0.22,
@@ -24,9 +25,6 @@ export const CONFIG = {
     roadLift: 0.08,
     sidewalkLift: 0.16,
     markingLift: 0.014,
-    /** Every car corner must stay at least this far inside the asphalt edge. */
-    edgeMargin: 0.1,
-    sampleCount: 600,
   },
   car: {
     wheelbase: 3.06,
@@ -43,9 +41,10 @@ export const CONFIG = {
     /** 9.5 m/s² ≈ 0.97 g → about 40 m from 100 km/h. */
     brakeDeceleration: 9.5,
     reverseAcceleration: 2.6,
-    handbrakeDeceleration: 5.5,
     coastDeceleration: 0.45,
     coastDrag: 0.0012,
+    /** Extra rolling drag when off the asphalt (grass / gardens). */
+    offRoadDrag: 0.7,
     /** Seconds for pedal travel; releases are quicker than presses. */
     throttleRiseTime: 0.22,
     throttleFallTime: 0.12,
@@ -56,34 +55,29 @@ export const CONFIG = {
     steerReturnSharpness: 8.5,
     /** Cornering grip budget in m/s² (higher = more steering authority at speed). */
     lateralAccelLimit: 26,
-    handbrakeSteerBoost: 1.15,
-    handbrakeYawBoost: 1.3,
-    /** Lateral velocity decay in 1/s; handbrake drops rear grip to allow drift. */
+    /** Lateral velocity decay in 1/s for normal grip. */
     lateralGrip: 10,
-    handbrakeLateralGrip: 1.9,
-    /** Kerb contact: gentle scrub, inward bounce and yaw alignment. */
-    edgeScrubMin: 0.0004,
-    edgeScrubMax: 0.0035,
-    edgeScrubScale: 0.35,
-    kerbBounceRestitution: 0.28,
-    kerbYawNudge: 2.2,
+    /** Space engages drift above this speed (m/s); below it acts as a handbrake. */
+    driftMinSpeed: 6,
+    driftLateralGrip: 1.45,
+    driftDeceleration: 2.3,
+    driftYawBoost: 1.3,
+    driftSteerBoost: 1.22,
+    lowSpeedHandbrakeDecel: 5.5,
     /** Nitrous expressed as usable seconds and recharge time. */
     nitroDurationSeconds: 4.5,
     nitroRechargeSeconds: 16,
     nitroRegenDelay: 1.2,
-    startOffset: 6.5,
-    startLateral: -1.6,
-  },
-  race: {
-    laps: 3,
-    countdownSeconds: 3,
-    goBannerSeconds: 0.9,
-    bestLapStorageKey: 'sagebrook-street-circuit-best-lap-v1',
-    rivals: [
-      { name: 'A. Patel', color: 0x245f9e, startBack: 5.5, lateral: 1.6, pace: 0.98 },
-      { name: 'M. Chen', color: 0xd7a52b, startBack: 11, lateral: -1.6, pace: 0.9 },
-      { name: 'S. Jones', color: 0x3d6b4f, startBack: 16.5, lateral: 1.6, pace: 0.82 },
-    ],
+    /** Collision response against buildings, props, parked cars and the map boundary. */
+    collisionRestitution: 0.18,
+    collisionTangentialFriction: 0.025,
+    collisionFrictionMax: 0.28,
+    collisionYawFactor: 0.011,
+    collisionMaxYawKick: 0.17,
+    collisionSlop: 0.003,
+    spawnX: -10,
+    spawnZ: 53.4,
+    spawnYaw: Math.PI / 2,
   },
   camera: {
     fov: 58,
@@ -111,8 +105,7 @@ export const CONFIG = {
     recenterMinSpeed: 1.5,
     lookSensitivity: 0.0026,
     zoomSensitivity: 0.008,
-    lookBackAngle: Math.PI,
     lookBackRecoverSharpness: 8,
-    kerbShake: 0.06,
+    impactShake: 0.1,
   },
 } as const;

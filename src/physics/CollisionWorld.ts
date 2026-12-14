@@ -1,8 +1,8 @@
 import type { Vector3 } from 'three';
 
 /**
- * Oriented bounding box used for camera obstacle queries (terrace rows).
- * The car's road confinement is handled separately by Track's centerline.
+ * Oriented bounding box used for camera obstacle queries (terrace rows) and
+ * car collision obstacles (rows, trees, lamps, props, parked cars).
  */
 export interface BoxCollider {
   id: string;
