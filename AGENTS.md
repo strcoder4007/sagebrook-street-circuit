@@ -11,8 +11,8 @@ npm install
 npm run dev          # Vite at http://127.0.0.1:5173
 npm run build        # tsc --noEmit + vite build
 npm run typecheck
-npm run test:unit    # Node test runner on tests/unit/*.test.ts (12 tests)
-npm run test:e2e     # Playwright, installed Chrome channel (17 tests)
+npm run test:unit    # Node test runner on tests/unit/*.test.ts (13 tests)
+npm run test:e2e     # Playwright, installed Chrome channel (18 tests)
 npm test             # unit + e2e
 ```
 
@@ -33,7 +33,7 @@ Requirements: Node 24 recommended (Vite 8 needs 20.19+/22.12+; unit tests rely o
 7. **Drift uses a world velocity vector.** `velocityX/velocityZ` separate from heading; Space above 6 m/s sets `drifting`, lowers grip, boosts yaw/steer and adds drag; below 6 m/s Space is a handbrake.
 8. **Collisions are pure and realistic.** `src/physics/carCollision.ts` resolves the car OBB against static box colliders and the rectangular city-limit bounds with SAT minimum translation, restitution, tangential friction and a speed/lever-arm yaw kick; `hitIds` reports collider ids. The pavement boundary is enforced separately in `Car` against `Track` surfaces. Keep the collision solver Three.js/DOM-free and unit-tested.
 9. **Breakable lamps stay instanced.** `BreakableLamps` renders all ~119 lamps (every 10th collected site, 90% reduced) as two `InstancedMeshes`. Each has a `lamp-<n>` collider; on hit `World.onCarCollisions` breaks it, splices the collider out and the lamp animates falling. Do not bake lamps into the static merge.
-10. **NPCs stay instanced and cheap.** `NPCManager` builds 8 distinct outfit/body geometry pairs, two `InstancedMesh` per type (16 draw calls). Outfit colours use a 512-colour HSL palette via `setColorAt`. NPCs walk pavements, park paths and the roundabout on fixed routes; no car collision. Current count ~403.
+10. **NPCs stay instanced and cheap; car impacts throw them.** `NPCManager` builds 8 distinct outfit/body geometry pairs, two `InstancedMesh` per type (16 draw calls). Outfit colours use a 512-colour HSL palette via `setColorAt`. NPCs walk pavements, park paths and the roundabout on fixed routes. `handleCarImpact` tests the car OBB against each pedestrian (0.35 m radius) and launches hit people with speed-scaled horizontal/vertical impulse and tumble (`npcThrowForSpeed` in `src/world/npcImpact.ts`); world gravity, drag and ground landing leave them lying. Current count ~403, hit counter in debug state.
 11. **Controls are decoupled.** `CarController` merges keyboard actions + gamepad into `CarControls`. `Car` never imports InputManager; camera depends on `CollisionQuery`, never `World`.
 12. **Tuning lives in `src/config.ts`.** Handling (40% faster: maxSpeed 60.2, nitro 77, engine 4.2, nitroAccel 8.12, reverse max 12.6/accel 3.64), pedal times, grip, drift, collisions, camera (far 2800), world terrain/pad/fog (3500 m / 400 segments, pad 1650+60, fog 200–1200), boundary kerb (height 0.34, width 0.24), lake causeway (height 2.4, ramp 24), spawn (`-661.419, 316.1, yaw π` in front of Bharat Mata Mandir).
 13. **Static geometry must stay merged.** `CityDistrict` (fenced parks/signs, landmarks, traced buildings, lake water/bank, planter) and `Streetscape` (trees/bushes/flowers/props/cars/gateway/walls) merge by material. Budget: draw calls < 900 (currently ~418, ~3.83M triangles). `CityDistrict.footprintClear()` + bounds + `inLake` checks guarantee every placed building stays clear of all road corridors, the roundabout, parks, landmarks and lake. Keep building/road/park/lake/bounds/fence audits at zero offenders; when changing `ROADS`/`PARKS`/`LANDMARKS`, re-check or regenerate `mapBuildings.ts` / `swBuildings.ts`.
@@ -72,7 +72,7 @@ Requirements: Node 24 recommended (Vite 8 needs 20.19+/22.12+; unit tests rely o
 | Fenced parks/signs, landmarks, traced blocks, lake water/bank, planter | `src/world/CityBuildings.ts` |
 | Trees, bushes, flowers, furniture, parked cars, gateway, walls | `src/world/Streetscape.ts` |
 | Breakable lamps (119; every 10th site) | `src/world/BreakableLamps.ts` |
-| NPC types, routes, palette, walking | `src/world/NPCs.ts` |
+| NPC types, routes, palette, walking, car-impact throw | `src/world/NPCs.ts`, `src/world/npcImpact.ts` |
 | World composition, minimap data, debug getters | `src/world/World.ts` |
 | Zoomed minimap + full-map renderer | `src/ui/Minimap.ts` |
 | HUD layout, counters, speedometer, full-map modal | `src/ui/HUD.ts`, `src/style.css` |
@@ -95,19 +95,19 @@ Requirements: Node 24 recommended (Vite 8 needs 20.19+/22.12+; unit tests rely o
 
 ## Debug API (`window.__game`, DEV only)
 
-- `getState()` — read-only snapshot: `car`, `camera`, `input`, `paused`, `mapOpen`, `audioMuted`; `world` counts (`name`, `bounds`, `edgeCount` 482, `roadHalfWidth` 5.2, `roadY`, terraceRows/townhouseUnits 0, tree/bush/flower counts & species, parkedCarCount 7, lampCount 119, brokenLamps, npcCount 403, npcTypes 8, uniqueClothingColors (~293), clothingPaletteSize 512, cameraColliderCount 771, vehicleColliderCount 1996, terrain heights, spawn); renderer stats/quality (~418 calls, ~3.83M tris).
-- `teleportCar(x, z, { yaw?, speed?, nitro? })`, `resetCar()`, `getColliders()`, `setCamera(orbitOffset?, elevation?, distance?)`, `getCarScreenPosition()`.
+- `getState()` — read-only snapshot: `car`, `camera`, `input`, `paused`, `mapOpen`, `audioMuted`; `world` counts (`name`, `bounds`, `edgeCount` 482, `roadHalfWidth` 5.2, `roadY`, terraceRows/townhouseUnits 0, tree/bush/flower counts & species, parkedCarCount 7, lampCount 119, brokenLamps, npcCount 403, npcHits, npcTypes 8, uniqueClothingColors (~293), clothingPaletteSize 512, cameraColliderCount 771, vehicleColliderCount 1996, terrain heights, spawn); renderer stats/quality (~418 calls, ~3.83M tris).
+- `teleportCar(x, z, { yaw?, speed?, nitro? })`, `resetCar()`, `getColliders()`, `getNpcs()` (positions + knocked flags), `setCamera(orbitOffset?, elevation?, distance?)`, `getCarScreenPosition()`.
 
 ## Testing notes
 
-- `npm run test:unit` — `driveMath.test.ts` (5, incl. 40% faster 0–100), `carCollision.test.ts` (5, incl. `hitIds` + rectangular bounds), `surface.test.ts` (2: network/bounds/lake/parks; road/pavement/grass/roundabout classification of every road midpoint, raised Ramgarh road height, `closestPavedPoint`).
-- `npm run test:e2e` — 17 Playwright tests, one worker, Chrome 1440×900. Cover HUD/local minimap + Mandir spawn, low pavement boundary (blocks grass / allows pavement), pedals/brakes with faster tuning, nitrous on Shift & X, Space drift, square/oblique collisions into the roundabout planter + pavement boundary, pause/reset/mute (`N`) + full-map modal (`M`/`Esc`, borderless, pauses sim), camera suite/pointer lock/obstruction, stall clamp, resize, traced streets/roundabout/parks/landmarks, lamp break (119), traced city tour (11 parks, fences, landmarks, buildings, 5-storey right zone, house style, road surfaces, minimap + full-map modal pixels, views), network road sampling/roundabout/pavement boundary before school/raised Riny Lake causeway/SW+NW landmarks, quality low, WebGL fallback. 48 verification screenshots in git-ignored `screenshots/`.
+- `npm run test:unit` — `driveMath.test.ts` (5, incl. 40% faster 0–100), `carCollision.test.ts` (5, incl. `hitIds` + rectangular bounds), `surface.test.ts` (2: network/bounds/lake/parks; road/pavement/grass/roundabout classification of every road midpoint, raised Ramgarh road height, `closestPavedPoint`), `npcImpact.test.ts` (1: throw distance/lift/spin growth and caps).
+- `npm run test:e2e` — 18 Playwright tests, one worker, Chrome 1440×900. Cover HUD/local minimap + Mandir spawn, low pavement boundary (blocks grass / allows pavement), pedals/brakes with faster tuning, nitrous on Shift & X, Space drift, square/oblique collisions into the roundabout planter + pavement boundary, pedestrian car impacts (knock + throw away from the car, debug `getNpcs`), pause/reset/mute (`N`) + full-map modal (`M`/`Esc`, borderless, pauses sim), camera suite/pointer lock/obstruction, stall clamp, resize, traced streets/roundabout/parks/landmarks, lamp break (119), traced city tour (11 parks, fences, landmarks, buildings, 5-storey right zone, house style, road surfaces, minimap + full-map modal pixels, views), network road sampling/roundabout/pavement boundary before school/raised Riny Lake causeway/SW+NW landmarks, quality low, WebGL fallback. 48 verification screenshots in git-ignored `screenshots/`.
 - Driving/braking test street: `colony-h835-1`, world z = 61.74 m, x 402 → 523 m.
 - Main-map right-zone boundary: vertical road `colony-v17` at old px x=1846 → world x = 335.53; all `grid-b-*` buildings with centerX above it are 5 storeys.
 
 ## Known limits / deferred work
 
-- No moving traffic, NPC–car collision/path avoidance, skid marks/smoke/sparks, replay, key rebinding, GLB swap, touch controls or gamepad menus.
+- No moving traffic or NPC path avoidance; pedestrian impacts are a one-shot throw with no get-up/ragdoll joints. No skid marks/smoke/sparks, replay, key rebinding, GLB swap, touch controls or gamepad menus.
 - Car collision uses one OBB against static boxes + analytic rectangular boundary, plus a per-corner paved-surface constraint backed by the low pavement kerb; all buildings/fences/banks are boxes. Grass is not drivable (stationary debug teleports can still inspect it). Buildings set back beyond the pavement boundary are unreachable by driving.
 - Traced buildings are axis-aligned simplified blocks; contiguous map clusters were split, and footprints touching road corridors/parks/landmarks/lake were dropped (main-map overlap area was intentionally replaced by the south-west trace).
 - Lake water is a flat bordered polygon slightly above ground with an embankment/barrier along the shore (no swimmable basin); teleporting into the lake puts the car on flat ground under the water surface. Ramgarh Taal Road beside the lake is a raised causeway (up to 2.4 m) with retaining walls and ramps; cars follow its raised surface height.

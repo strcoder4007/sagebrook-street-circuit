@@ -15,7 +15,7 @@ A browser-based third-person **open-world city driving game** built with **Three
 - **Zoomed local minimap + full-map modal** — the bottom-left HUD minimap now shows only a 280 × 163 m window around the car (north-up, cached high-resolution city bitmap cropped each frame, player arrow, local N marker). Press **`M`** to open a borderless full-city map modal (1,600 × 1,018 bitmap with park names, landmark names, lake label and live player marker); **`M`** or **`Esc`** closes it and pauses/resumes the simulation.
 - **Nature** — **900 trees** in 5 species (plane, oak, conifer, blossom, birch), **420 flowering bushes** and **320 flower clusters** in parks, pavements, open plots and boundary grass (never in the lake).
 - **Breakable lamp posts** — **119 instanced cast-iron lamps** (90% reduced from 1,188; 2 draw calls) with colliders; touching one knocks it over and removes its collider.
-- **Living streets** — **403 walkers** in **8 NPC types** with a **512-colour HSL clothing palette**, rendered with 16 instanced draw calls along pavements, park paths and the roundabout.
+- **Living streets** — **403 walkers** in **8 NPC types** with a **512-colour HSL clothing palette**, rendered with 16 instanced draw calls along pavements, park paths and the roundabout. Pedestrians hit by the car are **thrown clear**, with throw distance, lift and tumble scaling with impact speed.
 - **Driving model** — **40% faster** tuning (top speed 60.2 m/s ≈ 217 km/h, nitrous 77 m/s, 0–100 km/h ≈ 7.2 s, 0–280 km/h speedometer), smooth ramped pedals, brake priority, reverse, speed-sensitive steering, grip-limited cornering and **Space drift** above 6 m/s (handbrake below), **nitrous on Shift or `X`** gated on throttle, and a pure SAT collision solver with restitution, friction and yaw kick against all buildings, trees, fences, props, parked cars, lamps, the lake embankment and the rectangular city limits. A **0.34 m low kerb boundary** around the outer pavement edge keeps the whole car on roads and pavements — grass is not drivable.
 - **HUD** — only FPS/HDG/POS/SURFACE counters, 0–280 km/h speedometer with gear/nitro/drift, zoomed minimap, full-map modal and plain `PAUSED` overlay. No racing elements, timers, laps or rivals.
 - **Procedural everything** — no runtime assets or network calls: canvas textures, procedural audio, merged static geometry and custom materials.
@@ -47,8 +47,8 @@ npm install
 npm run dev        # Vite at http://127.0.0.1:5173
 npm run build      # tsc --noEmit + vite build
 npm run typecheck
-npm run test:unit  # Node test runner on tests/unit/*.test.ts (12 tests)
-npm run test:e2e   # Playwright, installed Chrome channel (17 tests)
+npm run test:unit  # Node test runner on tests/unit/*.test.ts (13 tests)
+npm run test:e2e   # Playwright, installed Chrome channel (18 tests)
 npm test           # unit + e2e
 ```
 
@@ -102,12 +102,12 @@ src/
     ├── CityBuildings.ts     Fenced parks/signs, landmarks, traced blocks, lake water/bank, planter
     ├── Streetscape.ts       900 trees / 5 species, 420 bushes, 320 flowers, furniture, parked cars, gateway, walls
     ├── BreakableLamps.ts    119 instanced breakable lamps (every 10th site)
-    ├── NPCs.ts              8 NPC types, 403 walkers, 512-colour palette
+    ├── NPCs.ts              8 NPC types, 403 walkers, 512-colour palette, car-impact throw
     ├── Environment.ts       Sky, lights, fog, clouds
     └── World.ts             World composition + minimap data + debug getters
 tests/
 ├── game.spec.ts             17 Playwright E2E tests
-└── unit/                    driveMath (5), carCollision (5), surface (2)
+└── unit/                    driveMath (5), carCollision (5), surface (2), npcImpact (1)
 docs/
 ├── ARCHITECTURE.md          System design, data flow, invariants
 └── HANDOVER.md              Status snapshot, audit notes, deferred work
@@ -115,13 +115,13 @@ docs/
 
 ## Testing
 
-- `npm run test:unit` — **12/12 passed**: drive math (5, incl. 40% faster 0–100 curve), car collision incl. rectangular city limits and `hitIds` (5), traced layout/lake/parks, raised lake road, paved-boundary query & surface classification (2). `Track`/`Terrain` run headless in Node.
-- `npm run test:e2e` — **17/17 passed** on a fresh dev server in Google Chrome 1440×900, clean console: load/HUD/minimap/draw budget + Mandir spawn, low pavement boundary (blocks grass, allows pavement), pedals/brakes with faster tuning, 100–0 km/h braking + reverse, nitrous on Shift and `X` + gating/recharge, Space drift vs handbrake, square/oblique collisions into the roundabout planter + pavement boundary, pause/reset/mute (`N`) + borderless full-map modal on `M`/`Esc`, camera suite/pointer lock/obstruction, stall clamp, resize sync, traced arterial/roundabout/Singh Park/landmarks, breakable lamps (119), traced city tour (11 parks, park boundaries, landmarks, buildings incl. 5-storey Malhar-right zone, road surfaces, local minimap + full-map modal pixels, screenshots), full network road sampling + roundabout drive + pavement boundary before HP Children's Academy + raised Riny Lake causeway + SW/NW Sahara Estate landmarks & house-style screenshots, quality low, WebGL fallback.
+- `npm run test:unit` — **13/13 passed**: drive math (5, incl. 40% faster 0–100 curve), car collision incl. rectangular city limits and `hitIds` (5), traced layout/lake/parks, raised lake road, paved-boundary query & surface classification (2), pedestrian throw scaling (1). `Track`/`Terrain` run headless in Node.
+- `npm run test:e2e` — **18/18 passed** on a fresh dev server in Google Chrome 1440×900, clean console: load/HUD/minimap/draw budget + Mandir spawn, low pavement boundary (blocks grass, allows pavement), pedals/brakes with faster tuning, 100–0 km/h braking + reverse, nitrous on Shift and `X` + gating/recharge, Space drift vs handbrake, square/oblique collisions into the roundabout planter + pavement boundary, pause/reset/mute (`N`) + borderless full-map modal on `M`/`Esc`, camera suite/pointer lock/obstruction, stall clamp, resize sync, traced arterial/roundabout/Singh Park/landmarks, breakable lamps (119), pedestrian car impacts (thrown + debug `getNpcs`), traced city tour (11 parks, park boundaries, landmarks, buildings incl. 5-storey Malhar-right zone, road surfaces, local minimap + full-map modal pixels, screenshots), full network road sampling + roundabout drive + pavement boundary before HP Children's Academy + raised Riny Lake causeway + SW/NW Sahara Estate landmarks & house-style screenshots, quality low, WebGL fallback.
 - Verification screenshots (48) are generated into the git-ignored `screenshots/` folder during E2E and were inspected for overlap/layout issues.
 
 ## Known limits
 
-- No moving traffic, no NPC–car collision or NPC path avoidance, no skid marks/smoke/spark particles, no ghost/replay, key rebinding, GLB vehicle swap, touch controls or gamepad menus.
+- No moving traffic or NPC path avoidance; pedestrians are hit once via the car OBB and stay thrown/lying (no get-up animation or ragdoll joints). No skid marks/smoke/spark particles, no ghost/replay, key rebinding, GLB vehicle swap, touch controls or gamepad menus.
 - Traced building footprints are simplified axis-aligned boxes with procedural Indian-house facade details; contiguous map clusters were guillotine-split and footprints touching road corridors/parks/landmarks/lake were dropped. The south-west overlap replaced the old map's bottom-left content.
 - The low pavement boundary means buildings/fences set back behind grass are no longer reachable by driving; grass remains only for park/landmark display and debug teleports. The raised Ramgarh causeway tapers near nearby roads and bounds; its south stretch has no junction to the rest of the network except the northern U-loop connection.
 - Lake water is a flat bordered surface with an embankment and shoreline barrier colliders (no swimmable depth/basin); teleporting into the lake places the car on the flat ground under the water mesh.

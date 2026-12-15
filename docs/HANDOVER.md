@@ -6,19 +6,26 @@
 | --- | --- |
 | Game | **Riny Land** — third-person open-world city driving; no racing, laps or rivals |
 | Stack | Three.js 0.187, TypeScript 7, Vite 8, Playwright (dev only) |
-| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name `riny-land` v0.13.0 |
+| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name `riny-land` v0.14.0 |
 | Map | **Traced real-city layout (1,732 × 2,015 m)**: bounds x -1032..700, z -830..1185; west boundary is a north-south lake (`LAKE_SHORE`, water mesh, stone embankment + 56 `lake-bank-*` colliders) extending from the north-west map to the southern Sahara Estate map; 482 road segments (~22.2 km) across the main city, north-west extension and south-west/southern Sahara Estate extension; West Roundabout (11.22 m centreline radius); 11 fenced named parks; 13 signposted landmarks; 761 placed traced buildings (718 main+north-west + 43 south-west+southern) in Indian-house style, 110 five-storey blocks right of Malhar Park road |
 | Nature | **900 trees** across 5 species, **420 flowering bushes**, **320 flower clusters** |
-| People | **8 NPC types**; 512-colour HSL palette; ~403 walkers in 16 instanced draw calls |
+| People | **8 NPC types**; 512-colour HSL palette; ~403 walkers in 16 instanced draw calls; car impacts throw pedestrians with speed-scaled impulse |
 | Lamps | **119 breakable cast-iron lamps** (90% reduced, 2 instanced draw calls); hit → collider removed, lamp topples |
 | HUD | Minimal counters, 0–280 km/h speedometer, **zoomed local minimap** (280 × 163 m window around the car), **borderless full-map modal on M/Esc**, PAUSED overlay |
 | Controls | Shift **or X** nitrous, M full map, Esc close map, **N** mute; R resets to spawn in front of Bharat Mata Mandir |
 | Build | `npm run build` passes (Vite advisory chunk-size warning only) |
-| Unit tests | `npm run test:unit` — **12/12 passed** |
-| Browser tests | `npm run test:e2e` — **17/17 passed** in Google Chrome, no console errors/warnings |
+| Unit tests | `npm run test:unit` — **13/13 passed** |
+| Browser tests | `npm run test:e2e` — **18/18 passed** in Google Chrome, no console errors/warnings |
 | Screenshots | 48 verification PNGs in git-ignored `screenshots/` |
 
-## Latest pass — 90% fewer lamps, Mandir spawn, +40% speed, paved-only boundary, raised lake road
+## Latest pass — pedestrian car impacts
+
+- **Pedestrian throw** — `NPCManager.handleCarImpact` runs after each car fixed step: tests the car OBB expanded by 0.35 m against every standing pedestrian, and on contact applies a one-shot throw. Direction blends car velocity (72%) with the car→person radial (28%); `npcThrowForSpeed` in `src/world/npcImpact.ts` scales horizontal speed (`min(38, 2.5 + 0.7·|v|)`), vertical lift (`min(8, 0.8 + 0.16·|v|)`) and tumble spin with car speed. `fixedUpdate` then integrates gravity, drag, a ground bounce, sliding friction and a tumble to 90°, leaving the person lying on the pavement/grass. Hits are ignored below 1 m/s and each pedestrian is only thrown once.
+- **Debug/test API** — `world.npcHits` count added to `getState()`, plus `window.__game.getNpcs()` returning `{x, z, knocked}` for tests.
+- **Tests** — new `tests/unit/npcImpact.test.ts` asserts throw speed/lift/spin grow with car speed and stay capped. New E2E test picks a colony-h835 pedestrian, drives into them at speed, asserts `npcHits` + knocked flag + >3 m displacement and further sliding; also verifies `getNpcs` reports knocked state. Unit **13/13**, E2E **18/18** clean console.
+- **Docs/version** — package/app version **0.14.0**; README/AGENTS/ARCHITECTURE updated for pedestrian impacts and debug API.
+
+## Previous pass — 90% fewer lamps, Mandir spawn, +40% speed, paved-only boundary, raised lake road
 
 - **Lamps** — `BreakableLamps.collectSites` now keeps every 10th site (90% reduction): 1,188 → **119 lamps**, same 2 instanced draw calls; vehicle colliders 3,065 → **1,996**.
 - **Spawn** — `CONFIG.car` spawn/reset moved to `(-661.419, 316.1)` yaw `π` (north) on Sahara Estate Club Road directly in front of **Bharat Mata Mandir** (`-661.4, 255.3`); load screenshot now shows the temple straight ahead.
@@ -28,7 +35,7 @@
 - **Tests** — `driveMath.test.ts` updated for 40% faster 0–100 (7.16 s) and speed thresholds; `surface.test.ts` asserts flat non-lake roads, raised `sw-north-coast-2` height (`roadY + 2.4`), and `closestPavedPoint` behavior. E2E rewrites: load/Mandir spawn + 119 lamps, low boundary blocks driving onto grass while pavement stays drivable (`05-boundary-stop.png`), faster pedal thresholds/empty-nitro, collision test drives square/oblique into the roundabout planter + pavement boundary, lamp test approaches along road tangent, school test asserts boundary stops car before lawn, lake test asserts raised causeway height + car kept on it (`35-riny-lake.png`). Build, unit 12/12, E2E 17/17 clean console.
 - **Counts** — 418 draw calls, 3.83M triangles, 1,996 vehicle colliders, 771 camera colliders, 119 lamps, 403 NPCs, 761 buildings, 482 road segments.
 
-## Previous pass — HP Children's Academy, north-west & southern extensions, Indian house style, 5-storey Malhar-right zone
+## Earlier pass — HP Children's Academy, north-west & southern extensions, Indian house style, 5-storey Malhar-right zone
 
 - **School rename** — `landmark-school` → `landmark-hp-academy`; name "HP Children's Academy", sub "Gorakhpur"; sign and minimap label updated; screenshot renamed `24-hp-childrens-academy.png`; test prefixes updated.
 - **North-west extension (Image 1)** — the 1064×1188 map is the same Google-Maps area as the main map at 0.57143 scale (matched against Singh/Atharav/Durga park rectangles): transform `oldX=(ix-292.3)/0.57143`, `oldY=(iy-425.7)/0.57143`. Added old-pixel traces with negative coordinates: `nw-lake-loop` (Ramgarh Taal Rd U-loop joining R1 coastal road and R2 extended west spine), extended `north-stub-1/2/3`, `nw-janta-ext`, `nw-top-lane`, `nw-curve-stub`, `nw-tr-stub1`, `nw-tr-stub2`; expanded `CITY_BOUNDS.minZ` to -830. Added landmarks **F.F.P. Play School** (`landmark-ffp-school`, -491.3, -530.1) and **Lake View Studio** (`landmark-lake-view-studio`, -388.2, -788.3); 39 filtered traced buildings appended to `mapBuildings.ts` (now 718 rects). Lake shoreline north part updated to image1's coast (`-832,-830` → `-791,-407`).
@@ -78,13 +85,13 @@
 
 **Verification**
 - Geometric audit: 0 building/road, building/park, building/lake or out-of-bounds offenders; 0 park-fence/road offenders.
-- `npm run build` passes; `npm run test:unit` 12/12; `npm run test:e2e` 17/17 fresh server clean console.
+- `npm run build` passes; current `npm run test:unit` 13/13; `npm run test:e2e` 18/18 fresh server clean console.
 - New tests/assertions: X nitrous boost, N mute, M modal borderless styles/visibility/pause + Esc close, fence colliders for all 11 parks, lake-bank/lake water pixels in full map, road-network surface sampling including all 373 segments, roundabout drive, school collision, lake shoreline stop, SW landmarks/screenshots.
 - 41 screenshots generated (new: 35-riny-lake, 36-sw-roundabout, 37-bharat-mata-mandir, 38-7taxi, 39-sahara-sunset, 40-park-boundary, 41-full-map) and inspected.
 
 ## Known limits / deferred work
 
-- No moving traffic, NPC–car collision/path avoidance, skid marks/smoke/sparks, replay, key rebinding, GLB vehicle, touch controls or gamepad menus.
+- No moving traffic or NPC path avoidance; pedestrian impacts are a one-shot throw with no get-up animation/ragdoll joints. No skid marks/smoke/sparks, replay, key rebinding, GLB vehicle, touch controls or gamepad menus.
 - Traced buildings are simplified axis-aligned boxes; the old main-map south-west content was intentionally replaced by the south-west screenshot trace. Landmark/UI-label artefacts were filtered out of the south-west building extraction.
 - Lake water is a flat bordered surface slightly above ground with shore embankment/barriers (no swimmable basin); teleporting into the lake leaves the car on flat ground under the water surface.
 - Minimap is strictly north-up; full-map modal pauses simulation while open (M/Esc).

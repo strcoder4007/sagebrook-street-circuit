@@ -1301,6 +1301,83 @@ test('lamp posts break when the car touches them', async ({ page }) => {
   expect(messages).toEqual([]);
 });
 
+test('car impacts throw pedestrians away from the road', async ({ page }) => {
+  const messages = await openGame(page);
+  const npcs = await page.evaluate(() => (window as any).__game.getNpcs());
+  expect(npcs.length).toBeGreaterThan(180);
+
+  // Pick a walker on the colony-h835 pavement with room to drive along the road.
+  let targetIndex = -1;
+  let targetRoad: (typeof ROADS)[number] | null = null;
+  let targetAlong = 0;
+  for (let i = 0; i < npcs.length; i++) {
+    const npc = npcs[i];
+    if (Math.abs(npc.z - STREET_Z) > 8 || npc.x < mapX(1200) || npc.x > mapX(2300)) continue;
+    let best = Infinity;
+    let road: (typeof ROADS)[number] | null = null;
+    let t = 0;
+    for (const candidate of ROADS) {
+      const d = distanceToSegment(npc.x, npc.z, candidate.ax, candidate.az, candidate.bx, candidate.bz);
+      if (d.distance < best) {
+        best = d.distance;
+        road = candidate;
+        t = d.t;
+      }
+    }
+    if (!road || !road.id.startsWith('colony-h835')) continue;
+    const length = Math.hypot(road.bx - road.ax, road.bz - road.az);
+    if (length < 100 || t < 0.25 || t > 0.75) continue;
+    targetIndex = i;
+    targetRoad = road;
+    targetAlong = t * length;
+    break;
+  }
+  expect(targetIndex).toBeGreaterThanOrEqual(0);
+  expect(targetRoad).toBeTruthy();
+  const road = targetRoad!;
+  const length = Math.hypot(road.bx - road.ax, road.bz - road.az);
+  const dirX = (road.bx - road.ax) / length;
+  const dirZ = (road.bz - road.az) / length;
+  const rightX = -dirZ;
+  const rightZ = dirX;
+  const centerX = road.ax + dirX * targetAlong;
+  const centerZ = road.az + dirZ * targetAlong;
+  const client = npcs[targetIndex];
+  const lateral = (client.x - centerX) * rightX + (client.z - centerZ) * rightZ;
+  const carLateral = Math.sign(lateral) * (road.halfWidth - 0.1);
+  const startX = centerX - dirX * 16 + rightX * carLateral;
+  const startZ = centerZ - dirZ * 16 + rightZ * carLateral;
+  const carYaw = Math.atan2(dirX, dirZ);
+  const before = await getState(page);
+
+  await teleport(page, startX, startZ, { yaw: carYaw, speed: 24, nitro: 1 });
+  await page.keyboard.down('w');
+  await expect
+    .poll(async () => (await getState(page)).world.npcHits, { timeout: 5000 })
+    .toBeGreaterThanOrEqual(1);
+  await page.keyboard.up('w');
+  const hitNpcs = await page.evaluate(() => (window as any).__game.getNpcs());
+  expect(hitNpcs[targetIndex].knocked).toBe(true);
+  const thrownDistance = Math.hypot(
+    hitNpcs[targetIndex].x - client.x,
+    hitNpcs[targetIndex].z - client.z,
+  );
+  expect(thrownDistance).toBeGreaterThan(3);
+  expect((await getState(page)).world.npcHits).toBeGreaterThanOrEqual(1);
+  expect(before.world.npcHits).toBe(0);
+
+  await page.waitForTimeout(700);
+  const after = await page.evaluate(() => (window as any).__game.getNpcs());
+  const settledDistance = Math.hypot(
+    after[targetIndex].x - hitNpcs[targetIndex].x,
+    after[targetIndex].z - hitNpcs[targetIndex].z,
+  );
+  expect(settledDistance).toBeGreaterThan(0.5);
+  expect(after[targetIndex].knocked).toBe(true);
+
+  expect(messages).toEqual([]);
+});
+
 test('traced city: eleven fenced parks, NPC crowd, plants, landmarks, local minimap and full-map modal', async ({ page }) => {
   const messages = await openGame(page);
   const state = await getState(page);

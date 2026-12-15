@@ -110,6 +110,10 @@ export class World {
     return this.npcs.npcCount;
   }
 
+  get npcHits(): number {
+    return this.npcs.hitCount;
+  }
+
   get uniqueClothingColors(): number {
     return this.npcs.uniqueClothingColorCount;
   }

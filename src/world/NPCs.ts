@@ -14,7 +14,9 @@ import {
   Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { CONFIG } from '../config';
 import { PARKS, ROUNDABOUTS } from './Layout';
+import { npcThrowForSpeed } from './npcImpact';
 import { createSurfaceInfo, type SurfaceInfo, type Track } from './Track';
 
 export type NpcType =
@@ -59,6 +61,13 @@ interface NpcState {
   z: number;
   y: number;
   yaw: number;
+  knocked: boolean;
+  knockVx: number;
+  knockVz: number;
+  knockVy: number;
+  knockLift: number;
+  knockAngle: number;
+  knockSpin: number;
 }
 
 interface PartSpec {
@@ -361,6 +370,7 @@ function buildNpcGeometry(type: NpcType, skin: number, hair: number): NpcGeometr
 export class NPCManager {
   readonly group = new Group();
   npcCount = 0;
+  hitCount = 0;
   readonly uniqueClothingColorCount: number;
   readonly clothingPaletteSize: number = 0;
 
@@ -373,8 +383,11 @@ export class NPCManager {
   private readonly matrix = new Matrix4();
   private readonly position = new Vector3();
   private readonly quaternion = new Quaternion();
+  private readonly yawQuaternion = new Quaternion();
+  private readonly tiltQuaternion = new Quaternion();
   private readonly scaleVec = new Vector3();
   private readonly yAxis = new Vector3(0, 1, 0);
+  private readonly xAxis = new Vector3(1, 0, 0);
   private readonly routes: Route[] = [];
   private readonly track: Track;
   private readonly surfaceInfo: SurfaceInfo = createSurfaceInfo();
@@ -398,7 +411,9 @@ export class NPCManager {
 
     // Create 8 people per route (route count ~ 30-40 → around 100 NPCs).
     const counts = new Array<number>(NPC_TYPES.length).fill(0);
-    const planned: Array<Omit<NpcState, 'x' | 'z' | 'y' | 'yaw'>> = [];
+    const planned: Array<
+      Omit<NpcState, 'x' | 'z' | 'y' | 'yaw' | 'knocked' | 'knockVx' | 'knockVz' | 'knockVy' | 'knockLift' | 'knockAngle' | 'knockSpin'>
+    > = [];
     for (let r = 0; r < this.routes.length; r++) {
       const peopleHere = 1;
       for (let p = 0; p < peopleHere; p++) {
@@ -472,6 +487,13 @@ export class NPCManager {
         z: 0,
         y: plan.route.y,
         yaw: 0,
+        knocked: false,
+        knockVx: 0,
+        knockVz: 0,
+        knockVy: 0,
+        knockLift: 0,
+        knockAngle: 0,
+        knockSpin: 0,
       };
       this.items.push(state);
       const pos = this.sampleRoute(plan.route, plan.s, state, !plan.route.closed && plan.dir < 0);
@@ -490,8 +512,84 @@ export class NPCManager {
     for (const mesh of this.bodyMeshes) if (mesh) mesh.instanceMatrix.needsUpdate = true;
   }
 
+  /** Throw pedestrians hit by the car OBB. Returns the number hit this step. */
+  handleCarImpact(
+    carX: number,
+    carZ: number,
+    carYaw: number,
+    carVx: number,
+    carVz: number,
+    carSpeed: number,
+  ): number {
+    const speed = Math.abs(carSpeed);
+    if (speed < 1) return 0;
+    const hw = CONFIG.car.halfWidth + 0.35;
+    const hl = CONFIG.car.halfLength + 0.35;
+    const cosY = Math.cos(carYaw);
+    const sinY = Math.sin(carYaw);
+    let velocityX = carVx;
+    let velocityZ = carVz;
+    let velocityLength = Math.hypot(velocityX, velocityZ);
+    if (velocityLength < 0.1) {
+      velocityX = Math.sin(carYaw);
+      velocityZ = Math.cos(carYaw);
+      velocityLength = 1;
+    } else {
+      velocityX /= velocityLength;
+      velocityZ /= velocityLength;
+    }
+    let hits = 0;
+    for (const npc of this.items) {
+      if (npc.knocked) continue;
+      const dx = npc.x - carX;
+      const dz = npc.z - carZ;
+      const localX = dx * cosY - dz * sinY;
+      const localZ = dx * sinY + dz * cosY;
+      if (Math.abs(localX) > hw || Math.abs(localZ) > hl) continue;
+      const radial = Math.hypot(dx, dz);
+      const radialX = radial > 1e-3 ? dx / radial : velocityX;
+      const radialZ = radial > 1e-3 ? dz / radial : velocityZ;
+      let throwX = velocityX * 0.72 + radialX * 0.5;
+      let throwZ = velocityZ * 0.72 + radialZ * 0.5;
+      const throwLength = Math.hypot(throwX, throwZ) || 1;
+      throwX /= throwLength;
+      throwZ /= throwLength;
+      const impulse = npcThrowForSpeed(speed);
+      npc.knocked = true;
+      npc.knockVx = throwX * impulse.horizontal;
+      npc.knockVz = throwZ * impulse.horizontal;
+      npc.knockVy = impulse.vertical;
+      npc.knockLift = 0.03;
+      npc.knockAngle = 0;
+      npc.knockSpin = impulse.spin * (localX >= 0 ? 1 : -1);
+      this.hitCount += 1;
+      hits += 1;
+    }
+    return hits;
+  }
+
   fixedUpdate(dt: number): void {
     for (const npc of this.items) {
+      if (npc.knocked) {
+        npc.knockVy -= 20 * dt;
+        npc.knockLift += npc.knockVy * dt;
+        const airborne = npc.knockLift > 0.02;
+        const drag = Math.exp(-(airborne ? 0.15 : 5.5) * dt);
+        npc.knockVx *= drag;
+        npc.knockVz *= drag;
+        npc.x += npc.knockVx * dt;
+        npc.z += npc.knockVz * dt;
+        if (npc.knockLift <= 0) {
+          const landed = -npc.knockVy;
+          npc.knockLift = 0;
+          npc.knockVy = landed > 3 ? landed * 0.18 : 0;
+        }
+        npc.knockAngle = Math.min(Math.PI / 2, npc.knockAngle + npc.knockSpin * dt);
+        if (npc.knockAngle >= Math.PI / 2) npc.knockSpin = 0;
+        npc.y = this.heightAt(npc.x, npc.z);
+        this.writeMatrices(npc);
+        continue;
+      }
       const route = npc.route;
       if (route.closed) {
         npc.s = (npc.s + npc.speed * dt) % route.length;
@@ -513,6 +611,11 @@ export class NPCManager {
     }
     for (const mesh of this.outfitMeshes) if (mesh) mesh.instanceMatrix.needsUpdate = true;
     for (const mesh of this.bodyMeshes) if (mesh) mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Lightweight copy for the dev debug API and tests. */
+  snapshot(): Array<{ x: number; z: number; knocked: boolean }> {
+    return this.items.map((npc) => ({ x: npc.x, z: npc.z, knocked: npc.knocked }));
   }
 
   dispose(): void {
@@ -543,10 +646,16 @@ export class NPCManager {
     const outfit = this.outfitMeshes[npc.typeIndex];
     const body = this.bodyMeshes[npc.typeIndex];
     if (!outfit || !body) return;
-    const bob = Math.abs(Math.sin(npc.phase)) * 0.035;
-    const sway = Math.sin(npc.phase * 0.5) * 0.035;
-    this.position.set(npc.x, npc.y + bob, npc.z);
-    this.quaternion.setFromAxisAngle(this.yAxis, npc.yaw + sway);
+    const bob = npc.knocked ? 0 : Math.abs(Math.sin(npc.phase)) * 0.035;
+    const sway = npc.knocked ? 0 : Math.sin(npc.phase * 0.5) * 0.035;
+    this.position.set(npc.x, npc.y + bob + npc.knockLift, npc.z);
+    if (npc.knocked) {
+      this.yawQuaternion.setFromAxisAngle(this.yAxis, npc.yaw);
+      this.tiltQuaternion.setFromAxisAngle(this.xAxis, npc.knockAngle);
+      this.quaternion.copy(this.yawQuaternion).multiply(this.tiltQuaternion);
+    } else {
+      this.quaternion.setFromAxisAngle(this.yAxis, npc.yaw + sway);
+    }
     this.scaleVec.set(npc.scale, npc.scale, npc.scale);
     this.matrix.compose(this.position, this.quaternion, this.scaleVec);
     outfit.setMatrixAt(npc.instanceIndex, this.matrix);

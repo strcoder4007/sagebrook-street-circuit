@@ -94,6 +94,7 @@ export interface GameDebugState {
     lampCount: number;
     brokenLamps: number;
     npcCount: number;
+    npcHits: number;
     npcTypes: number;
     uniqueClothingColors: number;
     clothingPaletteSize: number;
@@ -117,6 +118,8 @@ export interface GameDebugApi {
   getState(): GameDebugState;
   /** Places the car anywhere inside the map boundary; x east, z south. */
   teleportCar(x: number, z: number, options?: TeleportOptions): void;
+  /** Read-only pedestrian positions for tests/debugging. */
+  getNpcs(): Array<{ x: number; z: number; knocked: boolean }>;
   /** Returns the car to the Riny Land gateway spawn. */
   resetCar(): void;
   /** Copies of every static car-obstacle box (houses, trees, lamps, furniture, parked cars, gateway posts). */
@@ -221,6 +224,7 @@ export class Game {
       },
       resetCar: () => this.resetCar(),
       getColliders: () => this.world.vehicleColliders.map((box) => ({ ...box })),
+      getNpcs: () => this.world.npcs.snapshot(),
       setCamera: (orbitOffset, elevation, distance) => {
         if (orbitOffset !== undefined) this.thirdPersonCamera.orbitOffset = wrapAngle(orbitOffset);
         if (elevation !== undefined) {
@@ -273,6 +277,14 @@ export class Game {
       this.world.track,
       this.world.vehicleColliders,
       this.world.bounds,
+    );
+    this.world.npcs.handleCarImpact(
+      this.car.position.x,
+      this.car.position.z,
+      this.car.yaw,
+      this.car.velocityX,
+      this.car.velocityZ,
+      this.car.speed,
     );
     // Only real impacts make a sound; leaning on a wall does not re-trigger it.
     if (this.car.collisionIds.length > 0) {
@@ -433,6 +445,7 @@ export class Game {
         lampCount: world.lampCount,
         brokenLamps: world.brokenLampCount,
         npcCount: world.npcCount,
+        npcHits: world.npcHits,
         npcTypes: 8,
         uniqueClothingColors: world.uniqueClothingColors,
         clothingPaletteSize: world.clothingPaletteSize,
