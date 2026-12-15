@@ -7,7 +7,7 @@
 | Game | **Riny Land** — third-person open-world city driving; no racing, laps or rivals |
 | Stack | Three.js 0.187, TypeScript 7, Vite 8, Playwright (dev only) |
 | Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name is `riny-land` v0.6.0 |
-| Map | **Real rectangular city (960 × 940 m)**: bounds x -480..480, z -470..470 with rectangular stone limit wall; 12-street old-town grid + Crescent + inner Ring (R170) + 4 avenues to ±448 + 4 drives + Warehouse Way / Foundry Road + outer grid North Cross / East End / West End / Lake Road; winding **Riny River** with 3 stone-arch bridges; Town Square, central park, Riny Park, East Lake/Northwood/Meadow pond parks; hospital, school, academy, chapel, bandstand; 26 terrace rows / 124 units; 10 warehouses + 70+ city blocks |
+| Map | **Real rectangular city (960 × 940 m, overlap-audited)**: bounds x -480..480, z -470..470 with rectangular stone limit wall; 12-street old-town grid + Crescent + inner Ring (R170) + 4 avenues to ±448 + 4 drives + Warehouse Way / Foundry Road + outer grid North Cross / East End / West End / Lake Road; winding **Riny River** with 3 stone-arch bridges; Town Square, central park, Riny Park, East Lake/Northwood/Meadow pond parks; hospital, school, academy, chapel, bandstand; 26 terrace rows / 124 units; 10 warehouses + 70+ city blocks |
 | Nature | **900 trees** across 5 species (plane/oak/conifer/blossom/birch), **420 flowering bushes**, **320 flower clusters** |
 | People | **8 NPC types**; 512-colour HSL clothing palette; ~197 walkers rendered with 16 instanced draw calls, following bridge/terrain heights |
 | Lamps | **692 breakable cast-iron lamps** (2 instanced draw calls), incl. bridges/pond parks/outer grid; hit → collider removed, lamp topples |
@@ -17,11 +17,26 @@
 | Browser tests | `npm run test:e2e` — **17/17 passed** in Google Chrome, no console errors/warnings |
 | Screenshots | 35 verification PNGs in git-ignored `screenshots/` |
 
+## Map overlap audit & fixes (0.9.1)
+
+A geometric audit compared every building collider (178 building/landmark colliders) against all road corridors (old grid, Crescent, inner ring, avenues, drives, outer grid, warehouse roads), the river basin/banks (±21 m from centerline) and all pond basins, plus sampled the river centerline/banks against every road outside bridge footprints.
+
+Findings fixed:
+- **River overlapped the inner Ring boulevard** on its south-west arc (no bridge there): river centerline base moved +22 m south (`riverZAt` base 180 → **202**), giving ≥6 m grass clearance between river basin and inner-ring corridor. Bridges and all dependent tests/screenshots now sit at new z values (x=0 → z≈221.9; x=230 → z≈208.4; x=-230 → z≈185.4). Bridge sidewalks widened (3.3 m south / 3.2 m east/west) so bridge decks cover the full road corridor and river banks never touch pavement beside the deck.
+- **Warehouses overlapped Warehouse Way / Foundry Road**: loading docks/canopies and yard slabs projected into the road corridor/asphalt. Facade gap raised 0.7 → 3.8 m, yard slab resized to W+4 × D+10 and moved so its front aligns with the dock front behind the pavement line. Corridor penetration dropped from 2.05 m to 0.
+- **Hospital** front collider/paving projected 1.9 m into the hospital drive corridor: hospital drive shortened to end at z=23 (from 19) and forecourt slab/PAVED_PLAZAS extended to z=23.
+- **Academy** collided with the inner Ring boulevard (0.88 m into asphalt) and its collider had local width/depth swapped: moved inward to (-43, -112), aligned drive-academy along z=-112 ending at x=-29, corrected collider orientation/axes and forecourt plaza/lamp/NPC routes.
+- **Square apartments** (west/east of Town Square) overlapped the old grid sidewalk corridors by 2.77 m: building depth reduced 9.0 → 5.8 m (facade unchanged, backs clear of grid corridors by 0.43 m).
+- **Chapel** tower protruded 0.92 m into the Crescent outer sidewalk: tower recessed (towerZ = naveD/2 - 1.5), collider resized to the visual footprint, and chapel block shifted 0.8 m further from the road.
+- **Outer avenue blocks**: east/west north-side blocks at x=115/-115 overlapped hospital/school drives in asphalt (0.55 / 3.32 m) — removed and x=138/-139 blocks moved to x=142/-142; south-side blocks at x=±138 overlapped the inner-ring sidewalk by 1.08 m — removed (lists now [100,124,187,208] and [-100,-124,-187,-208]).
+- **East End block near the shifted river bridge** moved from z=250 to z=258 for clearance.
+- Final audit: **0 building/road offenders, 0 building/river offenders, 0 building/pond offenders, 0 river/road samples outside bridge footprints**; `npm run build`, 12/12 unit, 17/17 E2E passed; screenshots 01–35 inspected.
+
 ## Latest pass — real rectangular city (no circular map), river, ponds, warehouses
 
 - **No circular map**: replaced circular boundary/wall, circular minimap, circular outer parkway and circular ring canal. City limits are now rectangular `CITY_BOUNDS = {minX:-480,maxX:480,minZ:-470,maxZ:470}` (960 × 940 m), enforced analytically per car corner in `resolveCarCollisions` against `world.bounds`; the stone limit wall is a rectangular perimeter with water gates where the river leaves east/west; the minimap card is rounded-rectangular and maps the whole rectangular city.
-- **Winding Riny River**: east-west meandering river `z = 180 + 24 sin((x+60)/95) + 8 sin(x/38+0.8)` from x −476..476, terrain-depressed basin (pads every 14 m, depth 1.8), water ribbon at groundY−0.35, stone bank walls at ±16.5 with copings and chord barrier colliders.
-- **Three stone-arch bridges**: South Avenue (x=0, z≈199.9), East End Road (x=230, z≈186.5), West End Road (x=−230, z≈163.4); 68 m long, road half 5.6/5.0, sidewalk 1.9, arch 2.3 m; cars/NPCs/lamps ride the deck height; single merged mesh + 2 parapet colliders each.
+- **Winding Riny River**: east-west meandering river `z = 202 + 24 sin((x+60)/95) + 8 sin(x/38+0.8)` from x −476..476, terrain-depressed basin (pads every 14 m, depth 1.8), water ribbon at groundY−0.35, stone bank walls at ±16.5 with copings and chord barrier colliders.
+- **Three stone-arch bridges**: South Avenue (x=0, z≈221.9), East End Road (x=230, z≈208.4), West End Road (x=−230, z≈185.4); 68 m long, road half 5.6/5.0, sidewalk 3.3/3.2, arch 2.3 m; cars/NPCs/lamps ride the deck height; single merged mesh + 2 parapet colliders each.
 - **Rectilinear outer city grid**: North Cross Road (z=−230, x −448..448), East End Road (x=230, z −420..300), West End Road (x=−230, z −420..440), Lake Road (z=−70, x 230..448) replace the outer circular parkway; 33 new grid-facing blocks + removed ring blocks that conflicted with the river (ring angle 2.02, south avenue blocks z=191/207).
 - **Ponds/parks**: East Lake (300,−120 r18), Northwood (−105,−315 r20), Meadow (−280,250 r17, moved clear of river) with basins, water discs, rocks, jetties, signs, flower beds, bank barrier rings, tree groves, NPC loops and lamps.
 - **Warehouse district** unchanged: 10 brick/metal warehouses along Warehouse Way (z=300) and Foundry Road (x=260) with docks, roller doors, canopies, signs, silos, chimneys, containers.
@@ -77,7 +92,7 @@
 | Road network | Crescent R42 hw4.9; Ring R170 hw6.2; avenues hw5.6; hospital/school drives hw4.2; academy hw3.8; park hw3.4 |
 | Car | maxSpeed 43, nitroMaxSpeed 55, engine 3.0, brake 9.5, lateralGrip 10, driftMinSpeed 6, driftLateralGrip 1.45, driftYawBoost 1.3, driftDeceleration 2.3 |
 | Collisions | restitution 0.18, tangentialFriction 0.025, frictionMax 0.28, yawFactor 0.011, maxYawKick 0.17 |
-| River/bridges | riverZAt(x)=180+24sin((x+60)/95)+8sin(x/38+0.8), x −476..476, water offset −0.35, walls ±16.5; bridges at x=0,230,−230, halfLength 34, arch 2.3 |
+| River/bridges | riverZAt(x)=202+24sin((x+60)/95)+8sin(x/38+0.8), x −476..476, water offset −0.35, walls ±16.5; bridges at x=0,230,−230 (z≈221.9/208.4/185.4), halfLength 34, arch 2.3 |
 | Ponds | East Lake (300,-120,r18), Northwood (-105,-315,r20), Meadow (-280,250,r17); basin depth 1.8 |
 | Roads | Downtown grid 710 m + inner ring R170; avenues to ±448; outer grid North Cross z=-230, East End x=230, West End x=-230, Lake Rd z=-70; Warehouse Way z=300, Foundry Rd x=260 |
 | Spawn | (-10, 53.4), yaw π/2 |

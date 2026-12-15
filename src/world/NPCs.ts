@@ -769,7 +769,7 @@ export class NPCManager {
     // Landmark forecourts.
     addRoute(line(112, 21, 140, 21), false, sw);
     addRoute(line(-132, 21, -104, 21), false, sw);
-    addRoute(line(-36, -136, -36, -152), false, sw);
+    addRoute(line(-22, -104, -22, -120), false, sw);
     addRoute(line(26, -108, 26, -117), false, sw);
     void CENTRAL_PARK;
     void TOWN_SQUARE;

@@ -373,7 +373,7 @@ export class BreakableLamps {
     for (const [x, z] of [
       [116, 18], [134, 18], // hospital forecourt
       [-128, 18], [-110, 18], // school forecourt
-      [-38, -136], [-38, -152], // academy forecourt
+      [-24, -104], [-24, -120], // academy forecourt
       [25, -108], [25, -116], // park entrance
       [62, -116], [52, -148], // Riny Park
     ] as const) {

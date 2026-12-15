@@ -1279,7 +1279,7 @@ test('expanded city: 4x map, NPC crowd, plants, parks, hospital, schools and min
   await page.screenshot({ path: 'screenshots/25-school.png' });
 
   // Academy front.
-  await teleport(page, -26, -144, { yaw: -Math.PI / 2, speed: 0 });
+  await teleport(page, -24, -112, { yaw: -Math.PI / 2, speed: 0 });
   await setCamera(page, 0, 0.22, 12);
   await page.waitForTimeout(450);
   await page.screenshot({ path: 'screenshots/26-academy.png' });
@@ -1346,28 +1346,28 @@ test('river, bridges, ponds, outer grid and the warehouse district are built and
 
   // Three stone-arch bridges cross the Riny River at x = 0, 230 and -230.
   for (const [x, z] of [
-    [0, 200],
-    [230, 186.4],
-    [-230, 163.4],
+    [0, 221.9],
+    [230, 208.4],
+    [-230, 185.4],
   ] as const) {
     await teleport(page, x, z, { yaw: 0, speed: 0 });
     const mid = await getState(page);
     expect(mid.car.surface, `bridge at ${x},${z}`).toBe('road');
     expect(mid.car.position.y).toBeGreaterThan(mid.world.roadY + 1.9);
   }
-  await teleport(page, 0, 200, { yaw: 0, speed: 0 });
+  await teleport(page, 0, 221.9, { yaw: 0, speed: 0 });
   await setCamera(page, 0.55, 0.34, 13);
   await page.waitForTimeout(450);
   await page.screenshot({ path: 'screenshots/29-river-bridge.png' });
 
   // Bridge approach view facing the arch and river.
-  await teleport(page, 0, 150, { yaw: 0, speed: 0 });
+  await teleport(page, 0, 170, { yaw: 0, speed: 0 });
   await setCamera(page, 0, 0.26, 13);
   await page.waitForTimeout(450);
   await page.screenshot({ path: 'screenshots/30-river-bridge-approach.png' });
 
   // Drive south across the South Avenue bridge: arch climbs above 4.5 m and lands flat.
-  await teleport(page, 0, 158, { yaw: 0, speed: 28, nitro: 1 });
+  await teleport(page, 0, 178, { yaw: 0, speed: 28, nitro: 1 });
   await page.evaluate(() => {
     const w = window as any;
     w.__bridgeMaxY = 0;
@@ -1385,12 +1385,12 @@ test('river, bridges, ponds, outer grid and the warehouse district are built and
   });
   const crossed = await getState(page);
   expect(maxY).toBeGreaterThan(4.5);
-  expect(crossed.car.position.z).toBeGreaterThan(245);
+  expect(crossed.car.position.z).toBeGreaterThan(260);
   expect(crossed.car.surface).toBe('road');
   expect(crossed.car.position.y).toBeCloseTo(crossed.world.roadY, 1);
 
   // River and pond basins are depressed terrain (below water level).
-  await teleport(page, 60, 208, { yaw: 0, speed: 0 });
+  await teleport(page, 60, 230, { yaw: 0, speed: 0 });
   const riverBasin = await getState(page);
   expect(riverBasin.car.surface).toBe('grass');
   expect(riverBasin.car.position.y).toBeLessThan(riverBasin.world.roadY - 1.0);
@@ -1400,13 +1400,13 @@ test('river, bridges, ponds, outer grid and the warehouse district are built and
   expect(pondBasin.car.position.y).toBeLessThan(pondBasin.world.roadY - 1.0);
 
   // River embankment wall stops the car before the water.
-  await teleport(page, 160, 145, { yaw: 0, speed: 22, nitro: 1 });
+  await teleport(page, 160, 170, { yaw: 0, speed: 22, nitro: 1 });
   await page.keyboard.down('w');
   await page.waitForTimeout(1800);
   await page.keyboard.up('w');
   const walled = await getState(page);
   expect(walled.car.collisions).toBeGreaterThanOrEqual(1);
-  expect(walled.car.position.z).toBeLessThan(180);
+  expect(walled.car.position.z).toBeLessThan(205);
 
   // East Lake Park pond, sign, flowers & trees.
   await teleport(page, 300, -84, { yaw: Math.PI, speed: 0 });

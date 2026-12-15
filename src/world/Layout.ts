@@ -188,7 +188,7 @@ export function insideCity(x: number, z: number, margin = 0): boolean {
 
 /** Winding Riny River crossing the southern half of the city (east-west). */
 export function riverZAt(x: number): number {
-  return 180 + 24 * Math.sin((x + 60) / 95) + 8 * Math.sin(x / 38 + 0.8);
+  return 202 + 24 * Math.sin((x + 60) / 95) + 8 * Math.sin(x / 38 + 0.8);
 }
 
 export const RIVER = {
@@ -241,9 +241,9 @@ export interface BridgeDef {
 export const BRIDGE_HALF_LENGTH = 34;
 export const BRIDGE_ARCH_HEIGHT = 2.3;
 export const BRIDGES: readonly BridgeDef[] = [
-  { id: 'bridge-south-avenue', x: 0, z: riverZAt(0), axis: 'z', halfLength: BRIDGE_HALF_LENGTH, roadHalfWidth: 5.6, sidewalkWidth: 1.9, archHeight: BRIDGE_ARCH_HEIGHT },
-  { id: 'bridge-east-end', x: 230, z: riverZAt(230), axis: 'z', halfLength: BRIDGE_HALF_LENGTH, roadHalfWidth: 5.0, sidewalkWidth: 1.9, archHeight: BRIDGE_ARCH_HEIGHT },
-  { id: 'bridge-west-end', x: -230, z: riverZAt(-230), axis: 'z', halfLength: BRIDGE_HALF_LENGTH, roadHalfWidth: 5.0, sidewalkWidth: 1.9, archHeight: BRIDGE_ARCH_HEIGHT },
+  { id: 'bridge-south-avenue', x: 0, z: riverZAt(0), axis: 'z', halfLength: BRIDGE_HALF_LENGTH, roadHalfWidth: 5.6, sidewalkWidth: 3.3, archHeight: BRIDGE_ARCH_HEIGHT },
+  { id: 'bridge-east-end', x: 230, z: riverZAt(230), axis: 'z', halfLength: BRIDGE_HALF_LENGTH, roadHalfWidth: 5.0, sidewalkWidth: 3.2, archHeight: BRIDGE_ARCH_HEIGHT },
+  { id: 'bridge-west-end', x: -230, z: riverZAt(-230), axis: 'z', halfLength: BRIDGE_HALF_LENGTH, roadHalfWidth: 5.0, sidewalkWidth: 3.2, archHeight: BRIDGE_ARCH_HEIGHT },
 ];
 
 export function bridgeDeckHalf(bridge: BridgeDef): number {
@@ -277,9 +277,9 @@ export const EXTRA_STRAIGHTS: readonly StraightRoadDef[] = [
   { id: 'avenue-west', ax: -75.8, az: 55, bx: -448, bz: 55, halfWidth: 5.6, kerbWidth: 0.22, sidewalkWidth: 2.6 },
   { id: 'avenue-north', ax: 0, az: -75.8, bx: 0, bz: -448, halfWidth: 5.6, kerbWidth: 0.22, sidewalkWidth: 2.6 },
   { id: 'avenue-south', ax: 0, az: 97, bx: 0, bz: 448, halfWidth: 5.6, kerbWidth: 0.22, sidewalkWidth: 2.6 },
-  { id: 'drive-hospital', ax: 125, az: 55, bx: 125, bz: 19, halfWidth: 4.2, kerbWidth: 0.2, sidewalkWidth: 2.2 },
+  { id: 'drive-hospital', ax: 125, az: 55, bx: 125, bz: 23, halfWidth: 4.2, kerbWidth: 0.2, sidewalkWidth: 2.2 },
   { id: 'drive-school', ax: -118, az: 55, bx: -118, bz: 19, halfWidth: 4.2, kerbWidth: 0.2, sidewalkWidth: 2.2 },
-  { id: 'drive-academy', ax: 0, az: -144, bx: -32, bz: -144, halfWidth: 3.8, kerbWidth: 0.2, sidewalkWidth: 2.0 },
+  { id: 'drive-academy', ax: 0, az: -112, bx: -29, bz: -112, halfWidth: 3.8, kerbWidth: 0.2, sidewalkWidth: 2.0 },
   { id: 'drive-park', ax: 0, az: -112, bx: 22, bz: -112, halfWidth: 3.4, kerbWidth: 0.2, sidewalkWidth: 2.0 },
   { id: 'warehouse-way', ax: WAREHOUSE_WAY.xMin, az: WAREHOUSE_WAY.z, bx: WAREHOUSE_WAY.xMax, bz: WAREHOUSE_WAY.z, halfWidth: WAREHOUSE_WAY.halfWidth, kerbWidth: 0.22, sidewalkWidth: 2.0 },
   { id: 'foundry-road', ax: FOUNDRY_ROAD.x, az: FOUNDRY_ROAD.zMin, bx: FOUNDRY_ROAD.x, bz: FOUNDRY_ROAD.zMax, halfWidth: FOUNDRY_ROAD.halfWidth, kerbWidth: 0.22, sidewalkWidth: 2.0 },
@@ -323,14 +323,14 @@ export const EXTRA_ARCS: readonly ArcRoadDef[] = [
 /** New landmark footprints in the expanded districts. */
 export const HOSPITAL = { x: 126, z: 3, width: 42, depth: 22 } as const;
 export const SCHOOL = { x: -120, z: 3, width: 34, depth: 20 } as const;
-export const ACADEMY = { x: -49, z: -144, width: 26, depth: 16 } as const;
+export const ACADEMY = { x: -43, z: -112, width: 26, depth: 16 } as const;
 export const RINY_PARK = { minX: 21, maxX: 69, minZ: -153, maxZ: -103, centroidX: 45, centroidZ: -128, pondX: 48, pondZ: -129, pondR: 9.5 } as const;
 
 /** Extra pedestrian forecourts at the hospital, school and academy (paved surface). */
 export const PAVED_PLAZAS: ReadonlyArray<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [
-  { minX: 118, maxX: 134, minZ: 14, maxZ: 21 },
+  { minX: 118, maxX: 134, minZ: 14, maxZ: 23 },
   { minX: -126, maxX: -114, minZ: 12, maxZ: 18 },
-  { minX: -45, maxX: -26, minZ: -148.5, maxZ: -139.5 },
+  { minX: -39.5, maxX: -20, minZ: -116.5, maxZ: -107.5 },
 ];
 
 /** Signed straight-line distance from a point to a segment, plus arc-length parameter. */

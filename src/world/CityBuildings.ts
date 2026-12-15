@@ -943,7 +943,7 @@ export class CityDistrict {
         z: 15.0,
         width: 11.5,
         floors: 5,
-        depth: 9.0,
+        depth: 5.8,
         style: palette[0]!,
         shop: {
           text: 'RINY LAND CAFE',
@@ -958,7 +958,7 @@ export class CityDistrict {
         z: 29.8,
         width: 13.4,
         floors: 6,
-        depth: 9.0,
+        depth: 5.8,
         style: palette[1]!,
         shop: {
           text: 'RINY LAND BOOKS',
@@ -975,7 +975,7 @@ export class CityDistrict {
         z: 15.0,
         width: 11.5,
         floors: 6,
-        depth: 9.0,
+        depth: 5.8,
         style: palette[2]!,
         shop: {
           text: 'RINY LAND HOTEL',
@@ -990,7 +990,7 @@ export class CityDistrict {
         z: 29.8,
         width: 13.4,
         floors: 5,
-        depth: 9.0,
+        depth: 5.8,
         style: palette[3]!,
         shop: {
           text: 'RINY LAND BAKERY',
@@ -1066,8 +1066,10 @@ export class CityDistrict {
 
     for (let i = 0; i < slots; i++) {
       const angle = CRESCENT_BLOCK_START + (span * (i + 0.5)) / slots;
-      const cx = CRESCENT.cx + Math.cos(angle) * CRESCENT_BLOCK_RADIUS;
-      const cz = CRESCENT.cz + Math.sin(angle) * CRESCENT_BLOCK_RADIUS;
+      // The chapel has a projecting tower, so it sits slightly further back.
+      const radius = CRESCENT_BLOCK_RADIUS + (i === 2 ? 0.8 : 0);
+      const cx = CRESCENT.cx + Math.cos(angle) * radius;
+      const cz = CRESCENT.cz + Math.sin(angle) * radius;
       // Local +Z (facade) points inward toward the crescent centre.
       const rotation = Math.atan2(-Math.cos(angle), -Math.sin(angle));
       if (i === 2) {
@@ -1148,7 +1150,7 @@ export class CityDistrict {
     // Bell tower at the front.
     const towerW = 3.6;
     const towerH = 16.5;
-    const towerZ = naveD / 2 - 0.4;
+    const towerZ = naveD / 2 - 1.5;
     kit.addBox(g, stoneDark, towerW + 0.5, 0.8, towerW + 0.5, 0, 0.4, towerZ);
     kit.addBox(g, brick, towerW, towerH, towerW, 0, 0.7 + towerH / 2, towerZ);
     kit.addBox(g, stone, towerW + 0.35, 0.32, towerW + 0.35, 0, 0.7 + towerH * 0.45, towerZ);
@@ -1189,10 +1191,10 @@ export class CityDistrict {
     kit.addPlane(g, plaque, 3.5, 0.6, 0, 8.45, towerZ + towerW / 2 + 0.12);
 
     const halfWidth = naveW / 2 + 0.3;
-    const halfDepth = naveD / 2 + 1.0;
+    const halfDepth = 4.25;
     const cos = Math.cos(rotation);
     const sin = Math.sin(rotation);
-    const centerZLocal = 0.6;
+    const centerZLocal = 0.15;
     const colX = x + sin * centerZLocal;
     const colZ = z + cos * centerZLocal;
     void cos;
@@ -1491,7 +1493,7 @@ export class CityDistrict {
   private buildWarehouseDistrict(): void {
     const baseY = this.track.groundY + 0.02;
     const corridor = WAREHOUSE_WAY.halfWidth + 0.22 + 2.0;
-    const facadeGap = 0.7;
+    const facadeGap = 3.8;
     const signs: SignSpec[] = [
       { text: 'RINY LAND FREIGHT DEPOT', sub: 'LOADING BAYS 1-6 · HEAVY HAULAGE', background: '#1b3a2d', foreground: '#fff3d8', border: '#d8b45c' },
       { text: 'RINY LAND STORAGE', sub: 'PALLETS · BULK · COLD STORE', background: '#2d3a4a', foreground: '#f2edda', border: '#d8b45c' },
@@ -1585,7 +1587,9 @@ export class CityDistrict {
     const wall = site.brick ? brick : metal;
 
     // Yard slab and main hall.
-    kit.addBox(g, concrete, W + 14, 0.14, D + 13, 0, 0.04, 0.8);
+    const slabDepth = D + 10;
+    const slabCenterZ = D / 2 + 2.9 - slabDepth / 2;
+    kit.addBox(g, concrete, W + 4, 0.14, slabDepth, 0, 0.04, slabCenterZ);
     kit.addBox(g, wall, W, H, D, 0, H / 2, 0);
     kit.addBox(g, concreteDark, W + 0.5, 0.9, D + 0.5, 0, 0.45, 0);
     kit.addBox(g, concrete, W + 0.35, 0.34, D + 0.35, 0, H + 0.1, 0);
@@ -2028,7 +2032,7 @@ export class CityDistrict {
       },
       { roughness: 0.92 },
     );
-    kit.addPlane(g, forecourtMat, 13.5, 12.0, 0, 0.012, depth / 2 + 1.0, 0, -Math.PI / 2, 0, true);
+    kit.addPlane(g, forecourtMat, 13.5, 14.0, 0, 0.012, depth / 2 + 2.0, 0, -Math.PI / 2, 0, true);
 
     this.addCollider('hospital', x, z, width / 2 + 0.4, depth / 2 + 0.4, 0, baseY - 0.8, baseY + 21.5);
     this.reservedBoxes.push({ x, z: z + depth / 2 + 1.5, halfWidth: 8, halfDepth: 6, rotation: 0 });
@@ -2200,7 +2204,7 @@ export class CityDistrict {
     const forecourt = kit.material(0xc6c0b3, 0.92);
     kit.addPlane(g, forecourt, 9.0, 20.0, 0, 0.012, bodyD / 2 + 6.2, 0, -Math.PI / 2, 0, true);
 
-    this.addCollider('academy', x, z, depth / 2 + 0.4, width / 2 + 0.4, Math.PI / 2, baseY - 0.8, baseY + 16);
+    this.addCollider('academy', x, z, width / 2 + 0.3, depth / 2 + 0.4, Math.PI / 2, baseY - 0.8, baseY + 16);
     this.reservedBoxes.push({ x: x + depth / 2 + 5, z, halfWidth: 5, halfDepth: 10.5, rotation: 0 });
   }
 
@@ -2344,10 +2348,10 @@ export class CityDistrict {
     const avenueHalf = 5.6 + 0.22 + 2.6; // 8.42 m corridor
     const facadeOffset = avenueHalf + 0.5;
     // East and West avenues: blocks on both sides + outer district beyond the ring.
-    const eastNorthX = [101, 115, 138, 188, 208];
-    const eastSouthX = [100, 124, 138, 187, 208];
-    const westNorthX = [-101, -115, -139, -188, -208];
-    const westSouthX = [-100, -124, -138, -187, -208];
+    const eastNorthX = [101, 142, 188, 208];
+    const eastSouthX = [100, 124, 187, 208];
+    const westNorthX = [-101, -142, -188, -208];
+    const westSouthX = [-100, -124, -187, -208];
     for (let i = 0; i < eastNorthX.length; i++) {
       const x = eastNorthX[i]!;
       const w = i === 3 ? 14 : 12.5;
@@ -2474,7 +2478,7 @@ export class CityDistrict {
       add(-230 + gridCenterOff, z, 13.5, 8.5, 4 + ((i * 2 + 3) % 4), -Math.PI / 2, i === 2, i % 2 === 1, 'grid-west-end');
     }
     // East End Road (x = 230), avoiding the river bridge around z = 186.
-    const eastEndZ = [-350, -160, -25, 100, 250];
+    const eastEndZ = [-350, -160, -25, 100, 258];
     for (let i = 0; i < eastEndZ.length; i++) {
       const z = eastEndZ[i]!;
       add(230 - gridCenterOff, z, 13.5, 8.5, 4 + ((i * 2 + 2) % 4), Math.PI / 2, i === 0, i % 2 === 1, 'grid-east-end');
