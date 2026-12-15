@@ -727,23 +727,28 @@ export class Track {
         if (elevation) {
           for (const side of [-1, 1] as const) {
             const lat = side * (full + 0.015);
-            const [ax, az] = pointOnEdge(edge, s0, lat);
-            const [bx, bz] = pointOnEdge(edge, s1, lat);
-            const yaTop = this.sidewalkY + elevAt(ax, az);
-            const ybTop = this.sidewalkY + elevAt(bx, bz);
+            const [p0x, p0z] = pointOnEdge(edge, s0, lat);
+            const [pmx, pmz] = pointOnEdge(edge, sm, lat);
+            const [p1x, p1z] = pointOnEdge(edge, s1, lat);
+            if (
+              !this.boundaryAllowed(p0x, p0z, edge) ||
+              !this.boundaryAllowed(pmx, pmz, edge) ||
+              !this.boundaryAllowed(p1x, p1z, edge)
+            ) {
+              continue;
+            }
+            const yaTop = this.sidewalkY + elevAt(p0x, p0z);
+            const ybTop = this.sidewalkY + elevAt(p1x, p1z);
             const bottom = this.groundY - 0.06;
             if (Math.max(yaTop, ybTop) - bottom > 0.28) {
-              pushVerticalQuad(boundaryPositions, boundaryColors, ax, az, bx, bz, bottom, bottom, yaTop, ybTop, COLOR_RETAINING);
+              pushVerticalQuad(boundaryPositions, boundaryColors, p0x, p0z, p1x, p1z, bottom, bottom, yaTop, ybTop, COLOR_RETAINING);
             }
           }
         }
-        const [mx, mz] = pointOnEdge(edge, sm, 0);
-        void mx;
-        void mz;
         for (const side of [-1, 1] as const) {
-          const [p0x, p0z] = pointOnEdge(edge, s0, side * full);
-          const [pmx, pmz] = pointOnEdge(edge, sm, side * full);
-          const [p1x, p1z] = pointOnEdge(edge, s1, side * full);
+          const [p0x, p0z] = pointOnEdge(edge, s0, side * (full + boundaryW + 0.02));
+          const [pmx, pmz] = pointOnEdge(edge, sm, side * (full + boundaryW + 0.02));
+          const [p1x, p1z] = pointOnEdge(edge, s1, side * (full + boundaryW + 0.02));
           if (
             !this.boundaryAllowed(pmx, pmz, edge) ||
             !this.boundaryAllowed(p0x, p0z, edge) ||
@@ -751,8 +756,8 @@ export class Track {
           ) {
             continue;
           }
-          const latOuter = side * (full - 0.01);
-          const latInner = side * (full - boundaryW - 0.01);
+          const latInner = side * (full + 0.015);
+          const latOuter = side * (full + boundaryW + 0.015);
           const [oax, oaz] = pointOnEdge(edge, s0, latOuter);
           const [obx, obz] = pointOnEdge(edge, s1, latOuter);
           const [iax, iaz] = pointOnEdge(edge, s0, latInner);

@@ -119,7 +119,7 @@ export interface GameDebugApi {
   /** Places the car anywhere inside the map boundary; x east, z south. */
   teleportCar(x: number, z: number, options?: TeleportOptions): void;
   /** Read-only pedestrian positions for tests/debugging. */
-  getNpcs(): Array<{ x: number; z: number; knocked: boolean }>;
+  getNpcs(): Array<{ x: number; z: number; knocked: boolean; knockAngle: number }>;
   /** Returns the car to the Riny Land gateway spawn. */
   resetCar(): void;
   /** Copies of every static car-obstacle box (houses, trees, lamps, furniture, parked cars, gateway posts). */

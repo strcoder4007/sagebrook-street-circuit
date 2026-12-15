@@ -561,7 +561,7 @@ export class NPCManager {
       npc.knockVy = impulse.vertical;
       npc.knockLift = 0.03;
       npc.knockAngle = 0;
-      npc.knockSpin = impulse.spin * (localX >= 0 ? 1 : -1);
+      npc.knockSpin = impulse.spin;
       this.hitCount += 1;
       hits += 1;
     }
@@ -584,7 +584,7 @@ export class NPCManager {
           npc.knockLift = 0;
           npc.knockVy = landed > 3 ? landed * 0.18 : 0;
         }
-        npc.knockAngle = Math.min(Math.PI / 2, npc.knockAngle + npc.knockSpin * dt);
+        npc.knockAngle = Math.min(Math.PI / 2, Math.max(0, npc.knockAngle + Math.abs(npc.knockSpin) * dt));
         if (npc.knockAngle >= Math.PI / 2) npc.knockSpin = 0;
         npc.y = this.heightAt(npc.x, npc.z);
         this.writeMatrices(npc);
@@ -614,8 +614,8 @@ export class NPCManager {
   }
 
   /** Lightweight copy for the dev debug API and tests. */
-  snapshot(): Array<{ x: number; z: number; knocked: boolean }> {
-    return this.items.map((npc) => ({ x: npc.x, z: npc.z, knocked: npc.knocked }));
+  snapshot(): Array<{ x: number; z: number; knocked: boolean; knockAngle: number }> {
+    return this.items.map((npc) => ({ x: npc.x, z: npc.z, knocked: npc.knocked, knockAngle: npc.knockAngle }));
   }
 
   dispose(): void {

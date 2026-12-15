@@ -348,15 +348,93 @@ export class CityDistrict {
     if (reserve) this.reservedBoxes.push({ x, z, halfWidth, halfDepth, rotation });
   }
 
+  private nearestRoad(x: number, z: number): {
+    ax: number;
+    az: number;
+    bx: number;
+    bz: number;
+    px: number;
+    pz: number;
+    distance: number;
+    full: number;
+  } | null {
+    let best: {
+      ax: number;
+      az: number;
+      bx: number;
+      bz: number;
+      px: number;
+      pz: number;
+      distance: number;
+      full: number;
+    } | null = null;
+    for (const road of ROADS) {
+      const d = distanceToSegment(x, z, road.ax, road.az, road.bx, road.bz);
+      if (!best || d.distance < best.distance) {
+        best = {
+          ax: road.ax,
+          az: road.az,
+          bx: road.bx,
+          bz: road.bz,
+          px: road.ax + (road.bx - road.ax) * d.t,
+          pz: road.az + (road.bz - road.az) * d.t,
+          distance: d.distance,
+          full: road.halfWidth + road.kerbWidth + road.sidewalkWidth,
+        };
+      }
+    }
+    return best;
+  }
+
+  /** Pull a building toward its nearest road until it sits just behind the pavement. */
+  private snapTowardRoad(x: number, z: number, halfW: number, halfD: number, maxShift = 12): { x: number; z: number } {
+    const road = this.nearestRoad(x, z);
+    if (!road || road.distance < 0.01) return { x, z };
+    const vx = x - road.px;
+    const vz = z - road.pz;
+    const len = Math.hypot(vx, vz);
+    if (len < 0.01) return { x, z };
+    const dirX = vx / len;
+    const dirZ = vz / len;
+    const extent = Math.abs(dirX) * halfW + Math.abs(dirZ) * halfD;
+    const desired = road.full + extent + 0.55;
+    const shift = Math.min(maxShift, len - desired);
+    if (shift <= 0.05) return { x, z };
+    const towardX = -dirX;
+    const towardZ = -dirZ;
+    for (const amount of [shift, shift * 0.5, shift * 0.25]) {
+      const nx = x + towardX * amount;
+      const nz = z + towardZ * amount;
+      if (nx - halfW < CITY_BOUNDS.minX + 0.6 || nx + halfW > CITY_BOUNDS.maxX - 0.6) continue;
+      if (nz - halfD < CITY_BOUNDS.minZ + 0.6 || nz + halfD > CITY_BOUNDS.maxZ - 0.6) continue;
+      if (!this.footprintClear(nx, nz, halfW, halfD, 0.08)) continue;
+      if (this.overlapsCollider(nx, nz, halfW, halfD, 0.2)) continue;
+      return { x: nx, z: nz };
+    }
+    return { x, z };
+  }
+
   /** Footprint clearance test used to guarantee buildings never touch streets or parks. */
-  private footprintClear(x: number, z: number, halfW: number, halfD: number, margin = 0.15): boolean {
+  private footprintClear(
+    x: number,
+    z: number,
+    halfW: number,
+    halfD: number,
+    margin = 0.15,
+    rotation = 0,
+  ): boolean {
+    const cos = Math.cos(rotation);
+    const sin = Math.sin(rotation);
     const corners: Array<[number, number]> = [
       [x - halfW, z - halfD],
       [x + halfW, z - halfD],
       [x - halfW, z + halfD],
       [x + halfW, z + halfD],
       [x, z],
-    ];
+    ].map(([lx, lz]) => [
+      x + lx * cos + lz * sin,
+      z - lx * sin + lz * cos,
+    ]);
     for (const [px, pz] of corners) {
       for (const road of ROADS) {
         const d = distanceToSegment(px, pz, road.ax, road.az, road.bx, road.bz).distance;
@@ -527,121 +605,146 @@ export class CityDistrict {
     const baseY = this.track.groundY;
     const post = kit.material(0x1f3b2d, 0.86);
     const trim = kit.material(0xd8b45c, 0.55, 0.2);
+    const dark = kit.material(0x14251d, 0.8);
     for (const cluster of CLUSTERS) {
-      const width = cluster.id.startsWith('new-yaman') ? 8.4 : 6.4;
-      const boardH = width * 0.21;
+      const road = this.nearestRoad(cluster.bannerX, cluster.bannerZ);
+      if (!road) continue;
+      const length = Math.hypot(road.bx - road.ax, road.bz - road.az);
+      if (length < 1e-4) continue;
+      const dirX = (road.bx - road.ax) / length;
+      const dirZ = (road.bz - road.az) / length;
+      const halfSpan = road.full + 0.55;
+      const signWidth = Math.min(12, halfSpan * 2 - 0.5);
+      const boardH = signWidth * 0.16;
+      const yaw = Math.atan2(dirX, dirZ);
       const g = new Group();
       g.name = `cluster-banner-${cluster.id}`;
-      g.position.set(cluster.bannerX, baseY, cluster.bannerZ);
-      g.rotation.y = cluster.bannerYaw;
+      g.position.set(road.px, baseY, road.pz);
+      g.rotation.y = yaw;
       this.group.add(g);
       for (const side of [-1, 1]) {
-        kit.addBox(g, post, 0.22, 3.25, 0.22, side * width * 0.44, 1.62, 0);
-        kit.addBox(g, trim, 0.34, 0.12, 0.34, side * width * 0.44, 3.28, 0);
+        kit.addBox(g, post, 0.28, 6.2, 0.28, side * halfSpan, 3.1, 0);
+        kit.addBox(g, trim, 0.46, 0.14, 0.46, side * halfSpan, 6.2, 0);
+        kit.addBox(g, dark, 0.5, 0.28, 0.5, side * halfSpan, 0.14, 0);
       }
-      kit.addBox(g, post, width + 0.4, boardH + 0.3, 0.18, 0, 2.72, 0);
+      kit.addBox(g, dark, signWidth + 0.5, boardH + 0.35, 0.24, 0, 5.6, 0);
+      kit.addBox(g, trim, signWidth + 0.66, 0.12, 0.3, 0, 5.6 + boardH / 2 + 0.16, 0);
+      kit.addBox(g, trim, signWidth + 0.66, 0.12, 0.3, 0, 5.6 - boardH / 2 - 0.16, 0);
       const signMat = kit.sign({
         text: cluster.name.toUpperCase(),
         background: '#1b4634',
         foreground: '#fff3d8',
         border: '#d8b45c',
       });
-      kit.addPlane(g, signMat, width, boardH, 0, 2.72, 0.1);
+      kit.addPlane(g, signMat, signWidth, boardH, 0, 5.6, 0.13);
+      kit.addPlane(g, signMat, signWidth, boardH, 0, 5.6, -0.13, Math.PI);
       this.addCollider(
         `cluster-banner-${cluster.id}`,
-        cluster.bannerX,
-        cluster.bannerZ,
-        width / 2 + 0.3,
-        0.28,
-        cluster.bannerYaw,
+        road.px + Math.cos(yaw) * halfSpan,
+        road.pz - Math.sin(yaw) * halfSpan,
+        0.3,
+        0.3,
+        yaw,
         baseY,
-        baseY + 3.5,
+        baseY + 6.4,
         true,
         false,
       );
-      this.reservedCircles.push({ x: cluster.bannerX, z: cluster.bannerZ, r: 6 });
+      this.reservedCircles.push({ x: road.px, z: road.pz, r: 7 });
     }
   }
 
-  /** Small one-storey infill houses pack the numbered cluster blocks. */
+  /** Uniform one-storey cluster houses, all facing a road with a front walkway. */
   private buildClusterInfill(): void {
     const kit = this.kit;
     const baseY = this.track.groundY;
-    const walls = HOUSE_WALLS.map((c) => kit.material(c, 0.93));
-    const trims = HOUSE_TRIMS.map((c) => kit.material(c, 0.86));
-    const roofs = HOUSE_ROOFS.map((c) => kit.material(c, 0.9));
+    const wall = kit.material(0xe7dcc4, 0.93);
+    const trim = kit.material(0x7a4a32, 0.86);
+    const roof = kit.material(0xb8b3a8, 0.9);
     const glass = kit.material(0x253c4b, 0.16, 0.25);
     const iron = kit.material(0x2a2f33, 0.6, 0.3);
     const door = kit.material(0x4a3628, 0.85);
+    const paving = kit.material(0xa87f5f, 0.9);
+    const width = 10;
+    const depth = 9;
+    const walkway = 1.4;
+    const bodyH = 3.35;
     let serial = 0;
-    for (let c = 0; c < CLUSTERS.length; c++) {
-      const cluster = CLUSTERS[c]!;
-      const width = 12;
-      const depth = 10;
-      const stepX = width + 1.0;
-      const stepZ = depth + 1.0;
+    for (const cluster of CLUSTERS) {
       let placed = 0;
-      for (let z = cluster.minZ + 3; z + depth < cluster.maxZ - 2 && placed < 30; z += stepZ) {
-        for (let x = cluster.minX + 3; x + width < cluster.maxX - 2 && placed < 30; x += stepX) {
-          const cx = x + width / 2;
-          const cz = z + depth / 2;
-          if (!this.footprintClear(cx, cz, width / 2, depth / 2, 0.35)) continue;
-          if (this.overlapsCollider(cx, cz, width / 2, depth / 2, 0.55)) continue;
-          const seed = hashSeed(serial + 1, c * 17.3);
-          const seed2 = hashSeed(serial + 7, c * 11.7);
-          const wall = walls[Math.floor(seed * walls.length) % walls.length]!;
-          const trim = trims[Math.floor(seed2 * trims.length) % trims.length]!;
-          const roof = roofs[Math.floor(hashSeed(serial + 13, c * 7.1) * roofs.length) % roofs.length]!;
-          const bodyH = 3.35;
-          const g = new Group();
-          g.name = `cluster-house-${cluster.id}-${serial}`;
-          g.position.set(cx, baseY, cz);
-          this.group.add(g);
-          kit.addBox(g, wall, width, bodyH, depth, 0, bodyH / 2, 0);
-          kit.addBox(g, trim, width + 0.14, 0.32, depth + 0.14, 0, 0.16, 0);
-          kit.addBox(g, trim, width + 0.1, 0.14, depth + 0.1, 0, bodyH - 0.02, 0);
-          kit.addBox(g, roof, width + 0.24, 0.18, depth + 0.24, 0, bodyH + 0.09, 0);
-          for (const side of [-1, 1]) {
-            kit.addBox(g, wall, width + 0.2, 0.32, 0.18, 0, bodyH + 0.34, side * (depth / 2 - 0.01));
-            kit.addBox(g, wall, 0.18, 0.32, depth + 0.2, side * (width / 2 - 0.01), bodyH + 0.34, 0);
-          }
-          // Front door with a small porch slab and two pillars.
-          kit.addBox(g, door, 1.05, 2.05, 0.09, 0, 1.025, depth / 2 + 0.03);
-          kit.addBox(g, trim, 3.0, 0.16, 0.9, 0, 2.82, depth / 2 + 0.32);
-          for (const side of [-1, 1]) {
-            kit.addBox(g, trim, 0.22, 2.7, 0.22, side * 1.2, 1.35, depth / 2 + 0.55);
-          }
-          // Front windows with plaster frames and iron bars.
-          for (const bx of [-width * 0.29, width * 0.29]) {
-            kit.addBox(g, glass, 1.35, 1.25, 0.08, bx, 1.75, depth / 2 + 0.02);
-            kit.addBox(g, trim, 1.62, 0.1, 0.14, bx, 1.06, depth / 2 + 0.04);
-            kit.addBox(g, trim, 1.62, 0.1, 0.14, bx, 2.42, depth / 2 + 0.04);
-            for (const sx of [-0.22, 0.22]) {
-              kit.addBox(g, iron, 0.05, 1.24, 0.05, bx + sx, 1.75, depth / 2 + 0.1);
+      for (const road of ROADS) {
+        const length = Math.hypot(road.bx - road.ax, road.bz - road.az);
+        if (length < 18) continue;
+        const dirX = (road.bx - road.ax) / length;
+        const dirZ = (road.bz - road.az) / length;
+        const rightX = -dirZ;
+        const rightZ = dirX;
+        const full = road.halfWidth + road.kerbWidth + road.sidewalkWidth;
+        const lateral = full + walkway + depth / 2 + 0.05;
+        const step = width + 1.2;
+        for (const side of [-1, 1] as const) {
+          for (let along = 4; along + width / 2 < length - 4 && placed < 60; along += step) {
+            const px = road.ax + dirX * along;
+            const pz = road.az + dirZ * along;
+            const cx = px + rightX * side * lateral;
+            const cz = pz + rightZ * side * lateral;
+            if (clusterAt(cx, cz) !== cluster) continue;
+            const frontX = -side * rightX;
+            const frontZ = -side * rightZ;
+            const yaw = Math.atan2(frontX, frontZ);
+            if (!this.footprintClear(cx, cz, width / 2, depth / 2, 0.12, yaw)) continue;
+            if (this.overlapsCollider(cx, cz, width / 2, depth / 2, 0.18)) continue;
+            const g = new Group();
+            g.name = `cluster-house-${cluster.id}-${serial}`;
+            g.position.set(cx, baseY, cz);
+            g.rotation.y = yaw;
+            this.group.add(g);
+            // Same house for every plot: plaster body, flat parapet roof, porch, grille windows.
+            kit.addBox(g, wall, width, bodyH, depth, 0, bodyH / 2, 0);
+            kit.addBox(g, trim, width + 0.14, 0.32, depth + 0.14, 0, 0.16, 0);
+            kit.addBox(g, trim, width + 0.1, 0.14, depth + 0.1, 0, bodyH - 0.02, 0);
+            kit.addBox(g, roof, width + 0.24, 0.18, depth + 0.24, 0, bodyH + 0.09, 0);
+            for (const sideY of [-1, 1]) {
+              kit.addBox(g, wall, width + 0.2, 0.32, 0.18, 0, bodyH + 0.34, sideY * (depth / 2 - 0.01));
+              kit.addBox(g, wall, 0.18, 0.32, depth + 0.2, sideY * (width / 2 - 0.01), bodyH + 0.34, 0);
             }
+            // Front porch and walkway to the road pavement.
+            kit.addBox(g, door, 1.05, 2.05, 0.09, 0, 1.025, depth / 2 + 0.03);
+            kit.addBox(g, trim, 3.0, 0.16, 0.9, 0, 2.82, depth / 2 + 0.32);
+            for (const sideZ of [-1, 1]) {
+              kit.addBox(g, trim, 0.22, 2.7, 0.22, sideZ * 1.2, 1.35, depth / 2 + 0.55);
+            }
+            kit.addBox(g, paving, 1.8, 0.06, walkway + 0.25, 0, 0.1, depth / 2 + walkway / 2);
+            for (const bx of [-width * 0.29, width * 0.29]) {
+              kit.addBox(g, glass, 1.35, 1.25, 0.08, bx, 1.75, depth / 2 + 0.02);
+              kit.addBox(g, trim, 1.62, 0.1, 0.14, bx, 1.06, depth / 2 + 0.04);
+              kit.addBox(g, trim, 1.62, 0.1, 0.14, bx, 2.42, depth / 2 + 0.04);
+              for (const sx of [-0.22, 0.22]) {
+                kit.addBox(g, iron, 0.05, 1.24, 0.05, bx + sx, 1.75, depth / 2 + 0.1);
+              }
+            }
+            for (const bx of [-width * 0.22, width * 0.22]) {
+              kit.addBox(g, glass, 1.05, 1.1, 0.08, bx, 1.8, -depth / 2 - 0.02);
+            }
+            for (const bz of [-depth * 0.22, depth * 0.22]) {
+              kit.addBox(g, glass, 0.08, 1.1, 1.05, width / 2 + 0.02, 1.8, bz);
+              kit.addBox(g, glass, 0.08, 1.1, 1.05, -width / 2 - 0.02, 1.8, bz);
+            }
+            this.addCollider(
+              `cluster-house-${cluster.id}`,
+              cx,
+              cz,
+              width / 2 + 0.08,
+              depth / 2 + 0.08,
+              yaw,
+              baseY - 0.8,
+              baseY + bodyH + 0.9,
+              true,
+              true,
+            );
+            serial += 1;
+            placed += 1;
           }
-          // Simple side/back windows so infill houses read from every street.
-          for (const bx of [-width * 0.22, width * 0.22]) {
-            kit.addBox(g, glass, 1.05, 1.1, 0.08, bx, 1.8, -depth / 2 - 0.02);
-          }
-          for (const bz of [-depth * 0.22, depth * 0.22]) {
-            kit.addBox(g, glass, 0.08, 1.1, 1.05, width / 2 + 0.02, 1.8, bz);
-            kit.addBox(g, glass, 0.08, 1.1, 1.05, -width / 2 - 0.02, 1.8, bz);
-          }
-          this.addCollider(
-            `cluster-house-${cluster.id}`,
-            cx,
-            cz,
-            width / 2 + 0.08,
-            depth / 2 + 0.08,
-            0,
-            baseY - 0.8,
-            baseY + bodyH + 0.9,
-            true,
-            true,
-          );
-          serial += 1;
-          placed += 1;
         }
       }
     }
@@ -839,6 +942,8 @@ export class CityDistrict {
   }
 
   private buildLandmark(lm: LandmarkDef): void {
+    const snapped = this.snapTowardRoad(lm.x, lm.z, lm.width / 2, lm.depth / 2, 14);
+    lm = { ...lm, x: snapped.x, z: snapped.z };
     if (lm.kind === 'viewpoint') {
       this.buildViewpoint(lm);
       return;
@@ -993,13 +1098,23 @@ export class CityDistrict {
     ];
     for (const set of sets) set.rects.forEach((rect, index) => {
       const [rx, ry, rw, rh, cream] = rect;
-      const cx = set.fx(rx + rw / 2);
-      const cz = set.fz(ry + rh / 2);
+      let cx = set.fx(rx + rw / 2);
+      let cz = set.fz(ry + rh / 2);
       const width = Math.max(2.6, rw * MAP_SCALE - 0.12);
       const depth = Math.max(2.6, rh * MAP_SCALE - 0.12);
       const buildIndex = set.seedBase + index;
       const halfW = width / 2;
       const halfD = depth / 2;
+      // Clusters are rebuilt as uniform road-facing houses with walkways.
+      if (clusterAt(cx, cz)) return;
+      const isRightZone = cx > rightZoneX;
+      if (!isRightZone) {
+        const snapped = this.snapTowardRoad(cx, cz, halfW, halfD);
+        if (snapped.x < rightZoneX && !clusterAt(snapped.x, snapped.z)) {
+          cx = snapped.x;
+          cz = snapped.z;
+        }
+      }
       if (!this.footprintClear(cx, cz, halfW, halfD, 0.05)) return;
       if (
         cx - halfW < CITY_BOUNDS.minX + 0.6 ||
@@ -1009,14 +1124,10 @@ export class CityDistrict {
       ) {
         return;
       }
-
       const seed = hashSeed(buildIndex + 1, rx * 0.013 + ry * 0.007);
       const seed2 = hashSeed(buildIndex + 7, ry * 0.011 + rx * 0.004);
       const areaPx = rw * rh;
-      const isRightZone = cx > rightZoneX;
-      const inCluster = clusterAt(cx, cz) !== null;
-      // Cluster houses are one storey; the Malhar-right zone stays 5 storeys.
-      const floors = inCluster ? 1 : isRightZone ? 5 : areaPx < 380 ? 1 : 2;
+      const floors = isRightZone ? 5 : areaPx < 380 ? 1 : 2;
       const groundH = 3.15;
       const floorH = 3.0;
       const h = groundH + (floors - 1) * floorH;
@@ -1255,6 +1366,28 @@ export class CityDistrict {
         0,
         baseY - 0.8,
         baseY + 1.2,
+        false,
+        false,
+      );
+      // Big central pole landmark in the middle of the roundabout.
+      const poleMat = kit.material(0x34403d, 0.52, 0.35);
+      const gold = kit.material(0xd8b45c, 0.45, 0.35);
+      kit.addCylinder(this.group, stone, planterR * 0.42, 0.6, rb.x, baseY + 0.3, rb.z);
+      kit.addCylinder(this.group, poleMat, 0.34, 20, rb.x, baseY + 10.3, rb.z);
+      for (const height of [10.8, 15.4]) {
+        kit.addCylinder(this.group, gold, 0.5, 0.22, rb.x, baseY + height, rb.z);
+      }
+      kit.addCylinder(this.group, gold, 0.62, 0.9, rb.x, baseY + 20.6, rb.z);
+      kit.addCylinder(this.group, gold, 0.16, 1.2, rb.x, baseY + 21.6, rb.z);
+      this.addCollider(
+        `roundabout-pole-${rb.id}`,
+        rb.x,
+        rb.z,
+        0.55,
+        0.55,
+        0,
+        baseY,
+        baseY + 22.2,
         false,
         false,
       );

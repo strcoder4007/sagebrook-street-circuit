@@ -665,7 +665,7 @@ export const LANDMARKS: readonly LandmarkDef[] = [
     name: 'Bharat Mata Mandir',
     sub: 'Sahara Estate, Gorakhpur',
     x: swX(660),
-    z: swZ(155),
+    z: swZ(233.5),
     width: 26,
     depth: 22,
     signWidth: 12,

@@ -1212,6 +1212,7 @@ test('traced street map, roundabout and named landmarks are drivable and detaile
     'park-sign-atharav-',
     'park-sign-singh-',
     'roundabout-planter-',
+    'roundabout-pole-',
     'gateway-post-',
     'welcome-board-',
   ]) {
@@ -1383,6 +1384,10 @@ test('car impacts throw pedestrians away from the road', async ({ page }) => {
   );
   expect(settledDistance).toBeGreaterThan(0.5);
   expect(after[targetIndex].knocked).toBe(true);
+  expect(after[targetIndex].knockAngle).toBeLessThanOrEqual(Math.PI / 2 + 0.001);
+  await page.waitForTimeout(500);
+  const settled = await page.evaluate(() => (window as any).__game.getNpcs());
+  expect(settled[targetIndex].knockAngle).toBeCloseTo(after[targetIndex].knockAngle, 2);
 
   expect(messages).toEqual([]);
 });
@@ -1451,7 +1456,7 @@ test('traced city: eleven fenced parks, NPC crowd, plants, landmarks, local mini
   const leftZone = colliders.filter(
     (box: any) => box.id.startsWith('grid-b-') && box.centerX < mapX(1846),
   );
-  expect(leftZone.length).toBeGreaterThan(300);
+  expect(leftZone.length).toBeGreaterThan(80);
   for (const box of leftZone) {
     expect(box.maxY - box.minY, `house ${box.id} storey height`).toBeLessThan(13);
   }
@@ -1464,24 +1469,9 @@ test('traced city: eleven fenced parks, NPC crowd, plants, landmarks, local mini
     ).toBe(true);
   }
   const clusterHouses = colliders.filter((box: any) => box.id.startsWith('cluster-house-'));
-  expect(clusterHouses.length).toBeGreaterThanOrEqual(280);
+  expect(clusterHouses.length).toBeGreaterThanOrEqual(350);
   for (const box of clusterHouses) {
     expect(box.maxY - box.minY, `cluster house ${box.id} height`).toBeLessThan(8);
-  }
-  const clusterBuildings = colliders.filter(
-    (box: any) =>
-      box.id.startsWith('grid-b-') &&
-      CLUSTERS.some(
-        (cluster) =>
-          box.centerX >= cluster.minX &&
-          box.centerX <= cluster.maxX &&
-          box.centerZ >= cluster.minZ &&
-          box.centerZ <= cluster.maxZ,
-      ),
-  );
-  expect(clusterBuildings.length).toBeGreaterThan(250);
-  for (const box of clusterBuildings) {
-    expect(box.maxY - box.minY, `cluster building ${box.id} height`).toBeLessThan(7);
   }
 
   const minimapCheck = async (
@@ -1803,15 +1793,55 @@ test('parks, roundabout, traced colony streets and landmarks are built and driva
   await page.screenshot({ path: 'screenshots/48-right-five-storeys.png' });
 
   const cluster3 = CLUSTERS.find((c) => c.id === 'cluster-3')!;
-  await teleport(
-    page,
-    cluster3.bannerX + Math.sin(cluster3.bannerYaw) * 9,
-    cluster3.bannerZ + Math.cos(cluster3.bannerYaw) * 9,
-    { yaw: cluster3.bannerYaw + Math.PI, speed: 0 },
+  let clusterRoad = ROADS[0]!;
+  let clusterRoadDistance = Infinity;
+  for (const road of ROADS) {
+    const d = distanceToSegment(
+      cluster3.bannerX,
+      cluster3.bannerZ,
+      road.ax,
+      road.az,
+      road.bx,
+      road.bz,
+    ).distance;
+    if (d < clusterRoadDistance) {
+      clusterRoad = road;
+      clusterRoadDistance = d;
+    }
+  }
+  const clusterRoadLength = Math.hypot(
+    clusterRoad.bx - clusterRoad.ax,
+    clusterRoad.bz - clusterRoad.az,
   );
-  await setCamera(page, 0, 0.28, 13);
+  const clusterDirX = (clusterRoad.bx - clusterRoad.ax) / clusterRoadLength;
+  const clusterDirZ = (clusterRoad.bz - clusterRoad.az) / clusterRoadLength;
+  const clusterMidX = (clusterRoad.ax + clusterRoad.bx) / 2;
+  const clusterMidZ = (clusterRoad.az + clusterRoad.bz) / 2;
+  await teleport(page, clusterMidX - clusterDirX * 12, clusterMidZ - clusterDirZ * 12, {
+    yaw: Math.atan2(clusterDirX, clusterDirZ),
+    speed: 0,
+  });
+  await setCamera(page, 0, 0.24, 14);
   await page.waitForTimeout(450);
   await page.screenshot({ path: 'screenshots/49-cluster-banner.png' });
+
+  const clusterHouse = colliders.find(
+    (box: any) => box.id.startsWith('cluster-house-cluster-3') && Math.abs(box.rotation) > 0.01,
+  );
+  expect(clusterHouse).toBeTruthy();
+  const frontX = Math.sin(clusterHouse.rotation);
+  const frontZ = Math.cos(clusterHouse.rotation);
+  const sideX = frontZ;
+  const sideZ = -frontX;
+  await teleport(
+    page,
+    clusterHouse.centerX + frontX * 12 + sideX * 4,
+    clusterHouse.centerZ + frontZ * 12 + sideZ * 4,
+    { yaw: clusterHouse.rotation + Math.PI, speed: 0 },
+  );
+  await setCamera(page, 0, 0.3, 10);
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: 'screenshots/50-cluster-house-front.png' });
 
   expect(messages).toEqual([]);
 });

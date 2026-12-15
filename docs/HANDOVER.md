@@ -6,8 +6,8 @@
 | --- | --- |
 | Game | **Riny Land** — third-person open-world city driving; no racing, laps or rivals |
 | Stack | Three.js 0.187, TypeScript 7, Vite 8, Playwright (dev only) |
-| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name `riny-land` v0.15.0 |
-| Map | **Traced real-city layout (1,732 × 2,015 m)**: bounds x -1032..700, z -830..1185; west boundary is a north-south lake (`LAKE_SHORE`, water mesh, stone embankment + 56 `lake-bank-*` colliders) extending from the north-west map to the southern Sahara Estate map; 482 road segments (~22.2 km) across the main city, north-west extension and south-west/southern Sahara Estate extension; West Roundabout (11.22 m centreline radius); 11 fenced named parks; 13 signposted landmarks; 8 numbered + 3 New Yaman clusters with roadside banners and packed 1-storey houses; 1,080 placed buildings (761 traced + 319 cluster infill) in Indian-house style, 110 five-storey blocks right of Malhar Park road |
+| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name `riny-land` v0.16.0 |
+| Map | **Traced real-city layout (1,732 × 2,015 m)**: bounds x -1032..700, z -830..1185; west boundary is a north-south lake (`LAKE_SHORE`, water mesh, stone embankment + 56 `lake-bank-*` colliders) extending from the north-west map to the southern Sahara Estate map; 482 road segments (~22.2 km) across the main city, north-west extension and south-west/southern Sahara Estate extension; West Roundabout (11.22 m centreline radius); 11 fenced named parks; 13 signposted landmarks; 8 numbered + 3 New Yaman clusters with overhead entrance arches and 412 identical road-facing one-storey houses/walkways; 635 placed buildings (223 traced outside clusters + 412 cluster houses), 110 five-storey blocks right of Malhar Park road; big central roundabout pole |
 | Nature | **900 trees** across 5 species, **420 flowering bushes**, **320 flower clusters** |
 | People | **8 NPC types**; 512-colour HSL palette; ~403 walkers in 16 instanced draw calls; car impacts throw pedestrians with speed-scaled impulse |
 | Lamps | **119 breakable cast-iron lamps** (90% reduced, 2 instanced draw calls); hit → collider removed, lamp topples |
@@ -16,9 +16,20 @@
 | Build | `npm run build` passes (Vite advisory chunk-size warning only) |
 | Unit tests | `npm run test:unit` — **13/13 passed** |
 | Browser tests | `npm run test:e2e` — **18/18 passed** in Google Chrome, no console errors/warnings |
-| Screenshots | 49 verification PNGs in git-ignored `screenshots/` |
+| Screenshots | 50 verification PNGs in git-ignored `screenshots/` |
 
-## Latest pass — clustered layout with banners and packed one-storey houses
+## Latest pass — road-facing cluster homes, entrance arches, roadside snapping, causeway/boundary cleanup
+
+- **Cluster houses** — cluster zones now replace traced houses with **412 identical 10×9 m one-storey houses** built along every cluster road. Each house faces its road, has a **1.4 m opaque front walkway**, and rows are 1.2 m apart; the right-zone 5-storey rule still applies outside clusters.
+- **Banners** — `buildClusterBanners` now finds the nearest main road for each cluster and builds an overhead green/gold two-post arch spanning it (`CLUSTER 1…8`, `NEW YAMAN CLUSTER 1…3`) instead of a sign inside the block. Signs are double-sided and clear of traffic.
+- **Roundabout pole** — added a 22 m dark metal pole with gold bands/beacon at the centre of the West Roundabout planter.
+- **Roadside snapping** — every non-right-zone traced house and landmark is pulled toward its nearest road until it sits ~0.55 m behind the pavement; Bharat Mata Mandir was moved onto its approach road, so the spawn now faces the mandir directly. Building count: 223 traced outside clusters + 412 cluster houses = 635.
+- **NPC throw fix** — knock tumble now always advances 0→90° and stops; negative spin no longer leaves a pedestrian revolving forever.
+- **Causeway/boundary fix** — the low boundary kerb now sits **outside** the pavement edge instead of on top of it; causeway retaining walls are only emitted where `boundaryAllowed` and skip road junctions/ramp ends, removing walls/overlaps that protruded into the roadway. West-side causeway screenshots re-inspected.
+- **Counts** — 438 draw calls, 3.22M triangles, 1,882 vehicle colliders, 645 camera colliders, 412 cluster houses, 11 banner arches, 1 roundabout pole; version **0.16.0**.
+- **Tests** — E2E asserts all cluster banner colliders exist, ≥350 cluster houses are one-storey (≤8 m), left-zone houses are low-rise, pedestrian tumble clamps at 90°, and roundabout pole collider exists. Build/unit 13/13, E2E 18/18 clean console; screenshots 49/50 rechecked.
+
+## Previous pass — clustered layout with banners and packed one-storey houses
 
 - **Cluster data** — `Layout.ts` adds `CLUSTERS` (8 numbered clusters + 3 New Yaman clusters) as old-pixel zones mapped to world bounds, with `clusterAt(x,z)` and explicit banner positions/yaw. Main zones map Atharav→Cluster 1, Janta→2, Singh→3, Cluster 4 Park→4, Cluster 5 Park→5, Bahubali→6, Durga→7, Lalji→8; Yaman 1–3 cover the north-west extension around F.F.P. Play School. Zones stop at old px x=1680 so the Malhar-right 5-storey zone is untouched.
 - **Banners** — `CityDistrict.buildClusterBanners` builds a green/gold two-post roadside banner at every cluster entrance: `CLUSTER 1` … `CLUSTER 8`, `NEW YAMAN CLUSTER 1/2/3`; each has a `cluster-banner-<id>` collider (blocksCamera=false) and a 6 m tree-free reserve circle.
@@ -26,7 +37,7 @@
 - **Tests** — E2E city tour now asserts every cluster banner collider exists, ≥280 `cluster-house-*` colliders are ≤8 m tall, and ≥250 existing cluster buildings are ≤7 m tall. New screenshot `49-cluster-banner.png`; audit of all cluster houses/banners shows 0 road/park/lake/bounds offenders. Build, unit 13/13, E2E 18/18 clean console.
 - **Counts** — 1,080 placed buildings, 429 draw calls, 3.80M triangles, 2,326 vehicle colliders, 1,090 camera colliders; version **0.15.0**.
 
-## Previous pass — full-map modal aspect ratio
+## Earlier pass — full-map modal aspect ratio
 
 - **Bug** — the full-city bitmap is now 1600×1861 (world 1732×2015 m) but the modal CSS still forced the old 1600×1018 ratio and a width of `min(96vw, 96vh*1600/1018)`. The explicit width plus `max-height:96vh` squashed the map vertically and left it short on normal resolutions.
 - **Fix** — `.map-modal canvas` is now `width:auto; height:auto; max-width:96vw; max-height:96vh`; `HUD.fitFullMap()` measures the actual rendered full-map canvas and sets CSS width/height from `min(96vw/canvasW, 96vh/canvasH)`, preserving the exact map aspect ratio and filling the available height. It re-fits every HUD frame, so resizing the window while the modal is open stays correct.
