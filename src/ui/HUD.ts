@@ -23,6 +23,7 @@ export interface HudState {
   z: number;
   surface: 'road' | 'pavement' | 'grass';
   overlay: HudOverlayState;
+  mapOpen: boolean;
 }
 
 const GAUGE_ARC_LENGTH = Math.PI * 86;
@@ -49,7 +50,11 @@ export class HUD {
   private readonly overlay: HTMLElement;
   private readonly overlayTitle: HTMLElement;
   private readonly overlayHint: HTMLElement;
+  private readonly mapModal: HTMLElement;
+  private readonly fullMapCanvas: HTMLCanvasElement;
   private readonly minimap: Minimap;
+  private lastFullMapKey = '';
+  private wasMapOpen = false;
 
   private lastGaugeOffset = -1;
   private lastSpeed = '';
@@ -111,6 +116,9 @@ export class HUD {
           </div>
         </div>
       </div>
+      <div class="map-modal" data-map-modal hidden>
+        <canvas data-fullmap width="1600" height="1018" aria-label="Full city map"></canvas>
+      </div>
     `;
 
     this.speedValue = this.require('[data-speed]');
@@ -127,13 +135,27 @@ export class HUD {
     this.overlay = this.require('[data-overlay]');
     this.overlayTitle = this.require('[data-overlay-title]');
     this.overlayHint = this.require('[data-overlay-hint]');
+    this.mapModal = this.require('[data-map-modal]');
+    this.fullMapCanvas = this.require('[data-fullmap]') as HTMLCanvasElement;
     this.minimap = new Minimap(this.require('[data-minimap]') as HTMLCanvasElement, minimapData);
     this.gaugeArc.style.strokeDasharray = `${GAUGE_ARC_LENGTH}`;
     this.gaugeArc.style.strokeDashoffset = `${GAUGE_ARC_LENGTH}`;
   }
 
   update(state: HudState): void {
-    this.minimap.update(state.x, state.z, state.yaw);
+    this.minimap.update(state.x, state.z, state.yaw, state.mapOpen && !this.wasMapOpen);
+    if (state.mapOpen) {
+      this.mapModal.hidden = false;
+      const key = `${state.x.toFixed(1)}|${state.z.toFixed(1)}|${state.yaw.toFixed(2)}`;
+      if (key !== this.lastFullMapKey) {
+        this.lastFullMapKey = key;
+        this.minimap.renderFullMap(this.fullMapCanvas);
+      }
+    } else {
+      this.mapModal.hidden = true;
+      this.lastFullMapKey = '';
+    }
+    this.wasMapOpen = state.mapOpen;
 
     const speed = String(Math.round(state.speedKmh));
     if (speed !== this.lastSpeed) {

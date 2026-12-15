@@ -19,7 +19,7 @@ import { CONFIG } from '../config';
 import { makeBoxCollider } from '../physics/carCollision';
 import type { BoxCollider } from '../physics/CollisionWorld';
 import { mergeStaticGroup } from '../utils/StaticMerge';
-import { CITY_BOUNDS, GATEWAY, PARKS, insideCity, mapX, mapZ } from './Layout';
+import { CITY_BOUNDS, GATEWAY, PARKS, inLake, insideCity, mapX, mapZ } from './Layout';
 import type { Terrain } from './Terrain';
 import { createSurfaceInfo, type StreetEdge, type Track } from './Track';
 
@@ -368,6 +368,7 @@ export class Streetscape {
 
     const tryPlaceGrass = (x: number, z: number, spacing = TREE_MIN_SPACING): boolean => {
       if (!insideCity(x, z, 13)) return false;
+      if (inLake(x, z, 2.5)) return false;
       if (this.terrain.getHeightAt(x, z) < this.track.groundY - 0.16) return false;
       if (this.track.pavedClearance(x, z) < 1.1) return false;
       if (this.insideReserved(x, z, 1.2)) return false;
@@ -563,6 +564,7 @@ export class Streetscape {
 
     const canPlace = (x: number, z: number, margin: number): boolean => {
       if (!insideCity(x, z, 12)) return false;
+      if (inLake(x, z, 2.5)) return false;
       if (this.terrain.getHeightAt(x, z) < this.track.groundY - 0.16) return false;
       if (this.track.pavedClearance(x, z) < margin) return false;
       if (this.insideReserved(x, z, 0.8)) return false;
@@ -856,7 +858,7 @@ export class Streetscape {
     this.addCollider('welcome-board', x, z, 0.35, 1.65, 0, this.track.sidewalkY, this.track.sidewalkY + 2.5);
   }
 
-  /** Rectangular stone city-limit wall around the playable bounds of Riny Land. */
+  /** Rectangular stone city-limit wall around the playable bounds; the west side is the lake. */
   private buildBoundaryWall(): void {
     const { minX, maxX, minZ, maxZ } = CITY_BOUNDS;
     const stone = this.material(0x9c9588, 0.94, 0);
@@ -870,6 +872,7 @@ export class Streetscape {
       const len = (maxX - minX) / count;
       for (let i = 0; i < count; i++) {
         const x = minX + (i + 0.5) * len;
+        if (inLake(x, zFixed, -0.2)) continue;
         this.addBox(this.group, stone, len + 0.08, 1.1, thickness, x, baseY + 0.55, zFixed, 0);
         this.addBox(this.group, stoneCap, len + 0.1, 0.12, thickness + 0.14, x, baseY + 1.16, zFixed, 0);
       }
@@ -878,21 +881,23 @@ export class Streetscape {
       const len = (maxZ - minZ) / count;
       for (let i = 0; i < count; i++) {
         const z = minZ + (i + 0.5) * len;
+        if (inLake(xFixed, z, -0.2)) continue;
         this.addBox(this.group, stone, thickness, 1.1, len + 0.08, xFixed, baseY + 0.55, z, 0);
         this.addBox(this.group, stoneCap, thickness + 0.14, 0.12, len + 0.1, xFixed, baseY + 1.16, z, 0);
       }
     };
     const hCount = Math.ceil((maxX - minX) / 12);
     const vCount = Math.ceil((maxZ - minZ) / 12);
+    // North and south edges skip across the lake; east edge is full; west edge is open lake boundary.
     horizontal(minZ - off, hCount);
     horizontal(maxZ + off, hCount);
-    vertical(minX - off, vCount);
     vertical(maxX + off, vCount);
 
     const pillarH = Math.round((maxX - minX) / 44);
     for (let i = 0; i <= pillarH; i++) {
       const x = minX + ((maxX - minX) * i) / pillarH;
       for (const z of [minZ - off, maxZ + off]) {
+        if (inLake(x, z, -0.3)) continue;
         this.addBox(this.group, stoneDark, 0.95, 1.7, 0.95, x, baseY + 0.85, z, 0);
         this.addBox(this.group, stoneCap, 1.15, 0.16, 1.15, x, baseY + 1.78, z, 0);
       }
@@ -900,10 +905,10 @@ export class Streetscape {
     const pillarV = Math.round((maxZ - minZ) / 44);
     for (let i = 0; i <= pillarV; i++) {
       const z = minZ + ((maxZ - minZ) * i) / pillarV;
-      for (const x of [minX - off, maxX + off]) {
-        this.addBox(this.group, stoneDark, 0.95, 1.7, 0.95, x, baseY + 0.85, z, 0);
-        this.addBox(this.group, stoneCap, 1.15, 0.16, 1.15, x, baseY + 1.78, z, 0);
-      }
+      const x = maxX + off;
+      if (inLake(x, z, -0.3)) continue;
+      this.addBox(this.group, stoneDark, 0.95, 1.7, 0.95, x, baseY + 0.85, z, 0);
+      this.addBox(this.group, stoneCap, 1.15, 0.16, 1.15, x, baseY + 1.78, z, 0);
     }
   }
 }

@@ -20,12 +20,24 @@ export function mapZ(py: number): number {
   return (py - MAP_CENTER_Y) * MAP_SCALE;
 }
 
-/** Rectangular city limits: real-city map rectangle, not a circle. */
+/** South-west extension transform: new reference screenshot px -> world (anchored at the roundabout). */
+export const SW_ANCHOR_PX = { x: 713, y: 277 } as const;
+export const SW_SCALE = MAP_SCALE;
+
+export function swX(px: number): number {
+  return mapX(122) + (px - SW_ANCHOR_PX.x) * SW_SCALE;
+}
+
+export function swZ(py: number): number {
+  return mapZ(1302) + (py - SW_ANCHOR_PX.y) * SW_SCALE;
+}
+
+/** Rectangular city limits: old city plus the lake on the west and the south-west extension. */
 export const CITY_BOUNDS = {
-  minX: -700,
+  minX: -1032,
   maxX: 700,
   minZ: -407,
-  maxZ: 407,
+  maxZ: 695,
 } as const;
 
 export interface CityBounds {
@@ -66,6 +78,8 @@ interface RoadStyle {
 
 const LOCAL: RoadStyle = { halfWidth: 4.9, kerbWidth: 0.2, sidewalkWidth: 1.4 };
 const ARTERIAL: RoadStyle = { halfWidth: 5.2, kerbWidth: 0.22, sidewalkWidth: 2.0 };
+const SW_LOCAL: RoadStyle = { halfWidth: 3.9, kerbWidth: 0.2, sidewalkWidth: 1.2 };
+const SW_ARTERIAL: RoadStyle = { halfWidth: 4.6, kerbWidth: 0.22, sidewalkWidth: 1.6 };
 
 type Pixel = readonly [number, number];
 
@@ -81,9 +95,14 @@ const ROAD_TRACES: readonly RoadTrace[] = [
   {
     id: 'west-spine-north',
     name: 'West Edge Road',
-    points: [[134, 0], [131, 250], [128, 500], [123, 800], [119, 1100], [118, 1240], [122, 1275]],
+    points: [[134, 0], [131, 250], [128, 500], [123, 800], [122.3, 1021]],
   },
-  { id: 'west-spine-south', name: 'West Edge Road', points: [[122, 1329], [121, 1450]] },
+  {
+    id: 'sw-north-coast',
+    name: 'Ramgarh Taal Road',
+    points: [[-38, 1025], [-47, 900], [-53, 725], [-60, 550], [-68, 350], [-75, 150], [-80, -1]],
+    style: SW_LOCAL,
+  },
   {
     id: 'top-arterial',
     name: 'NHAI Arterial Road',
@@ -112,7 +131,7 @@ const ROAD_TRACES: readonly RoadTrace[] = [
   {
     id: 'west-spine-lower',
     name: 'West Spine Road',
-    points: [[505, 724], [507, 980], [512, 1180], [514, 1290]],
+    points: [[505, 724], [507, 900], [511, 990], [524, 1014], [537, 1024]],
   },
 
   // ---- Janta, Singh and Cluster 4 blocks ----------------------------------
@@ -149,9 +168,9 @@ const ROAD_TRACES: readonly RoadTrace[] = [
   { id: 'cluster4-bottom', name: 'Cluster 4 Road', points: [[1406, 583], [1476, 583], [1546, 583]] },
 
   // ---- Lalji, Durga, Bahubali and Cluster 5 loops -------------------------
-  { id: 'lalji-left', name: 'Lalji Park Road', points: [[332, 784], [330, 900], [327, 1000], [330, 1090]] },
+  { id: 'lalji-left', name: 'Lalji Park Road', points: [[332, 784], [330, 900], [327, 1000], [330, 1002]] },
   { id: 'lalji-top', name: 'Lalji Park Road', points: [[332, 784], [420, 784], [505, 784]] },
-  { id: 'lalji-bottom', name: 'Lalji Park Road', points: [[330, 1090], [420, 1090], [508, 1090]] },
+  { id: 'lalji-bottom', name: 'Lalji Park Road', points: [[330, 1002], [420, 1002], [508, 1002]] },
   { id: 'durga-left', name: 'Durga Park Road', points: [[714, 744], [714, 900], [714, 1112]] },
   { id: 'durga-top', name: 'Durga Park Road', points: [[707, 744], [800, 744], [886, 744]] },
   {
@@ -180,17 +199,16 @@ const ROAD_TRACES: readonly RoadTrace[] = [
   {
     id: 'main-upper',
     name: 'Main Boulevard Eastbound',
-    points: [[0, 1277], [100, 1279], [200, 1283], [300, 1286], [450, 1289], [700, 1294], [1000, 1297], [1200, 1300], [1450, 1303], [1600, 1308], [1725, 1314], [1900, 1320], [2050, 1325], [2147, 1328], [2225, 1326]],
+    points: [[587, 1300], [700, 1294], [1000, 1297], [1200, 1300], [1450, 1303], [1600, 1308], [1725, 1314], [1900, 1320], [2050, 1325], [2147, 1328], [2225, 1326]],
     style: ARTERIAL,
   },
   {
     id: 'main-lower',
     name: 'Main Boulevard Westbound',
-    points: [[0, 1326], [250, 1325], [450, 1326], [700, 1331], [1000, 1336], [1200, 1340], [1450, 1344], [1600, 1347], [1725, 1352], [1900, 1368], [2050, 1373], [2150, 1376], [2207, 1376]],
+    points: [[587, 1327], [700, 1331], [1000, 1336], [1200, 1340], [1450, 1344], [1600, 1347], [1725, 1352], [1900, 1368], [2050, 1373], [2150, 1376], [2207, 1376]],
     style: ARTERIAL,
   },
   { id: 'south-spine', name: 'School Road', points: [[2207, 1326], [2206, 1380], [2207, 1450]] },
-  { id: 'south-west-loop', name: 'South West Lane', points: [[217, 1328], [217, 1380], [230, 1396], [330, 1398], [345, 1415], [348, 1450]] },
 
   // ---- East residential colony --------------------------------------------
   {
@@ -245,8 +263,79 @@ function buildRoads(): StraightRoadDef[] {
       });
     }
   }
+  for (const trace of SW_ROAD_TRACES) {
+    const style = trace.style ?? SW_LOCAL;
+    for (let i = 0; i < trace.points.length - 1; i++) {
+      const [ax, az] = trace.points[i]!;
+      const [bx, bz] = trace.points[i + 1]!;
+      roads.push({
+        id: `${trace.id}-${i}`,
+        name: trace.name,
+        ax: swX(ax),
+        az: swZ(az),
+        bx: swX(bx),
+        bz: swZ(bz),
+        halfWidth: style.halfWidth,
+        kerbWidth: style.kerbWidth,
+        sidewalkWidth: style.sidewalkWidth,
+      });
+    }
+  }
   return roads;
 }
+
+interface SwRoadTrace {
+  id: string;
+  name: string;
+  points: readonly Pixel[];
+  style?: RoadStyle;
+}
+
+/** Roads traced from the south-west screenshot (pixels in that image's 1178 x 938 frame). */
+const SW_ROAD_TRACES: readonly SwRoadTrace[] = [
+  { id: 'sw-north', name: 'Sahara North Road', points: [[713, -4], [714, 0], [714, 60], [713, 160], [712, 230], [713, 257]] },
+  { id: 'sw-east-upper', name: 'Main Boulevard Eastbound', points: [[730, 267], [760, 268], [850, 268], [950, 270], [1050, 272], [1178, 275]], style: SW_ARTERIAL },
+  { id: 'sw-east-lower', name: 'Main Boulevard Westbound', points: [[730, 292], [770, 294], [850, 294], [950, 295], [1050, 297], [1178, 302]], style: SW_ARTERIAL },
+  { id: 'sw-north-colony', name: 'Sahara Colony Lane', points: [[860, 0], [860, 110], [868, 124], [882, 130], [980, 130]] },
+  { id: 'sw-colony-v988', name: 'Sahara Colony Road', points: [[988, 0], [988, 140], [988, 269]] },
+  { id: 'sw-colony-v1128', name: 'Sahara Garden Road', points: [[1128, 0], [1128, 132], [1140, 146], [1178, 150]] },
+  {
+    id: 'sw-sahara-west',
+    name: 'Sahara Estate Club Road',
+    points: [[698, 272], [675, 264], [645, 263], [620, 264], [600, 273], [582, 288], [568, 305], [552, 327], [538, 342], [531, 358], [525, 378], [520, 400], [517, 420], [514, 440], [508, 460], [502, 480], [493, 500], [500, 513], [520, 520]],
+  },
+  {
+    id: 'sw-sahara-main',
+    name: 'Sahara Estate Club Road',
+    points: [[700, 292], [675, 294], [655, 295], [635, 299], [615, 309], [598, 324], [585, 342], [574, 358], [566, 375], [559, 395], [552, 415], [547, 430], [541, 445], [536, 462], [531, 480], [525, 500], [520, 520], [515, 540], [510, 560], [504, 580], [499, 600], [493, 620], [488, 640], [483, 660], [477, 680], [471, 700], [465, 720], [462, 740], [458, 760], [455, 780], [450, 800], [446, 820], [440, 840], [435, 860], [429, 880], [424, 900], [418, 920], [414, 938]],
+  },
+  {
+    id: 'sw-ramgarh',
+    name: 'Ramgarh Taal Road',
+    points: [[553, 0], [550, 20], [546, 40], [543, 60], [539, 80], [536, 100], [528, 120], [524, 150], [520, 180], [518, 220], [515, 240], [511, 260], [508, 280], [504, 300], [502, 320], [498, 340], [495, 360], [491, 380], [489, 400], [486, 420], [480, 460], [472, 500], [463, 550], [454, 600], [444, 650], [434, 700], [423, 750], [409, 780], [404, 800], [398, 820], [393, 840], [387, 860], [381, 880], [376, 900], [370, 920], [365, 938]],
+  },
+  {
+    id: 'sw-taxi-loop',
+    name: '7Taxi Lane',
+    points: [[764, 543], [764, 360], [770, 351], [782, 350], [852, 350], [862, 350], [873, 360], [873, 543], [764, 543]],
+  },
+  { id: 'sw-taxi-stub-left', name: '7Taxi Lane', points: [[779, 295], [779, 340], [782, 350]] },
+  { id: 'sw-taxi-stub-right', name: '7Taxi Lane', points: [[860, 295], [860, 335], [855, 346], [852, 350]] },
+  { id: 'sw-taxi-bottom', name: '7Taxi Lane', points: [[713, 543], [764, 543]] },
+  { id: 'sw-taxi-link', name: '7Taxi Lane', points: [[712, 443], [764, 443]] },
+  {
+    id: 'sw-v713-south',
+    name: 'Sahara South Road',
+    points: [[713, 300], [712, 420], [711, 520], [712, 545], [718, 560], [728, 578], [738, 600], [748, 635], [749, 680], [742, 712], [730, 728], [710, 740], [690, 753], [682, 766], [682, 850], [682, 938]],
+  },
+  { id: 'sw-h720', name: 'Sahara South Lane', points: [[487, 720], [648, 720]] },
+  { id: 'sw-v648', name: 'Sahara South Lane', points: [[648, 488], [648, 600], [648, 720], [643, 740], [650, 752], [670, 759], [682, 766]] },
+  {
+    id: 'sw-south-branch',
+    name: 'Sahara South Loop',
+    points: [[497, 720], [490, 730], [486, 745], [482, 762], [476, 780], [470, 798], [463, 815], [458, 835], [453, 855], [449, 875], [443, 888], [430, 898], [428, 904], [440, 907], [520, 907], [600, 907], [618, 905]],
+  },
+];
 
 /** Every straight road segment in the city (world coordinates). */
 export const ROADS: readonly StraightRoadDef[] = buildRoads();
@@ -268,14 +357,52 @@ export const ROUNDABOUTS: readonly RoundaboutDef[] = [
   {
     id: 'west-roundabout',
     name: 'West Roundabout',
-    x: mapX(122),
-    z: mapZ(1302),
-    radius: 27 * MAP_SCALE,
-    halfWidth: 5.0,
+    x: swX(713),
+    z: swZ(277),
+    radius: 20 * SW_SCALE,
+    halfWidth: 3.5,
     kerbWidth: 0.22,
-    sidewalkWidth: 1.8,
+    sidewalkWidth: 1.4,
   },
 ];
+
+/** West-boundary lake: covers the whole western edge from north to south. */
+const SW_SHORE_PX: readonly Pixel[] = [
+  [488, 0], [480, 40], [475, 100], [468, 150], [460, 200], [452, 250], [444, 300], [432, 360],
+  [420, 420], [407, 460], [370, 480], [330, 500], [305, 540], [295, 580], [298, 620], [300, 660],
+  [316, 690], [340, 720], [358, 742], [352, 770], [345, 800], [332, 840], [316, 880], [305, 920],
+  [300, 938],
+];
+
+/** Lake shoreline from north (top) to south (bottom); land lies east of this line. */
+export const LAKE_SHORE: readonly (readonly [number, number])[] = [
+  [-762, CITY_BOUNDS.minZ],
+  [-760, -300],
+  [-759, -150],
+  [-758, 0],
+  [-758, 168],
+  ...SW_SHORE_PX.map(([nx, ny]) => [swX(nx), swZ(ny)] as const),
+  [swX(300), CITY_BOUNDS.maxZ],
+];
+
+export function lakeShoreXAt(z: number): number {
+  const shore = LAKE_SHORE;
+  if (z <= shore[0]![1]) return shore[0]![0];
+  for (let i = 0; i < shore.length - 1; i++) {
+    const a = shore[i]!;
+    const b = shore[i + 1]!;
+    if (z <= b[1]) {
+      const t = (z - a[1]) / Math.max(1e-6, b[1] - a[1]);
+      return a[0] + (b[0] - a[0]) * t;
+    }
+  }
+  return shore[shore.length - 1]![0];
+}
+
+/** True when a point lies in the lake (with optional land clearance margin). */
+export function inLake(x: number, z: number, margin = 0): boolean {
+  return z >= CITY_BOUNDS.minZ && z <= CITY_BOUNDS.maxZ && x <= lakeShoreXAt(z) + margin;
+}
 
 export interface ParkDef {
   id: string;
@@ -300,34 +427,59 @@ interface ParkTrace {
   cx: number;
   cz: number;
   shaded?: boolean;
+  space?: 'old' | 'sw';
 }
 
 const PARK_TRACES: readonly ParkTrace[] = [
-  { id: 'atharav', name: 'Atharav Park', sub: 'अथर्व पार्क', rect: [351, 492, 277, 541], cx: 424, cz: 400, shaded: true },
-  { id: 'janta', name: 'Janta Park', sub: 'जनता पार्क', rect: [736, 883, 242, 545], cx: 810, cz: 400 },
-  { id: 'singh', name: 'Singh Park', sub: 'सिंह पार्क', rect: [1078, 1224, 248, 561], cx: 1150, cz: 405, shaded: true },
-  { id: 'cluster4', name: 'Cluster 4 Park', sub: 'क्लस्टर 4 पार्क', rect: [1421, 1534, 256, 570], cx: 1476, cz: 415 },
-  { id: 'vrindavani', name: 'Vrindavani Park', sub: 'वृंदावनी पार्क', rect: [1895, 2017, 135, 358], cx: 1956, cz: 246 },
-  { id: 'lalji', name: 'Lalji Park', sub: 'लालजी पार्क', rect: [342, 493, 796, 1078], cx: 418, cz: 938 },
-  { id: 'durga', name: 'Durga Park', sub: 'दुर्गा पार्क', rect: [727, 847, 756, 1100], cx: 782, cz: 925, shaded: true },
-  { id: 'bahubali', name: 'Bahubali Park', sub: 'बाहुबली पार्क', rect: [1062, 1216, 758, 1105], cx: 1140, cz: 930 },
-  { id: 'cluster5', name: 'Cluster 5 Park', sub: 'क्लस्टर 5 पार्क', rect: [1410, 1523, 783, 1107], cx: 1466, cz: 944 },
-  { id: 'malhar', name: 'Malhar Park', sub: 'मल्हार पार्क', rect: [1739, 1834, 847, 1058], cx: 1787, cz: 952 },
+  { id: 'atharav', name: 'Atharav Park', sub: 'अथर्व पार्क', rect: [357, 486, 283, 535], cx: 422, cz: 409, shaded: true },
+  { id: 'janta', name: 'Janta Park', sub: 'जनता पार्क', rect: [744, 875, 250, 537], cx: 810, cz: 394 },
+  { id: 'singh', name: 'Singh Park', sub: 'सिंह पार्क', rect: [1082, 1220, 252, 557], cx: 1151, cz: 405, shaded: true },
+  { id: 'cluster4', name: 'Cluster 4 Park', sub: 'क्लस्टर 4 पार्क', rect: [1422, 1533, 257, 569], cx: 1478, cz: 413 },
+  { id: 'vrindavani', name: 'Vrindavani Park', sub: 'वृंदावनी पार्क', rect: [1899, 2013, 139, 354], cx: 1956, cz: 247 },
+  { id: 'lalji', name: 'Lalji Park', sub: 'लालजी पार्क', rect: [348, 487, 802, 990], cx: 418, cz: 896 },
+  { id: 'sahara', name: 'Sahara Garden', sub: 'सहारा गार्डन', rect: [1142, 1178, 6, 84], cx: 1160, cz: 45, shaded: true, space: 'sw' },
+  { id: 'durga', name: 'Durga Park', sub: 'दुर्गा पार्क', rect: [728, 846, 757, 1099], cx: 787, cz: 928, shaded: true },
+  { id: 'bahubali', name: 'Bahubali Park', sub: 'बाहुबली पार्क', rect: [1068, 1210, 764, 1099], cx: 1139, cz: 932 },
+  { id: 'cluster5', name: 'Cluster 5 Park', sub: 'क्लस्टर 5 पार्क', rect: [1415, 1518, 788, 1102], cx: 1467, cz: 945 },
+  { id: 'malhar', name: 'Malhar Park', sub: 'मल्हार पार्क', rect: [1744, 1829, 852, 1053], cx: 1787, cz: 953 },
 ];
 
-/** Ten named neighbourhood parks from the reference map. */
-export const PARKS: readonly ParkDef[] = PARK_TRACES.map((p) => ({
-  id: p.id,
-  name: p.name,
-  sub: p.sub,
-  minX: mapX(p.rect[0]),
-  maxX: mapX(p.rect[1]),
-  minZ: mapZ(p.rect[2]),
-  maxZ: mapZ(p.rect[3]),
-  cx: mapX(p.cx),
-  cz: mapZ(p.cz),
-  shaded: Boolean(p.shaded),
-}));
+/**
+ * Eleven named neighbourhood parks. Each rectangle is kept clear of all road
+ * corridors (asphalt, kerbs and pavements) so lawns, fences and signs never
+ * overlap streets.
+ */
+export interface ParkDef {
+  id: string;
+  name: string;
+  /** Devanagari subtitle shown on the park sign and minimap. */
+  sub: string;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  cx: number;
+  cz: number;
+  /** Strong green fill on the reference map. */
+  shaded: boolean;
+}
+
+export const PARKS: readonly ParkDef[] = PARK_TRACES.map((p) => {
+  const fx = p.space === 'sw' ? swX : mapX;
+  const fz = p.space === 'sw' ? swZ : mapZ;
+  return {
+    id: p.id,
+    name: p.name,
+    sub: p.sub,
+    minX: fx(p.rect[0]),
+    maxX: fx(p.rect[1]),
+    minZ: fz(p.rect[2]),
+    maxZ: fz(p.rect[3]),
+    cx: fx(p.cx),
+    cz: fz(p.cz),
+    shaded: Boolean(p.shaded),
+  };
+});
 
 export function inPark(x: number, z: number, margin = 0): ParkDef | null {
   for (const park of PARKS) {
@@ -354,7 +506,7 @@ export interface LandmarkDef {
   depth: number;
   /** Sign board size in metres. */
   signWidth: number;
-  kind: 'office' | 'school' | 'shop' | 'bakery';
+  kind: 'office' | 'school' | 'shop' | 'bakery' | 'temple' | 'taxi' | 'viewpoint';
   /** Side the main sign faces: -1 = north (-Z), 1 = south (+Z). */
   facing: -1 | 1;
 }
@@ -419,6 +571,42 @@ export const LANDMARKS: readonly LandmarkDef[] = [
     signWidth: 18,
     kind: 'school',
     facing: -1,
+  },
+  {
+    id: 'landmark-bharat-mata',
+    name: 'Bharat Mata Mandir',
+    sub: 'Sahara Estate, Gorakhpur',
+    x: swX(660),
+    z: swZ(155),
+    width: 26,
+    depth: 22,
+    signWidth: 12,
+    kind: 'temple',
+    facing: 1,
+  },
+  {
+    id: 'landmark-7taxi',
+    name: '7Taxi',
+    sub: 'Taxi Stand, Gorakhpur',
+    x: swX(813),
+    z: swZ(447),
+    width: 32,
+    depth: 70,
+    signWidth: 12,
+    kind: 'taxi',
+    facing: 1,
+  },
+  {
+    id: 'landmark-sahara-sunset',
+    name: 'Sahara Sunset Point',
+    sub: 'Lake View Point',
+    x: swX(326),
+    z: swZ(558),
+    width: 16,
+    depth: 10,
+    signWidth: 10,
+    kind: 'viewpoint',
+    facing: 1,
   },
 ];
 

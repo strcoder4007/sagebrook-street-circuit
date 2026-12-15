@@ -14,7 +14,7 @@ import {
 import type { BoxCollider } from '../physics/CollisionWorld';
 import { makeBoxCollider } from '../physics/carCollision';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { PARKS, ROUNDABOUTS, insideCity } from './Layout';
+import { PARKS, ROUNDABOUTS, inLake, insideCity } from './Layout';
 import { createSurfaceInfo, type Track } from './Track';
 
 interface LampState {
@@ -278,6 +278,7 @@ export class BreakableLamps {
 
     const tryAdd = (x: number, z: number): void => {
       if (!insideCity(x, z, 4)) return;
+      if (inLake(x, z, 1.0)) return;
       track.surfaceInfoAt(x, z, info);
       if (info.surface === 'road') return;
       for (const site of sites) {

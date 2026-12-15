@@ -6,13 +6,13 @@ export const CONFIG = {
     maxSubSteps: 5,
   },
   world: {
-    terrainSize: 1900,
-    terrainSegments: 300,
-    townPadRadius: 850,
-    townPadBlend: 45,
+    terrainSize: 2900,
+    terrainSegments: 360,
+    townPadRadius: 1290,
+    townPadBlend: 60,
     fogColor: 0xcfddd6,
-    fogNear: 150,
-    fogFar: 780,
+    fogNear: 180,
+    fogFar: 1000,
   },
   track: {
     /** Asphalt half-width. */
@@ -82,7 +82,7 @@ export const CONFIG = {
     speedFovBoost: 7,
     nitroFovKick: 5,
     near: 0.3,
-    far: 1900,
+    far: 2400,
     minDistance: 5,
     maxDistance: 14,
     initialDistance: 8.8,

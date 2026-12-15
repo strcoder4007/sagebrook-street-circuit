@@ -3,12 +3,14 @@ const DEFAULT_BINDINGS: Readonly<Record<string, readonly string[]>> = {
   brake: ['KeyS', 'ArrowDown'],
   steerLeft: ['KeyA', 'ArrowLeft'],
   steerRight: ['KeyD', 'ArrowRight'],
-  nitrous: ['ShiftLeft', 'ShiftRight'],
+  nitrous: ['ShiftLeft', 'ShiftRight', 'KeyX'],
   drift: ['Space'],
   pause: ['KeyP'],
   reset: ['KeyR'],
   lookBack: ['KeyB'],
-  mute: ['KeyM'],
+  mute: ['KeyN'],
+  map: ['KeyM'],
+  mapClose: ['Escape'],
 };
 
 export interface PointerDelta {

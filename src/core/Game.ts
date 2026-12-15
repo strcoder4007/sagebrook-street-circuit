@@ -76,6 +76,7 @@ export interface GameDebugState {
     pointerLocked: boolean;
   };
   paused: boolean;
+  mapOpen: boolean;
   audioMuted: boolean;
   world: {
     name: string;
@@ -151,6 +152,7 @@ export class Game {
   private readonly debugProjection = new Vector3();
 
   private paused = false;
+  private mapOpen = false;
   private disposed = false;
   private crashCooldown = 0;
 
@@ -246,6 +248,12 @@ export class Game {
 
   private readonly fixedUpdate = (dt: number): void => {
     if (this.input.wasPressed('mute')) this.audio.toggleMute();
+    if (this.input.wasPressed('map')) this.mapOpen = !this.mapOpen;
+    if (this.input.wasPressed('mapClose') && this.mapOpen) this.mapOpen = false;
+    if (this.mapOpen) {
+      this.input.endFixedStep();
+      return;
+    }
     if (this.input.wasPressed('reset')) {
       this.resetCar();
       this.input.endFixedStep();
@@ -344,6 +352,7 @@ export class Game {
       z: this.focusPoint.z,
       surface: this.car.surface,
       overlay: this.overlayState(),
+      mapOpen: this.mapOpen,
     };
   }
 
@@ -406,6 +415,7 @@ export class Game {
         pointerLocked: this.input.isPointerLocked,
       },
       paused: this.paused,
+      mapOpen: this.mapOpen,
       audioMuted: this.audio.muted,
       world: {
         name: 'Riny Land',

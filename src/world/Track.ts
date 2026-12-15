@@ -661,12 +661,12 @@ export class Track {
         const bx = rb.x + c0 * rOuter, bz = rb.z + s0 * rOuter;
         const cx = rb.x + c1 * rInner, cz = rb.z + s1 * rInner;
         const dx = rb.x + c1 * rOuter, dz = rb.z + s1 * rOuter;
-        positions.push(ax, y, az, bx, y, bz, cx, y, cz, bx, y, bz, dx, y, dz, cx, y, cz);
+        positions.push(ax, y, az, cx, y, cz, bx, y, bz, bx, y, bz, cx, y, cz, dx, y, dz);
         if (colors) {
           for (let k = 0; k < 6; k++) colors.push(color.r, color.g, color.b);
         }
         if (uvs) {
-          for (const [px, pz] of [[ax, az], [bx, bz], [cx, cz], [bx, bz], [dx, dz], [cx, cz]]) {
+          for (const [px, pz] of [[ax, az], [cx, cz], [bx, bz], [bx, bz], [cx, cz], [dx, dz]]) {
             uvs.push(px / 5, pz / 5);
           }
         }
@@ -693,7 +693,7 @@ export class Track {
       const bx = rb.x + Math.cos(a0) * r1, bz = rb.z + Math.sin(a0) * r1;
       const cx = rb.x + Math.cos(a1) * r0, cz = rb.z + Math.sin(a1) * r0;
       const dx = rb.x + Math.cos(a1) * r1, dz = rb.z + Math.sin(a1) * r1;
-      markingPositions.push(ax, yMark, az, bx, yMark, bz, cx, yMark, cz, bx, yMark, bz, dx, yMark, dz, cx, yMark, cz);
+      markingPositions.push(ax, yMark, az, cx, yMark, cz, bx, yMark, bz, bx, yMark, bz, cx, yMark, cz, dx, yMark, dz);
       for (let k = 0; k < 6; k++) markingColors.push(COLOR_ROAD_WHITE.r, COLOR_ROAD_WHITE.g, COLOR_ROAD_WHITE.b);
     }
   }

@@ -6,61 +6,75 @@
 | --- | --- |
 | Game | **Riny Land** — third-person open-world city driving; no racing, laps or rivals |
 | Stack | Three.js 0.187, TypeScript 7, Vite 8, Playwright (dev only) |
-| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name `riny-land` v0.10.0 |
-| Map | **Traced real-city layout (1,400 × 814 m)**: bounds x -700..700, z -407..407 with rectangular stone limit wall; 213 road segments across 66 named streets (north NHAI arterial, east spine, west spine, park loops, two-carriageway Main Boulevard, east residential colony), West Roundabout, 10 named parks (Atharav, Janta, Singh, Cluster 4, Vrindavani, Lalji, Durga, Bahubali, Cluster 5, Malhar), 5 signposted landmarks (NHAI PIU Gorakhpur, Saumya's Sugarplum, Solarova Energy, Henry Harvin, The Indian Revolutionary School), 731 placed traced buildings |
-| Nature | **900 trees** across 5 species (plane/oak/conifer/blossom/birch), **420 flowering bushes**, **320 flower clusters** |
-| People | **8 NPC types**; 512-colour HSL clothing palette; ~245 walkers rendered with 16 instanced draw calls along pavements, park paths and the roundabout |
-| Lamps | **804 breakable cast-iron lamps** (2 instanced draw calls) along kerbs, roundabout and parks; hit → collider removed, lamp topples |
-| Lighting/HUD | Procedural Web Audio + crash thud; minimal HUD counters, speedometer, **wide rectangular minimap** (512×298 cached bitmap + live player arrow), plain PAUSED card |
+| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name `riny-land` v0.11.0 |
+| Map | **Traced real-city layout (1,732 × 1,102 m)**: bounds x -1032..700, z -407..695; west boundary is a north-south lake (`LAKE_SHORE`, water mesh, stone embankment + 28 `lake-bank-*` colliders); 373 road segments (~17.6 km) across the main traced city and the south-west **Sahara Estate** extension; West Roundabout (11.22 m centreline radius); 11 fenced named parks; 8 signposted landmarks; 710 placed traced buildings (679 main + 31 south-west) |
+| Nature | **900 trees** across 5 species, **420 flowering bushes**, **320 flower clusters** |
+| People | **8 NPC types**; 512-colour HSL palette; ~298 walkers in 16 instanced draw calls |
+| Lamps | **908 breakable cast-iron lamps** (2 instanced draw calls); hit → collider removed, lamp topples |
+| HUD | Minimal counters, speedometer, **zoomed local minimap** (280 × 163 m window around the car), **borderless full-map modal on M/Esc**, PAUSED overlay |
+| Controls | Shift **or X** nitrous, M full map, Esc close map, **N** mute (mute moved off M) |
 | Build | `npm run build` passes (Vite advisory chunk-size warning only) |
 | Unit tests | `npm run test:unit` — **12/12 passed** |
 | Browser tests | `npm run test:e2e` — **17/17 passed** in Google Chrome, no console errors/warnings |
-| Screenshots | 34 verification PNGs in git-ignored `screenshots/` |
+| Screenshots | 41 verification PNGs in git-ignored `screenshots/` |
 
-## Latest pass — layout replaced with the supplied real-city map trace
+## Latest pass — west lake, south-west Sahara Estate extension, park fences, controls, minimap/modal
 
-The entire old circular/Crescent/Canal/River map was removed and replaced with a pixel-faithful trace of the supplied reference map screenshot (2496 × 1450 px).
+**West-boundary lake**
+- Expanded `CITY_BOUNDS` to `{ minX: -1032, maxX: 700, minZ: -407, maxZ: 695 }` (1,732 × 1,102 m).
+- `LAKE_SHORE` (31 world points) runs from `[-762, -407]` north down the old coast and joins the south-west screenshot's curved shoreline to `[-863.4, 695]`. `lakeShoreXAt(z)` interpolates and `inLake(x, z, margin)` tests points.
+- `CityDistrict.buildLake()` renders a teal water triangle strip from `minX` to the shoreline at `groundY + 0.05`, plus a stone embankment/coping ribbon and 28 `lake-bank-*` colliders (blocksCamera=false, reserved so trees/lamps avoid the shore). The west stone wall was removed; north/south wall segments and pillars skip lake portions. Trees/bushes/flowers/lamps reject lake positions.
+- Driving west anywhere stops at the shoreline embankment; the analytic `minX` boundary remains at the far lake edge as a fallback.
 
-**Trace pipeline**
-- Reference pixels map to world via `mapX(px) = (px - 1248) * 0.561`, `mapZ(py) = (py - 725) * 0.561`; bounds x -700..700, z -407..407 (1,400 × 814 m).
-- Roads were traced as 66 polylines (`ROAD_TRACES` in `Layout.ts`), expanded to 213 straight segments (~14.7 km). Local streets use half-width 4.9 m / kerb 0.2 / sidewalk 1.4; arterials (north arterial, east spine, Main Boulevard eastbound/westbound) use 5.2 / 0.22 / 2.0. Road names: west spine, NHAI arterial, east spine, Atharav/Janta/Singh/Cluster 4/Lalji/Durga/Bahubali/Cluster 5 loops, Main Boulevard upper/lower, south spine/loop, east colony roads, Vrindavani Park loop, Malhar roads.
-- `West Roundabout` at mapX(122), mapZ(1302) = (-631.686, 323.697), centerline radius 27 px = 15.147 m, half-width 5 m, kerb 0.22, sidewalk 1.8. Paved island with grass ring, sand centre and collidable planter.
-- 10 parks traced from map rectangles with lawn, cross paths, park sign (English + Hindi), tree grove, lamps and NPC walking loops.
-- 5 signposted landmarks with custom buildings and signs: `landmark-nhai` (-53.9, -324.8, 38×20), `landmark-saumya` (-323.1, -69.0, 12×9), `landmark-solarova` (-590.2, 12.9, 14×10), `landmark-henry` (466.8, -39.3, 20×12), `landmark-school` (407.8, 389.9, 86×16).
-- Building footprints: the reference screenshot's gray/cream building pixels were component-labelled, guillotine-split into ≤64 px rectangles (878 raw rects) and filtered against road corridors, roundabout, parks, landmarks and bounds → 738 rects written to `src/world/mapBuildings.ts`. At runtime `CityDistrict` re-checks clearance and bounds (731 placed), turns each rect into a 1–4 storey building with windows on all four facades, door, cornice, roof/parapet/roof tank, and a `grid-b-*` collider.
+**South-west map (added to the SW roundabout area)**
+- New map transform anchored at the existing roundabout: `swX(nx) = mapX(122) + (nx - 713) * 0.561`, `swZ(ny) = mapZ(1302) + (ny - 277) * 0.561` (screenshot 1178 × 938).
+- Old bottom-left overlap (old px x<588, py>1024) was replaced: 57 old building rects dropped, old west spine south stub and old south-west loop removed, old west-spine-lower tail bent to meet the new colony lane, old main-upper/lower trimmed and joined to `sw-east-upper/lower`, Lalji Park trimmed and fenced (max old py 990), old roundabout replaced by the smaller screenshot roundabout (radius 11.22 m, half-width 3.5 m).
+- `SW_ROAD_TRACES` adds 19 named road traces: `sw-north`, `sw-east-upper`, `sw-east-lower`, `sw-north-colony`, `sw-colony-v988`, `sw-colony-v1128`, `sw-sahara-west`, `sw-sahara-main`, `sw-ramgarh`, `sw-taxi-loop` + `sw-taxi-stub-left/right` + `sw-taxi-bottom` + `sw-taxi-link`, `sw-v713-south`, `sw-h720`, `sw-v648`, `sw-south-branch`; `sw-north-coast` extends Ramgarh Taal Road north along the lake. `ROADS` is now 373 segments.
+- New landmarks: `landmark-bharat-mata` (temple with stepped shikhara/finial, -661.4, 255.3), `landmark-7taxi` (cream/blue two-storey stand inside the taxi loop, -575.6, 419.1), `landmark-sahara-sunset` (stone viewing deck + bench + sign on two posts, -848.8, 481.3).
+- Traced buildings from the south-west screenshot: 80 decomposed rects filtered (≥8 px sides, ≥120 px², label/icon zone removal, road/lake/landmark/park/bounds clearance) → 31 rects in `swBuildings.ts`, built as `grid-sw-*` with the same multi-storey windows/doors/roofs pipeline. Main `mapBuildings.ts` re-filtered to 679 rects (old overlap removed).
 
-**Other changes**
-- `Track.ts` rewritten around `ROADS` + `ROUNDABOUTS`: full-length sidewalk slabs at `roadY - 0.006`, asphalt bands with tiny per-edge lifts, dashed centre markings, roundabout ring/apron/island meshes; `surfaceInfoAt` = road > pavement > grass (terrain height); unit-tested headless.
-- `CityBuildings.ts` rewritten (parks, signs, landmarks, traced buildings, roundabout planters); removed river/pond/warehouse/canal/Town Hall/hospital/school/academy/Crescent code.
-- `Bridges.ts` deleted; `World.ts` simplified (terrain flat pad, no terrace rows, no river/pond pads). `Car`/collision rectangular bounds unchanged (still unit-tested).
-- `Streetscape.ts` rewritten: 900 trees (parks, alternating-side street trees, open-plot/boundary fill), 420 bushes, 320 flowers, benches/bins/postboxes/bus shelter, 7 parked cars, RINY LAND gateway on the northern arterial near spawn, welcome board, rectangular stone city wall.
-- `BreakableLamps.ts` sites from road kerbs (38 m spacing), roundabout and parks → 804 lamps. `NPCs.ts` routes from pavements (alternating side), roundabout loop and park paths → 245 NPCs (8 types, 512-colour palette).
-- `Minimap.ts` rewritten: 512×298 canvas mapped to 1400×814 bounds; pale land, blue-grey traced roads, shaded/unshaded park rects + green dots, traced building footprints, tinted landmarks/school, roundabout, city border and compass N; CSS card `aspect-ratio: 512 / 298`, width `clamp(190px, 21vw, 300px)`.
-- Config: terrain 1900 m / 300 segments, flat pad 850 m + 45 blend, fog 150–780, camera far 1900, spawn (-357.9, -382.1, yaw π/2), `track.halfWidth` 5.2 / sidewalkWidth 1.4 (debug/reference values).
-- Tests rewritten: `tests/unit/surface.test.ts` (2 tests) validates the dense network/bounds and road/pavement/grass/roundabout classification of every road midpoint. `tests/game.spec.ts` (17 tests) uses `Layout.ts` imports for coordinates; driving tests use clear straight segment `colony-h835-1` (z = 61.74 m, x 402→523); new screenshots 16–34 cover arterial, roundabout, parks, landmarks, school, bakery, Henry Harvin, Solarova, Durga, colony streets, Main Boulevard.
-- Docs/README/AGENTS/ARCHITECTURE rewritten for the traced city.
+**Parks & boundaries**
+- 11th park added: **Sahara Garden** (small shaded pocket park at the south-west map's north-east corner, `space: 'sw'` rect in SW pixels).
+- All 11 park rectangles were re-verified/shrunk (uniform 0.5 m steps) until every boundary sample and interior grid point is ≥0.35 m clear of every road corridor and the roundabout — fixes previous corridor overlaps (e.g. Janta, Singh, Lalji, Malhar).
+- `buildParkFence()` adds a hedge-and-stone perimeter fence inset 0.9 m inside each lawn, with corner and gate-jamb pillars and gate openings at the four path ends; the south gate widens around the sign board. 88 `park-fence-<id>-<n>` colliders (blocksCamera=false) let cars enter through gates only.
+- Park signs remain `park-sign-<id>`, blocksCamera=false.
+
+**Controls**
+- `InputManager`: `nitrous: ['ShiftLeft','ShiftRight','KeyX']`; `mute: ['KeyN']`; new `map: ['KeyM']` and `mapClose: ['Escape']`.
+- `Game.fixedUpdate`: handles mute, then map toggle/close; while `mapOpen` the fixed update returns early (pauses simulation). `GameDebugState` and `HudState` include `mapOpen`.
+
+**Minimap & full-map modal**
+- `Minimap` rewritten: paints one 1600×1018 full-city bitmap (lake, 11 parks, road halos/asphalt, roundabout, building footprints, landmark dots).
+- The HUD minimap canvas (512×298) now draws only a 280 × 163 m north-up crop centred on the car (player arrow at centre, local N marker), updating when the car moves/turns.
+- Pressing `M` opens `.map-modal` (`data-map-modal`), a borderless full-screen dark backdrop with a single canvas (`data-fullmap`, 1600×1018) showing the complete map with park names, landmark names, `Riny Lake` label and the player marker. Canvas/modal have border 0, radius 0, shadow none. `M` or `Esc` closes and resumes simulation. HUD/Game debug state expose `mapOpen`.
+
+**Ride/physics additions**
+- `Track.addRoundabout` ring/island/marking triangle winding was corrected to face up (the roundabout ring was previously back-face culled from the chase camera); `CityDistrict.buildLake` water winding also faces up.
+- New road styles `SW_LOCAL` (3.9/0.2/1.2) and `SW_ARTERIAL` (4.6/0.22/1.6).
+- Config: terrain 2900 m / 360 segments, flat pad radius 1290 + 60 blend, fog 180–1000, camera far 2400.
+- Counts after pass: trees 900, bushes 420, flowers 320, lamps 908, NPCs 298, vehicle colliders 2700 (679 grid-b, 31 grid-sw, 8 landmark/test, 88 fences, 11 signs, 28 lake banks, 1 planter, 900 trees, 908 lamps, props/cars/gateway/boards), camera colliders 717, ~376 draw calls, ~2.77M triangles, 60 FPS test Chrome, load ~2–3 s.
 
 **Verification**
-- Geometric audit: 0 building/road offenders (ignoring the roundabout planter inside the island ring), 0 building/park offenders, 0 out-of-bounds buildings.
-- `npm run build` passes; `npm run test:unit` 12/12; `npm run test:e2e` 17/17 fresh server, clean console.
-- Scene: ~369 draw calls, ~2.38M triangles, 60 FPS test Chrome, ~2–3 s load. Counts: trees 900, bushes 420, flowers 320, lamps 804, NPCs 245, colliders 2497 (camera 736).
-- Screenshots inspected after sign-size and side-window fixes (park signs resized to 4.8–7.2 m × 1.0–1.5 m, landmark signs capped at 2.6 m height, windows added on ±X facades).
+- Geometric audit: 0 building/road, building/park, building/lake or out-of-bounds offenders; 0 park-fence/road offenders.
+- `npm run build` passes; `npm run test:unit` 12/12; `npm run test:e2e` 17/17 fresh server clean console.
+- New tests/assertions: X nitrous boost, N mute, M modal borderless styles/visibility/pause + Esc close, fence colliders for all 11 parks, lake-bank/lake water pixels in full map, road-network surface sampling including all 373 segments, roundabout drive, school collision, lake shoreline stop, SW landmarks/screenshots.
+- 41 screenshots generated (new: 35-riny-lake, 36-sw-roundabout, 37-bharat-mata-mandir, 38-7taxi, 39-sahara-sunset, 40-park-boundary, 41-full-map) and inspected.
 
 ## Known limits / deferred work
 
-- No moving traffic, NPC–car collision, skid marks/smoke/sparks, replay, key rebinding, GLB vehicle, touch controls or gamepad menus.
-- Traced buildings are simplified axis-aligned boxes; 109 raw footprints were dropped near roads (plus 31 in parks/landmarks/outside bounds) so every placed building is clear of road corridors, and 7 more rects were skipped at runtime.
-- The reference map's short road gap on the west spine around the bakery block is preserved as two dead-end stubs (not connected through).
-- West spine/bakery block has open grass yard space around the custom bakery landmark.
+- No moving traffic, NPC–car collision/path avoidance, skid marks/smoke/sparks, replay, key rebinding, GLB vehicle, touch controls or gamepad menus.
+- Traced buildings are simplified axis-aligned boxes; the old main-map south-west content was intentionally replaced by the south-west screenshot trace. Landmark/UI-label artefacts were filtered out of the south-west building extraction.
+- Lake water is a flat bordered surface slightly above ground with shore embankment/barriers (no swimmable basin); teleporting into the lake leaves the car on flat ground under the water surface.
+- Minimap is strictly north-up; full-map modal pauses simulation while open (M/Esc).
 - Audio requires a first key/click gesture; build warns about the Three.js chunk (>500 kB) — expected.
 
 ## Key files quick reference
 
-- `src/world/Layout.ts` — pixel trace helpers, `CITY_BOUNDS`, `ROAD_TRACES`/`ROADS`, `ROUNDABOUTS`, `PARKS`, `LANDMARKS`, `GATEWAY`, distance helpers.
-- `src/world/mapBuildings.ts` — 738 traced building rects `[x, y, w, h, cream]`.
+- `src/world/Layout.ts` — pixel transforms (`mapX/mapZ/swX/swZ`), `CITY_BOUNDS`, `ROAD_TRACES` + `SW_ROAD_TRACES` → `ROADS`, `ROUNDABOUTS`, `PARKS` (11), `LANDMARKS` (8), `LAKE_SHORE`/`lakeShoreXAt`/`inLake`, `GATEWAY`.
+- `src/world/mapBuildings.ts` (679 rects), `src/world/swBuildings.ts` (31 rects).
 - `src/world/Track.ts` — road/roundabout meshes and surface queries.
-- `src/world/CityBuildings.ts` — parks/signs, landmarks, traced buildings, planters, overlap guard.
-- `src/world/Streetscape.ts` — trees/bushes/flowers, furniture, parked cars, gateway, welcome board, boundary wall.
-- `src/world/BreakableLamps.ts`, `src/world/NPCs.ts` — instanced lamps and walkers.
-- `src/ui/Minimap.ts`, `src/ui/HUD.ts`, `src/style.css` — wide rectangular minimap + HUD.
-- `tests/game.spec.ts`, `tests/unit/*.test.ts` — Playwright and Node tests.
+- `src/world/CityBuildings.ts` — fenced parks/signs, landmarks (incl. temple/taxi/viewpoint), traced buildings, lake water/bank, planter, overlap guard.
+- `src/world/Streetscape.ts` — trees/bushes/flowers, furniture, parked cars, gateway, welcome board, lake-aware boundary walls.
+- `src/world/BreakableLamps.ts`, `src/world/NPCs.ts`, `src/world/World.ts`.
+- `src/input/InputManager.ts`, `src/core/Game.ts`, `src/ui/HUD.ts`, `src/ui/Minimap.ts`, `src/style.css`.
+- `tests/game.spec.ts`, `tests/unit/surface.test.ts`.

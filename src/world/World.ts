@@ -137,7 +137,14 @@ export class World {
   getMinimapData(): MinimapData {
     const buildings: MinimapBuilding[] = [];
     for (const b of this.city.colliders) {
-      if (b.id.startsWith('park-sign') || b.id.startsWith('roundabout-planter')) continue;
+      if (
+        b.id.startsWith('park-sign') ||
+        b.id.startsWith('park-fence') ||
+        b.id.startsWith('lake-bank') ||
+        b.id.startsWith('roundabout-planter')
+      ) {
+        continue;
+      }
       buildings.push({
         id: b.id,
         x: b.centerX,

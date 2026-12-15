@@ -21,19 +21,24 @@ import { mergeStaticGroup } from '../utils/StaticMerge';
 import {
   CITY_BOUNDS,
   LANDMARKS,
+  LAKE_SHORE,
   MAP_SCALE,
   PARKS,
   ROADS,
   ROUNDABOUTS,
   distanceToRoundabout,
   distanceToSegment,
+  inLake,
   inPark,
   mapX,
   mapZ,
+  swX,
+  swZ,
   type LandmarkDef,
   type ParkDef,
 } from './Layout';
 import { MAP_BUILDINGS } from './mapBuildings';
+import { SW_BUILDINGS } from './swBuildings';
 import type { Track } from './Track';
 
 interface SignSpec {
@@ -292,6 +297,7 @@ export class CityDistrict {
     this.buildParks();
     this.buildLandmarks();
     this.buildMapBuildings();
+    this.buildLake();
     this.buildRoundaboutPlanters();
 
     this.geometries.push(...mergeStaticGroup(this.group));
@@ -358,11 +364,16 @@ export class CityDistrict {
         if (distanceToRoundabout(px, pz, rb) < rb.halfWidth + margin) return false;
       }
       if (inPark(px, pz, 0.15)) return false;
+      if (inLake(px, pz, margin + 0.6)) return false;
     }
     return true;
   }
 
   // ---- Parks ---------------------------------------------------------------
+
+  private parkSignWidth(park: ParkDef): number {
+    return Math.min(7.2, Math.max(4.8, (park.maxX - park.minX) * 0.55));
+  }
 
   private buildParks(): void {
     const kit = this.kit;
@@ -393,10 +404,77 @@ export class CityDistrict {
         true,
       );
       // Cross paths through the lawn.
-      kit.addBox(this.group, pathMat, 2.2, 0.03, depth - 5, cx, baseY + 0.055, cz, 0, 0, 0, false);
-      kit.addBox(this.group, pathMat, width - 5, 0.03, 2.2, cx, baseY + 0.056, cz, 0, 0, 0, false);
+      kit.addBox(this.group, pathMat, 2.2, 0.03, Math.max(4, depth - 5), cx, baseY + 0.055, cz, 0, 0, 0, false);
+      kit.addBox(this.group, pathMat, Math.max(4, width - 5), 0.03, 2.2, cx, baseY + 0.056, cz, 0, 0, 0, false);
+      // Park boundary fence with gates aligned to the paths and sign.
+      this.buildParkFence(park, baseY);
       // Park sign at the south edge facing the street.
       this.buildParkSign(park, postMat, trimMat, baseY);
+    }
+  }
+
+  private buildParkFence(park: ParkDef, baseY: number): void {
+    const kit = this.kit;
+    const hedge = kit.material(0x3f6c3a, 0.96);
+    const stone = kit.material(0xb9b0a0, 0.93);
+    const stoneCap = kit.material(0xd2c9b7, 0.92);
+    const thin = 0.62;
+    const inset = 0.9;
+    const gate = 2.75;
+    const southGate = this.parkSignWidth(park) / 2 + 2.9;
+    // Fence sits slightly inside the lawn edge so it never encroaches on sidewalks.
+    const fx0 = park.minX + inset;
+    const fx1 = park.maxX - inset;
+    const fz0 = park.minZ + inset;
+    const fz1 = park.maxZ - inset;
+    let serial = 0;
+    const hSeg = (z: number, xa: number, xb: number): void => {
+      const len = xb - xa;
+      if (len < 0.9) return;
+      const midX = (xa + xb) / 2;
+      kit.addBox(this.group, stone, len, 0.28, thin + 0.12, midX, baseY + 0.14, z);
+      kit.addBox(this.group, hedge, len, 0.78, thin, midX, baseY + 0.67, z);
+      kit.addBox(this.group, stoneCap, len, 0.07, thin + 0.16, midX, baseY + 1.09, z);
+      serial += 1;
+      this.addCollider(`park-fence-${park.id}-${serial}`, midX, z, len / 2, thin / 2 + 0.12, 0, baseY - 0.5, baseY + 1.35, true, false);
+    };
+    const vSeg = (x: number, za: number, zb: number): void => {
+      const len = zb - za;
+      if (len < 0.9) return;
+      const midZ = (za + zb) / 2;
+      kit.addBox(this.group, stone, thin + 0.12, 0.28, len, x, baseY + 0.14, midZ);
+      kit.addBox(this.group, hedge, thin, 0.78, len, x, baseY + 0.67, midZ);
+      kit.addBox(this.group, stoneCap, thin + 0.16, 0.07, len, x, baseY + 1.09, midZ);
+      serial += 1;
+      this.addCollider(`park-fence-${park.id}-${serial}`, x, midZ, thin / 2 + 0.12, len / 2, 0, baseY - 0.5, baseY + 1.35, true, false);
+    };
+    const post = (x: number, z: number): void => {
+      kit.addBox(this.group, stone, 0.62, 1.28, 0.62, x, baseY + 0.64, z);
+      kit.addBox(this.group, stoneCap, 0.74, 0.1, 0.74, x, baseY + 1.33, z);
+    };
+    // North and south sides (gates at the centre path / sign).
+    hSeg(fz0, fx0, park.cx - gate);
+    hSeg(fz0, park.cx + gate, fx1);
+    hSeg(fz1, fx0, park.cx - southGate);
+    hSeg(fz1, park.cx + southGate, fx1);
+    // East and west sides (gates at the cross path).
+    vSeg(fx0, fz0, park.cz - gate);
+    vSeg(fx0, park.cz + gate, fz1);
+    vSeg(fx1, fz0, park.cz - gate);
+    vSeg(fx1, park.cz + gate, fz1);
+    // Stone pillars at corners and gate jambs.
+    for (const x of [fx0, fx1]) {
+      for (const z of [fz0, fz1]) post(x, z);
+    }
+    for (const x of [park.cx - gate, park.cx + gate]) {
+      post(x, fz0);
+    }
+    for (const x of [park.cx - southGate, park.cx + southGate]) {
+      post(x, fz1);
+    }
+    for (const z of [park.cz - gate, park.cz + gate]) {
+      post(fx0, z);
+      post(fx1, z);
     }
   }
 
@@ -409,7 +487,7 @@ export class CityDistrict {
     signGroup.name = `park-sign-${park.id}`;
     this.group.add(signGroup);
 
-    const width = Math.min(7.2, Math.max(4.8, (park.maxX - park.minX) * 0.55));
+    const width = this.parkSignWidth(park);
     const boardH = width * 0.21;
     kit.addBox(signGroup, postMat, 0.22, 3.1, 0.22, -width * 0.42, 1.55, 0);
     kit.addBox(signGroup, postMat, 0.22, 3.1, 0.22, width * 0.42, 1.55, 0);
@@ -443,7 +521,52 @@ export class CityDistrict {
     for (const lm of LANDMARKS) this.buildLandmark(lm);
   }
 
+  private buildViewpoint(lm: LandmarkDef): void {
+    const kit = this.kit;
+    const baseY = this.track.groundY;
+    const g = new Group();
+    g.name = lm.id;
+    g.position.set(lm.x, baseY, lm.z);
+    g.rotation.y = lm.facing < 0 ? Math.PI : 0;
+    this.group.add(g);
+    const stone = kit.material(0xcfc6b2, 0.93);
+    const stoneDark = kit.material(0xb5ab99, 0.94);
+    const postMat = kit.material(0x5a4a36, 0.86);
+    const wood = kit.material(0x8a5d3b, 0.86);
+    const w = lm.width;
+    const d = lm.depth;
+    kit.addBox(g, stone, w, 0.14, d, 0, 0.07, 0);
+    kit.addBox(g, stoneDark, w + 0.4, 0.3, 0.3, 0, 0.15, -d / 2);
+    for (const side of [-1, 1]) {
+      kit.addBox(g, stoneDark, 0.3, 0.38, d, side * w / 2, 0.19, 0);
+      kit.addBox(g, stoneDark, 0.24, 0.24, 0.24, side * (w / 2 - 1), 0.55, -d / 2 + 0.4);
+    }
+    kit.addBox(g, wood, w * 0.55, 0.09, 0.5, 0, 0.55, -d / 2 + 1.1);
+    kit.addBox(g, wood, w * 0.55, 0.42, 0.08, 0, 0.82, -d / 2 + 0.88, 0, 0, 0.15);
+    // Sign on two posts at the south edge facing the approach.
+    const signW = lm.signWidth;
+    const signH = Math.min(2.2, (signW * 160) / 768);
+    kit.addBox(g, postMat, 0.2, 3.0, 0.2, -signW * 0.42, 1.5, d / 2 + 0.2);
+    kit.addBox(g, postMat, 0.2, 3.0, 0.2, signW * 0.42, 1.5, d / 2 + 0.2);
+    kit.addBox(g, postMat, signW + 0.28, signH + 0.24, 0.16, 0, 2.45, d / 2 + 0.2);
+    const signMat = kit.sign({
+      text: lm.name.toUpperCase(),
+      sub: lm.sub?.toUpperCase(),
+      background: '#1b3a2d',
+      foreground: '#fff3d8',
+      border: '#d8b45c',
+    });
+    kit.addPlane(g, signMat, signW, signH, 0, 2.45, d / 2 + 0.29);
+    const rotation = lm.facing < 0 ? Math.PI : 0;
+    const signZ = lm.z + (lm.facing < 0 ? -(d / 2 + 0.2) : d / 2 + 0.2);
+    this.addCollider(`landmark-sahara-sunset-sign`, lm.x, signZ, signW / 2 + 0.3, 0.35, rotation, baseY, baseY + 3.2, false, false);
+  }
+
   private buildLandmark(lm: LandmarkDef): void {
+    if (lm.kind === 'viewpoint') {
+      this.buildViewpoint(lm);
+      return;
+    }
     const kit = this.kit;
     const baseY = this.track.sidewalkY;
     const g = new Group();
@@ -453,10 +576,13 @@ export class CityDistrict {
     this.group.add(g);
 
     const palette: Record<LandmarkDef['kind'], { wall: number; trim: number; roof: number; floors: number }> = {
-      office: { wall: 0xe9e2d2, trim: 0x3d6b58, roof: 0x4a5056, floors: lm.id === 'landmark-school' ? 2 : 2 },
+      office: { wall: 0xe9e2d2, trim: 0x3d6b58, roof: 0x4a5056, floors: 2 },
       school: { wall: 0xe6d6b4, trim: 0x8f4a32, roof: 0x8f4a32, floors: 2 },
       shop: { wall: 0xdde3df, trim: 0x2e6c62, roof: 0x4b5057, floors: 1 },
       bakery: { wall: 0xf2d7ad, trim: 0xd8582f, roof: 0x8a5a45, floors: 1 },
+      temple: { wall: 0xf0dfc4, trim: 0xd9772b, roof: 0xc0562a, floors: 1 },
+      taxi: { wall: 0xf1e8d2, trim: 0x3f58c4, roof: 0xd6cfc0, floors: 2 },
+      viewpoint: { wall: 0xcfc6b2, trim: 0x5a4a36, roof: 0x8a5a45, floors: 1 },
     };
     const spec = palette[lm.kind];
     const wall = kit.material(spec.wall, 0.88);
@@ -484,6 +610,20 @@ export class CityDistrict {
       kit.addBox(g, roof, 12.6, 0.3, 3.0, 0, 3.75, d / 2 + 1.2);
       kit.addBox(g, glass, 3.2, 2.4, 0.16, 0, 1.7, d / 2 + 2.44);
     }
+    if (lm.kind === 'temple') {
+      // Stepped shikhara tower + gold finial.
+      kit.addBox(g, trim, w * 0.42, 2.2, d * 0.42, 0, h + 1.1, -d * 0.15);
+      kit.addCylinder(g, wall, 3.2, 2.4, 0, h + 3.3, -d * 0.15);
+      kit.addCylinder(g, trim, 2.2, 2.1, 0, h + 5.4, -d * 0.15);
+      kit.addCone(g, roof, 1.25, 2.2, 0, h + 7.4, -d * 0.15);
+      kit.addCylinder(g, kit.material(0xd8b45c, 0.4, 0.4), 0.22, 1.2, 0, h + 8.9, -d * 0.15);
+      kit.addBox(g, trim, 4.6, 3.4, 1.3, 0, 1.7, d / 2 + 0.6);
+      kit.addBox(g, roof, 5.2, 0.35, 1.7, 0, 3.55, d / 2 + 0.6);
+    }
+    if (lm.kind === 'taxi') {
+      kit.addBox(g, trim, w + 0.1, 0.45, d + 0.1, 0, 3.4, 0);
+      kit.addBox(g, trim, 2.6, 3.0, 0.18, 0, 1.5, d / 2 + 0.08);
+    }
     // Windows along the front and rear facades.
     const bays = Math.max(2, Math.floor(w / 4.2));
     const bayW = w / bays;
@@ -499,13 +639,21 @@ export class CityDistrict {
     }
     // Signboard mounted on the front facade.
     const signH = Math.min(2.6, (lm.signWidth * 160) / 768);
-    const signY = lm.kind === 'bakery' ? h + 0.75 : h - signH / 2 - 0.25;
+    const signY = lm.kind === 'bakery' ? h + 0.75 : lm.kind === 'temple' ? 4.6 : h - signH / 2 - 0.25;
+    const signStyle =
+      lm.kind === 'bakery'
+        ? { bg: '#fff3e0', fg: '#b3411c', border: '#d8582f' }
+        : lm.kind === 'temple'
+          ? { bg: '#fff3e0', fg: '#a63d16', border: '#d9772b' }
+          : lm.kind === 'taxi'
+            ? { bg: '#eef1ff', fg: '#2438a8', border: '#3f58c4' }
+            : { bg: '#1b3a2d', fg: '#fff3d8', border: '#d8b45c' };
     const signMat = kit.sign({
       text: lm.name.toUpperCase(),
       sub: lm.sub?.toUpperCase(),
-      background: lm.kind === 'bakery' ? '#fff3e0' : '#1b3a2d',
-      foreground: lm.kind === 'bakery' ? '#b3411c' : '#fff3d8',
-      border: lm.kind === 'bakery' ? '#d8582f' : '#d8b45c',
+      background: signStyle.bg,
+      foreground: signStyle.fg,
+      border: signStyle.border,
     });
     kit.addBox(g, trim, lm.signWidth + 0.3, signH + 0.26, 0.16, 0, signY, d / 2 + 0.12);
     kit.addPlane(g, signMat, lm.signWidth, signH, 0, signY, d / 2 + 0.215);
@@ -541,12 +689,23 @@ export class CityDistrict {
     const trim = kit.material(0xe3dac8, 0.86);
     const roofSlab = kit.material(0x474b50, 0.88);
 
-    MAP_BUILDINGS.forEach((rect, index) => {
+    const sets: ReadonlyArray<{
+      rects: typeof MAP_BUILDINGS | typeof SW_BUILDINGS;
+      fx: (v: number) => number;
+      fz: (v: number) => number;
+      prefix: string;
+      seedBase: number;
+    }> = [
+      { rects: MAP_BUILDINGS, fx: mapX, fz: mapZ, prefix: 'grid-b', seedBase: 0 },
+      { rects: SW_BUILDINGS, fx: swX, fz: swZ, prefix: 'grid-sw', seedBase: 10000 },
+    ];
+    for (const set of sets) set.rects.forEach((rect, index) => {
       const [rx, ry, rw, rh, cream] = rect;
-      const cx = mapX(rx + rw / 2);
-      const cz = mapZ(ry + rh / 2);
+      const cx = set.fx(rx + rw / 2);
+      const cz = set.fz(ry + rh / 2);
       const width = Math.max(2.6, rw * MAP_SCALE - 0.12);
       const depth = Math.max(2.6, rh * MAP_SCALE - 0.12);
+      const buildIndex = set.seedBase + index;
       const halfW = width / 2;
       const halfD = depth / 2;
       if (!this.footprintClear(cx, cz, halfW, halfD, 0.05)) return;
@@ -559,7 +718,7 @@ export class CityDistrict {
         return;
       }
 
-      const seed = hashSeed(index + 1, rx * 0.013 + ry * 0.007);
+      const seed = hashSeed(buildIndex + 1, rx * 0.013 + ry * 0.007);
       const areaPx = rw * rh;
       const floors = areaPx < 320 ? 1 : areaPx < 1100 ? 2 : areaPx < 2600 ? 3 : 4;
       const groundH = 3.15;
@@ -567,10 +726,10 @@ export class CityDistrict {
       const h = groundH + (floors - 1) * floorH;
       const bodyH = h + 0.35;
       const wall = cream ? creamWall : walls[Math.floor(seed * walls.length) % walls.length]!;
-      const roof = roofs[Math.floor(hashSeed(index + 7, ry * 0.011) * roofs.length) % roofs.length]!;
+      const roof = roofs[Math.floor(hashSeed(buildIndex + 7, ry * 0.011) * roofs.length) % roofs.length]!;
 
       const g = new Group();
-      g.name = `grid-building-${index}`;
+      g.name = `${set.prefix}-building-${index}`;
       g.position.set(cx, baseY, cz);
       this.group.add(g);
 
@@ -621,7 +780,7 @@ export class CityDistrict {
       }
 
       this.addCollider(
-        `grid-b-${index}`,
+        `${set.prefix}-${index}`,
         cx,
         cz,
         halfW + 0.05,
@@ -629,8 +788,83 @@ export class CityDistrict {
         0,
         baseY - 0.8,
         baseY + bodyH + 2.2,
+        true,
+        true,
       );
     });
+  }
+
+  // ---- West boundary lake ---------------------------------------------------
+
+  private buildLake(): void {
+    const kit = this.kit;
+    const baseY = this.track.groundY;
+    const shore = LAKE_SHORE;
+    const waterMat = new MeshStandardMaterial({
+      color: 0x53a4c4,
+      roughness: 0.2,
+      metalness: 0.12,
+    });
+    kit.disposables.push(waterMat);
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const waterY = baseY + 0.05;
+    const left = CITY_BOUNDS.minX;
+    for (let i = 0; i < shore.length - 1; i++) {
+      const a = shore[i]!;
+      const b = shore[i + 1]!;
+      const ax = left, az = a[1];
+      const bx = a[0], bz = a[1];
+      const cx = left, cz = b[1];
+      const dx = b[0], dz = b[1];
+      positions.push(
+        ax, waterY, az, cx, waterY, cz, bx, waterY, bz,
+        bx, waterY, bz, cx, waterY, cz, dx, waterY, dz,
+      );
+      for (const [px, pz] of [[ax, az], [cx, cz], [bx, bz], [bx, bz], [cx, cz], [dx, dz]]) {
+        uvs.push(px / 16, pz / 16);
+      }
+    }
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+    geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
+    geometry.computeVertexNormals();
+    const water = new Mesh(geometry, waterMat);
+    water.name = 'LakeWater';
+    water.receiveShadow = true;
+    this.group.add(water);
+
+    // Stone embankment + barrier colliders following the shoreline.
+    const stone = kit.material(0xb9b0a0, 0.93);
+    const stoneCap = kit.material(0xd2c9b7, 0.92);
+    for (let i = 0; i < shore.length - 1; i++) {
+      const a = shore[i]!;
+      const b = shore[i + 1]!;
+      const dx = b[0] - a[0];
+      const dz = b[1] - a[1];
+      const len = Math.hypot(dx, dz);
+      if (len < 0.5) continue;
+      const dirX = dx / len;
+      const dirZ = dz / len;
+      const rot = Math.atan2(-dirZ, dirX);
+      const off = 0.28;
+      const mx = (a[0] + b[0]) / 2 + dirZ * off;
+      const mz = (a[1] + b[1]) / 2 - dirX * off;
+      kit.addBox(this.group, stone, len + 0.3, 0.46, 0.56, mx, baseY + 0.23, mz, rot);
+      kit.addBox(this.group, stoneCap, len + 0.34, 0.1, 0.7, mx, baseY + 0.5, mz, rot);
+      this.addCollider(
+        `lake-bank-${i}`,
+        mx,
+        mz,
+        len / 2 + 0.25,
+        0.42,
+        rot,
+        baseY - 0.6,
+        baseY + 1.0,
+        true,
+        false,
+      );
+    }
   }
 
   // ---- Roundabout planters -------------------------------------------------

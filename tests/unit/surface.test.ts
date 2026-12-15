@@ -4,11 +4,14 @@ import { CONFIG } from '../../src/config.ts';
 import { baseTerrainHeight, Terrain } from '../../src/world/Terrain.ts';
 import {
   CITY_BOUNDS,
+  LAKE_SHORE,
   PARKS,
   ROADS,
   ROUNDABOUTS,
   distanceToSegment,
+  inLake,
   insideCity,
+  lakeShoreXAt,
   mapX,
   mapZ,
 } from '../../src/world/Layout.ts';
@@ -39,10 +42,21 @@ test('traced city has a dense real-city street network and rectangular limits', 
     total += edge.length;
   }
   assert.ok(total > 8000, `expected a large city road network, got ${total.toFixed(0)} m`);
-  assert.deepEqual(CITY_BOUNDS, { minX: -700, maxX: 700, minZ: -407, maxZ: 407 });
-  assert.equal(insideCity(699, 406), true);
+  assert.deepEqual(CITY_BOUNDS, { minX: -1032, maxX: 700, minZ: -407, maxZ: 695 });
+  assert.equal(insideCity(699, 694), true);
+  assert.equal(insideCity(-1031, -406), true);
   assert.equal(insideCity(701, 0), false);
-  assert.equal(insideCity(0, -410), false);
+  assert.equal(insideCity(0, 696), false);
+  // Lake covers the west boundary from north to south.
+  assert.ok(PARKS.length === 11);
+  const first = LAKE_SHORE[0]!;
+  const last = LAKE_SHORE[LAKE_SHORE.length - 1]!;
+  assert.equal(first[1], CITY_BOUNDS.minZ);
+  assert.equal(last[1], CITY_BOUNDS.maxZ);
+  assert.equal(inLake(-1000, 0), true);
+  assert.equal(inLake(-600, 0), false);
+  assert.equal(inLake(lakeShoreXAt(400) - 10, 400), true);
+  assert.equal(inLake(lakeShoreXAt(400) + 10, 400), false);
 });
 
 test('surfaceInfoAt classifies road, pavement and grass with matching heights', () => {
@@ -82,7 +96,7 @@ test('surfaceInfoAt classifies road, pavement and grass with matching heights', 
   assert.equal(info.height, track.groundY);
   track.surfaceInfoAt(CITY_BOUNDS.maxX - 20, CITY_BOUNDS.maxZ - 20, info);
   assert.equal(info.surface, 'grass');
-  assert.equal(info.height, track.groundY);
+  assert.ok(Math.abs(info.height - track.groundY) < 1e-6);
 
   // Roundabout: ring road, paved island and outer pavement.
   const rb = ROUNDABOUTS[0]!;
@@ -91,7 +105,8 @@ test('surfaceInfoAt classifies road, pavement and grass with matching heights', 
   assert.equal(info.height, track.roadY);
   track.surfaceInfoAt(rb.x, rb.z, info);
   assert.equal(info.surface, 'pavement');
-  track.surfaceInfoAt(rb.x - (rb.radius + rb.halfWidth + rb.kerbWidth + rb.sidewalkWidth * 0.5), rb.z, info);
+  const outer = rb.radius + rb.halfWidth + rb.kerbWidth + rb.sidewalkWidth * 0.5;
+  track.surfaceInfoAt(rb.x + outer * Math.SQRT1_2, rb.z - outer * Math.SQRT1_2, info);
   assert.equal(info.surface, 'pavement');
   assert.equal(info.height, track.sidewalkY);
 

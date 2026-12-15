@@ -6,8 +6,11 @@ import {
   PARKS,
   ROADS,
   ROUNDABOUTS,
+  lakeShoreXAt,
   mapX,
   mapZ,
+  swX,
+  swZ,
 } from '../src/world/Layout.ts';
 
 mkdirSync('screenshots', { recursive: true });
@@ -252,6 +255,7 @@ test('loads Riny Land open world with detailed streets and a minimal clean HUD',
   expect(state.car.modelVisible).toBe(true);
   expect(Math.abs(state.car.position.y - state.world.roadY)).toBeLessThan(0.001);
   expect(state.paused).toBe(false);
+  expect(state.mapOpen).toBe(false);
 
   expect(state.race).toBeUndefined();
   expect(state.rivals).toBeUndefined();
@@ -558,6 +562,20 @@ test('nitrous only boosts on throttle, accelerates beyond natural pace, and rech
   await page.keyboard.up('Shift');
   await page.keyboard.up('w');
 
+  // Key X is a second nitrous binding alongside Shift.
+  await teleport(page, STREET_X0, STREET_Z, { yaw: Math.PI / 2, speed: 25, nitro: 1 });
+  await page.waitForTimeout(40);
+  await page.keyboard.down('w');
+  await page.keyboard.down('x');
+  await page.waitForTimeout(450);
+  const xBoost = await getState(page);
+  expect(xBoost.car.nitro.active).toBe(true);
+  expect(xBoost.car.nitro.tank).toBeLessThan(0.99);
+  expect(xBoost.car.nitro.tank).toBeGreaterThan(0.75);
+  await expect(page.locator('[data-nitro]')).toHaveAttribute('data-mode', 'active');
+  await page.keyboard.up('x');
+  await page.keyboard.up('w');
+
   await teleport(page, STREET_X0, STREET_Z, { yaw: Math.PI / 2, speed: 0, nitro: 0.3 });
   await page.waitForTimeout(350);
   const partial = await getState(page);
@@ -758,10 +776,43 @@ test('pause, reset and mute work without racing UI', async ({ page }) => {
   expect(reset.car.yaw).toBeCloseTo(reset.world.spawn.yaw, 3);
   expect(reset.car.nitro.tank).toBeCloseTo(1, 3);
 
-  await page.keyboard.press('m');
+  // N toggles audio mute (M is reserved for the full-map modal).
+  await page.keyboard.press('n');
   await expect.poll(async () => (await getState(page)).audioMuted).toBe(true);
-  await page.keyboard.press('m');
+  await page.keyboard.press('n');
   await expect.poll(async () => (await getState(page)).audioMuted).toBe(false);
+
+  // M opens a borderless full-map modal and pauses the simulation; M/Escape closes it.
+  await page.keyboard.press('m');
+  await expect.poll(async () => (await getState(page)).mapOpen).toBe(true);
+  const mapModal = page.locator('[data-map-modal]');
+  await expect(mapModal).toBeVisible();
+  const mapCanvas = mapModal.locator('canvas');
+  const modalStyle = await mapCanvas.evaluate((el) => {
+    const s = getComputedStyle(el);
+    const m = getComputedStyle(el.parentElement as HTMLElement);
+    return { border: s.borderTopWidth, radius: s.borderTopLeftRadius, shadow: s.boxShadow, modalBorder: m.borderTopWidth };
+  });
+  expect(parseFloat(modalStyle.border)).toBe(0);
+  expect(parseFloat(modalStyle.radius)).toBe(0);
+  expect(modalStyle.shadow).toBe('none');
+  expect(parseFloat(modalStyle.modalBorder)).toBe(0);
+  const mapBox = await mapCanvas.boundingBox();
+  expect(mapBox!.width).toBeGreaterThan(800);
+  expect(mapBox!.height).toBeGreaterThan(500);
+  const frozenA = await getState(page);
+  await page.waitForTimeout(300);
+  const frozenB = await getState(page);
+  expect(frozenB.car.position.x).toBeCloseTo(frozenA.car.position.x, 4);
+  await page.screenshot({ path: 'screenshots/41-full-map.png' });
+  await page.keyboard.press('m');
+  await expect.poll(async () => (await getState(page)).mapOpen).toBe(false);
+  await expect(mapModal).toBeHidden();
+  await page.keyboard.press('m');
+  await expect.poll(async () => (await getState(page)).mapOpen).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await getState(page)).mapOpen).toBe(false);
+  await expect(mapModal).toBeHidden();
 
   expect(messages).toEqual([]);
 });
@@ -1139,7 +1190,7 @@ test('traced street map, roundabout and named landmarks are drivable and detaile
   await setCamera(page, 0, 0.34, 13);
   await page.waitForTimeout(350);
   await page.screenshot({ path: 'screenshots/17-roundabout.png' });
-  await teleport(page, ROUNDABOUT.x + 9.0, ROUNDABOUT.z, { yaw: 0, speed: 0 });
+  await teleport(page, ROUNDABOUT.x + 6.6, ROUNDABOUT.z, { yaw: 0, speed: 0 });
   state = await getState(page);
   expect(state.car.surface).toBe('pavement');
   expect(state.car.position.y).toBeCloseTo(state.world.roadY, 2);
@@ -1240,11 +1291,11 @@ test('lamp posts break when the car touches them', async ({ page }) => {
   expect(messages).toEqual([]);
 });
 
-test('traced city: ten parks, NPC crowd, plants, landmarks and wide rectangular minimap', async ({ page }) => {
+test('traced city: eleven fenced parks, NPC crowd, plants, landmarks, local minimap and full-map modal', async ({ page }) => {
   const messages = await openGame(page);
   const state = await getState(page);
 
-  expect(state.world.bounds).toEqual({ minX: -700, maxX: 700, minZ: -407, maxZ: 407 });
+  expect(state.world.bounds).toEqual(CITY_BOUNDS);
   expect(state.world.treeCount).toBeGreaterThanOrEqual(850);
   expect(state.world.bushCount).toBeGreaterThanOrEqual(380);
   expect(state.world.flowerCount).toBeGreaterThanOrEqual(280);
@@ -1272,6 +1323,12 @@ test('traced city: ten parks, NPC crowd, plants, landmarks and wide rectangular 
     'postbox-',
     'bus-shelter-',
     'grid-b-',
+    'grid-sw-',
+    'lake-bank-',
+    'landmark-bharat-mata-',
+    'landmark-7taxi-',
+    'landmark-sahara-sunset-sign-',
+    'park-fence-',
   ]) {
     expect(ids.some((id: string) => id.startsWith(prefix)), `missing collider ${prefix}`).toBe(true);
   }
@@ -1279,6 +1336,10 @@ test('traced city: ten parks, NPC crowd, plants, landmarks and wide rectangular 
     expect(
       ids.some((id: string) => id.startsWith(`park-sign-${park.id}-`)),
       `missing park sign for ${park.id}`,
+    ).toBe(true);
+    expect(
+      ids.some((id: string) => id.startsWith(`park-fence-${park.id}-`)),
+      `missing park boundary for ${park.id}`,
     ).toBe(true);
   }
 
@@ -1332,6 +1393,22 @@ test('traced city: ten parks, NPC crowd, plants, landmarks and wide rectangular 
   await teleport(page, STREET_X0 + 30, STREET_Z, { yaw: Math.PI / 2, speed: 0 });
   const mapAtStreet = await minimapCheck(false);
   expect(mapAtStreet.data).not.toBe(mapAtSpawn.data);
+  // The HUD minimap is zoomed to the area around the car, while M opens the whole city map.
+  await page.keyboard.press('m');
+  await expect.poll(async () => (await getState(page)).mapOpen).toBe(true);
+  const fullMapCheck = await page.evaluate(() => {
+    const c = document.querySelector('[data-fullmap]') as HTMLCanvasElement;
+    const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+    let lake = 0;
+    for (let i = 0; i < d.length; i += 4 * 997) {
+      if (d[i]! < 180 && d[i + 1]! > 190 && d[i + 2]! > 210) lake += 1;
+    }
+    return { w: c.width, h: c.height, lake };
+  });
+  expect(fullMapCheck.w).toBeGreaterThan(1000);
+  expect(fullMapCheck.lake).toBeGreaterThan(40);
+  await page.keyboard.press('m');
+  await expect.poll(async () => (await getState(page)).mapOpen).toBe(false);
 
   // Named parks are grass with trees and signs.
   for (const park of PARKS) {
@@ -1410,7 +1487,7 @@ test('traced city: ten parks, NPC crowd, plants, landmarks and wide rectangular 
 test('parks, roundabout, traced colony streets and landmarks are built and drivable', async ({ page }) => {
   const messages = await openGame(page);
   const state = await getState(page);
-  expect(state.world.bounds).toEqual({ minX: -700, maxX: 700, minZ: -407, maxZ: 407 });
+  expect(state.world.bounds).toEqual(CITY_BOUNDS);
   const colliders = await getColliders(page);
   const ids = colliders.map((box: any) => box.id);
   for (const prefix of [
@@ -1494,6 +1571,45 @@ test('parks, roundabout, traced colony streets and landmarks are built and driva
   const hitSchool = await getState(page);
   expect(hitSchool.car.collisions).toBeGreaterThanOrEqual(1);
   expect(hitSchool.car.position.z).toBeLessThan(383);
+
+  // The west-boundary lake stops the car at the shoreline embankment.
+  const shore0 = lakeShoreXAt(0);
+  await teleport(page, shore0 + 14, 0, { yaw: -Math.PI / 2, speed: 10 });
+  await page.keyboard.down('w');
+  await page.waitForTimeout(1400);
+  await page.keyboard.up('w');
+  const lakeStop = await getState(page);
+  expect(lakeStop.car.collisions).toBeGreaterThanOrEqual(1);
+  expect(lakeStop.car.position.x).toBeGreaterThan(shore0 - 2.0);
+  await teleport(page, -820, 560, { yaw: -Math.PI / 2, speed: 0 });
+  await setCamera(page, 0, 0.3, 13);
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: 'screenshots/35-riny-lake.png' });
+
+  // South-west extension around the roundabout: Sahara Estate roads, temple, 7Taxi and sunset point.
+  await teleport(page, ROUNDABOUT.x, ROUNDABOUT.z - 26, { yaw: 0, speed: 0 });
+  await setCamera(page, 0, 0.34, 14);
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: 'screenshots/36-sw-roundabout.png' });
+  const mandir = LANDMARKS.find((l) => l.id === 'landmark-bharat-mata')!;
+  await teleport(page, mandir.x, mandir.z + 34, { yaw: Math.PI, speed: 0 });
+  await setCamera(page, 0, 0.24, 13);
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: 'screenshots/37-bharat-mata-mandir.png' });
+  const taxi = LANDMARKS.find((l) => l.id === 'landmark-7taxi')!;
+  await teleport(page, taxi.x, taxi.z + 66, { yaw: Math.PI, speed: 0 });
+  await setCamera(page, 0, 0.26, 14);
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: 'screenshots/38-7taxi.png' });
+  const sunset = LANDMARKS.find((l) => l.id === 'landmark-sahara-sunset')!;
+  await teleport(page, sunset.x, sunset.z + 17, { yaw: Math.PI, speed: 0 });
+  await setCamera(page, 0, 0.26, 13);
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: 'screenshots/39-sahara-sunset.png' });
+  await teleport(page, -54.4, mapZ(573), { yaw: Math.PI, speed: 0 });
+  await setCamera(page, 0, 0.32, 12);
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: 'screenshots/40-park-boundary.png' });
 
   expect(messages).toEqual([]);
 });

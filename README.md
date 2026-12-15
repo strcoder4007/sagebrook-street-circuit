@@ -1,23 +1,25 @@
 # Riny Land
 
-A browser-based third-person **open-world city driving game** built with **Three.js**, **TypeScript**, and **Vite**. Roam freely in a detailed procedural **Toyota Hilux** across a **traced real-city map** (1,400 × 814 m) with the street network, roundabout, ten named parks, landmarks and building footprints reproduced from the supplied reference map.
+A browser-based third-person **open-world city driving game** built with **Three.js**, **TypeScript**, and **Vite**. Roam freely in a detailed procedural **Toyota Hilux** across a **traced real-city map** (1,732 × 1,102 m) with the street network, roundabout, named parks, landmarks and building footprints reproduced from the supplied reference maps — plus a west-boundary lake and the south-west **Sahara Estate** extension.
 
 ## Highlights
 
-- **Traced real-city layout** — every road, roundabout, park and building footprint comes from a pixel-accurate trace of the reference street map (`Layout.ts` + `mapBuildings.ts`). City limits are rectangular (`x ∈ [-700, 700]`, `z ∈ [-407, 407]`) with a rectangular stone limit wall.
-- **Street network** — 213 straight road segments (~14.7 km) across 66 named streets: the northern NHAI arterial and eastern cross road, west spine, Singh/Janta/Cluster 4/Durga/Lalji/Bahubali/Cluster 5/Malhar park roads, the two-carriageway southern Main Boulevard with the **West Roundabout**, and the winding east residential colony (including Vrindavani Park). Local streets are 4.9 m half-width with 1.4 m pavements; arterials are 5.2 m half-width with 2.0 m pavements.
-- **Ten named parks** — Atharav, Janta, Singh, Cluster 4, Vrindavani, Lalji, Durga, Bahubali, Cluster 5 and Malhar parks, each with a lawn, cross paths, planted tree groves, lamps and an English/Hindi sign.
-- **Signposted landmarks** — NHAI PIU Gorakhpur office, Saumya's Sugarplum (homebakery), Solarova Energy, Henry Harvin Gorakhpur and The Indian Revolutionary School.
-- **Hundreds of traced buildings** — 738 footprints derived from the map's building shapes (731 placed after clearance checks) as 1–4 storey residential/commercial blocks with facade windows on all sides, doors, varied wall/roof colours, parapets and roof tanks, all collidable.
+- **Traced real-city layout** — every road, roundabout, park and building footprint comes from pixel-accurate traces of the reference street maps (`Layout.ts`, `mapBuildings.ts`, `swBuildings.ts`). City limits are rectangular (`x ∈ [-1032, 700]`, `z ∈ [-407, 695]`) with a stone limit wall on the north, east and south edges; the **west boundary is a lake**.
+- **Riny Lake (west boundary)** — a north–south lake covering the entire west side of the map with a curved shoreline, blue water surface, stone embankment and shoreline barrier colliders (`lake-bank-*`). Driving west anywhere stops at the lake shore; there is no west wall.
+- **South-west extension (Sahara Estate)** — traced from the second reference map around the existing roundabout: Ramgarh Taal Road along the lake, Sahara Estate Club Road (dual diagonal branches), the Sahara roundabout, 7Taxi loop roads, Sahara South Lane loop, north-south colony lanes, and the **Bharat Mata Mandir**, **7Taxi** and **Sahara Sunset Point** landmarks.
+- **Street network** — 373 straight road segments (~17.6 km) across the old city and the south-west extension: northern NHAI arterial, east cross road, west spine, park loops (Atharav/Janta/Singh/Cluster 4/Durga/Lalji/Bahubali/Cluster 5/Malhar), the two-carriageway Main Boulevard with the **West Roundabout**, the east residential colony (incl. Vrindavani Park) and the Sahara Estate roads. Local streets are 4.9 m half-width / 1.4 m pavements (3.9 / 1.2 in the south-west); arterials are 5.2 m / 2.0 m (4.6 / 1.6 in the south-west).
+- **Eleven named parks with fenced boundaries** — Atharav, Janta, Singh, Cluster 4, Vrindavani, Lalji, Durga, Bahubali, Cluster 5, Malhar and Sahara Garden. Every park has a lawn, cross paths, tree grove, lamps, an English/Hindi signboard and a **stone-and-hedge perimeter fence** with stone pillars and gate openings aligned to the paths (88 fence colliders; cars can enter through the gates).
+- **Signposted landmarks (8)** — NHAI PIU Gorakhpur, Saumya's Sugarplum (homebakery), Solarova Energy, Henry Harvin Gorakhpur, The Indian Revolutionary School, Bharat Mata Mandir (temple with shikhara), 7Taxi and Sahara Sunset Point (lakeside viewing deck and sign).
+- **Hundreds of traced buildings** — 710 placed low-rise residential/commercial buildings (679 from the main map + 31 from the south-west map) with facade windows on all sides, doors, varied wall/roof colours, parapets and roof tanks, all collidable.
 - **RINY LAND in the world** — heritage-green gateway arch across the northern arterial near spawn, plus a roadside welcome board.
-- **Minimap** — wide north-up rectangular minimap (512 × 298 canvas) matching the map aspect: pale land, blue-grey roads, green parks, building footprints, orange school landmark, roundabout, city-limit border and live player arrow.
-- **Nature** — **900 trees** in 5 species (plane, oak, conifer, blossom, birch), **420 flowering bushes** and **320 flower clusters** in parks, pavements, open plots and boundary grass.
-- **Breakable lamp posts** — **804 instanced cast-iron lamps** (2 draw calls) with colliders; touching one knocks it over and removes its collider.
-- **Living streets** — **245 walkers** in **8 NPC types** with a **512-colour HSL clothing palette**, rendered with 16 instanced draw calls along pavements, park paths, the roundabout and the Main Boulevard.
-- **Driving model** — smooth ramped pedals, brake priority, reverse, speed-sensitive steering, grip-limited cornering and **Space drift** above 6 m/s (handbrake below), **Shift nitrous** gated on throttle, aerodynamic/rolling drag, off-road drag on grass, and a pure SAT collision solver with restitution, friction and yaw kick against all buildings, trees, props, parked cars, lamps and the rectangular city limits.
-- **HUD** — only FPS/HDG/POS/SURFACE counters, speedometer with gear/nitro/drift, minimap and plain `PAUSED` overlay. No racing elements, timers, laps or rivals.
-- **Procedural everything** — no runtime assets or network calls: canvas textures, procedural audio (engine, tyres, wind, crash thud), merged static geometry and custom shaders/materials.
-- **Performance** — ~369 draw calls and ~2.38M triangles at 1440×900 in test Chrome, 60 FPS.
+- **Zoomed local minimap + full-map modal** — the bottom-left HUD minimap now shows only a 280 × 163 m window around the car (north-up, cached high-resolution city bitmap cropped each frame, player arrow, local N marker). Press **`M`** to open a borderless full-city map modal (1,600 × 1,018 bitmap with park names, landmark names, lake label and live player marker); **`M`** or **`Esc`** closes it and pauses/resumes the simulation.
+- **Nature** — **900 trees** in 5 species (plane, oak, conifer, blossom, birch), **420 flowering bushes** and **320 flower clusters** in parks, pavements, open plots and boundary grass (never in the lake).
+- **Breakable lamp posts** — **908 instanced cast-iron lamps** (2 draw calls) with colliders; touching one knocks it over and removes its collider.
+- **Living streets** — **298 walkers** in **8 NPC types** with a **512-colour HSL clothing palette**, rendered with 16 instanced draw calls along pavements, park paths and the roundabout.
+- **Driving model** — smooth ramped pedals, brake priority, reverse, speed-sensitive steering, grip-limited cornering and **Space drift** above 6 m/s (handbrake below), **nitrous on Shift or `X`** gated on throttle, aerodynamic/rolling drag, off-road drag on grass, and a pure SAT collision solver with restitution, friction and yaw kick against all buildings, trees, fences, props, parked cars, lamps, the lake embankment and the rectangular city limits.
+- **HUD** — only FPS/HDG/POS/SURFACE counters, speedometer with gear/nitro/drift, zoomed minimap, full-map modal and plain `PAUSED` overlay. No racing elements, timers, laps or rivals.
+- **Procedural everything** — no runtime assets or network calls: canvas textures, procedural audio, merged static geometry and custom materials.
+- **Performance** — ~376 draw calls and ~2.77M triangles at 1440×900 in test Chrome, 60 FPS.
 
 ## Controls
 
@@ -26,12 +28,14 @@ A browser-based third-person **open-world city driving game** built with **Three
 | `W` / `↑` | Throttle |
 | `S` / `↓` | Brake / reverse |
 | `A` `D` / `←` `→` | Steer |
-| `Shift` | Nitrous (only while throttling) |
+| `Shift` or `X` | Nitrous (only while throttling) |
 | `Space` | Drift above 6 m/s, handbrake below |
 | `B` (hold) | Look back |
 | `P` | Pause |
 | `R` | Reset to spawn |
-| `M` | Mute |
+| `M` | Toggle borderless full-map modal (pauses while open) |
+| `Esc` | Close full-map modal |
+| `N` | Mute |
 | Mouse | Click for pointer lock; drag to orbit; wheel to zoom 5–14 m |
 
 Gamepad standard mapping: left stick steer, RT throttle, LT brake, A drift, X/B nitrous.
@@ -52,47 +56,52 @@ Requirements: Node 24 recommended (Vite 8 needs 20.19+/22.12+; unit tests rely o
 
 ## City map
 
-World coordinates map the reference map pixels (2496 × 1450) with `mapX(px) = (px - 1248) * 0.561` and `mapZ(py) = (py - 725) * 0.561`; +X is east, +Z is south.
+World coordinates map the main reference map pixels (2496 × 1450) with `mapX(px) = (px - 1248) * 0.561` and `mapZ(py) = (py - 725) * 0.561`; the south-west reference image (1178 × 938) is anchored at the roundabout: `swX(nx) = mapX(122) + (nx - 713) * 0.561`, `swZ(ny) = mapZ(1302) + (ny - 277) * 0.561`. +X is east, +Z is south.
 
-- **Bounds:** x -700..700, z -407..407 (1,400 × 814 m), enclosed by a rectangular stone wall just outside the bounds.
-- **Terrain:** 1900 m / 300-segment height field, flat town pad radius 850 m + 45 m blend (grass at 2.24), fog 150–780 m, camera far 1900 m. Road/pavement ride height = groundY + 0.13.
+- **Bounds:** x -1032..700, z -407..695 (1,732 × 1,102 m). West boundary is the lake; stone wall runs along north/east/south, skipping across the lake.
+- **Terrain:** 2900 m / 360-segment height field, flat town pad radius 1290 m + 60 m blend (grass at 2.24), fog 180–1000 m, camera far 2400 m. Road/pavement ride height = groundY + 0.13.
 - **Spawn:** (-357.9, -382.1), yaw π/2 (east) on the northern arterial facing the RINY LAND gateway at (-273.8, -382.0).
-- **Streets:** `west-spine`, `top-arterial`, `east-spine`, `west-spine-upper/lower`, `atharav-*`, `janta-*`, `singh-*`, `cluster4-*`, `lalji-*`, `durga-*`, `bahubali-*`, `cluster5-*`, `mid-lower`, `main-upper/lower`, `south-spine`, `colony-*`, `vrinda-*`.
-- **Roundabout:** `west-roundabout` at (-631.7, 323.7), centerline radius 15.15 m, half-width 5 m, paved island with planter.
-- **Parks:** Atharav (-503..-424, -251..-103), Janta (-287..-205, -271..-101), Singh (-95..-14, -268..-92), Cluster 4 (97..160, -263..-87), Vrindavani (363..431, -331..-206), Lalji (-508..-424, 40..198), Durga (-292..-225, 17..210), Bahubali (-104..-18, 19..213), Cluster 5 (91..154, 33..214), Malhar (275..329, 68..187).
-- **Landmarks:** NHAI office (-53.9, -324.8), Saumya's Sugarplum (-323.1, -69.0), Solarova Energy (-590.2, 12.9), Henry Harvin (466.8, -39.3), The Indian Revolutionary School (407.8, 389.9).
+- **Lake:** `LAKE_SHORE` runs from `[-762, -407]` north down through the south-west shoreline to `[-863.4, 695]`; `lakeShoreXAt(z)` and `inLake(x, z, margin)` query the shoreline. Water surface at groundY + 0.05, stone embankment + `lake-bank-*` colliders every shoreline segment.
+- **Roundabout:** `west-roundabout` at (-631.686, 323.697), centerline radius 11.22 m, half-width 3.5 m, kerb 0.22 m, sidewalk 1.4 m; paved island with planter and dashed centre circle.
+- **Old-city roads:** west spine, NHAI arterial, east spine, Atharav/Janta/Singh/Cluster 4/Lalji/Durga/Bahubali/Cluster 5 loops, Main Boulevard upper/lower carriageways, south spine, east colony roads, Vrindavani Park loop, Malhar roads. The old bottom-left overlap was replaced by the south-west map (Lalji Park trimmed, old south-west loop removed).
+- **South-west roads:** `sw-north`, `sw-east-upper`, `sw-east-lower`, `sw-north-colony`, `sw-colony-v988`, `sw-colony-v1128`, `sw-sahara-west`, `sw-sahara-main`, `sw-ramgarh`, `sw-taxi-loop` + stubs/link/bottom, `sw-v713-south`, `sw-h720`, `sw-v648`, `sw-south-branch`, `sw-north-coast` (Ramgarh Taal Road continuing north along the lake).
+- **Parks (11):** Atharav, Janta, Singh, Cluster 4, Vrindavani, Lalji, Sahara Garden, Durga, Bahubali, Cluster 5, Malhar. All rects are kept clear of road corridors; each is fenced (`park-fence-<id>-*`) with gates and a `park-sign-<id>` board.
+- **Landmarks (8):** NHAI office (-53.9, -324.8), Saumya's Sugarplum (-323.1, -69.0), Solarova Energy (-590.2, 12.9), Henry Harvin (466.8, -39.3), The Indian Revolutionary School (407.8, 389.9), Bharat Mata Mandir (-661.4, 255.3), 7Taxi (-575.6, 419.1), Sahara Sunset Point (-848.8, 481.3).
 
 ## Project structure
 
 ```
 src/
 ├── main.ts                  App bootstrap + dev debug API
-├── config.ts                Handling, drift, collisions, camera, 1400×814 m city, loop tuning
-├── style.css                HUD + minimap + overlay styling
+├── config.ts                Handling, drift, collisions, camera, 1732×1102 m city, loop tuning
+├── style.css                HUD + zoomed minimap + borderless full-map modal styling
 ├── audio/GameAudio.ts       Procedural engine/tyres/wind/crash audio
 ├── camera/ThirdPersonCamera.ts  Chase camera with orbit, zoom, collision, look-back
 ├── car/
 │   ├── Car.ts               Fixed-step vehicle physics, drift, collisions, reset
+│   ├── CarController.ts     Keyboard + gamepad merged controls
 │   └── CarModel.ts          Procedural Toyota Hilux + visual sync
 ├── core/
-│   ├── Game.ts              Loop, fixed update, pause/reset, debug snapshot
+│   ├── Game.ts              Loop, fixed update, pause/reset, map modal, debug snapshot
 │   └── Renderer.ts          Three.js renderer, shadows, quality modes
+├── input/InputManager.ts    Bindings: W/S/A/D, Shift+X nitrous, P/R/B/N/M/Esc
 ├── physics/
 │   ├── carCollision.ts      OBB vs boxes + rectangular bounds, SAT, impulses, yaw kick
 │   └── CollisionWorld.ts    Camera ray vs box colliders
 ├── ui/
-│   ├── HUD.ts               Counters, speedometer, nitro/gear/drift, overlay
-│   └── Minimap.ts           Wide rectangular cached city minimap + player arrow
-├── utils/                   Math, input, static merge helpers
+│   ├── HUD.ts               Counters, speedometer, nitro/gear/drift, overlay, full-map modal
+│   └── Minimap.ts           Zoomed local minimap + full-city map renderer
+├── utils/                   Math, static merge helpers
 └── world/
-    ├── Layout.ts            Pixel-traced city data: ROADS, ROUNDABOUTS, PARKS, LANDMARKS, bounds, spawn helpers
-    ├── mapBuildings.ts      738 traced building footprints (pixel rects, 731 placed)
+    ├── Layout.ts            Traced city + SW + lake data: ROADS, ROUNDABOUTS, PARKS, LANDMARKS, LAKE_SHORE, bounds
+    ├── mapBuildings.ts      679 traced building footprints (main map pixel rects)
+    ├── swBuildings.ts       31 traced building footprints (south-west map pixel rects)
     ├── Terrain.ts           Height field + flat city pad
     ├── Track.ts             Traced road meshes, markings, roundabout, surface queries
-    ├── CityBuildings.ts     Parks/signs, landmark buildings, traced blocks, roundabout planter
-    ├── Streetscape.ts       900 trees / 5 species, 420 bushes, 320 flowers, furniture, parked cars, gateway, wall
-    ├── BreakableLamps.ts    804 instanced breakable lamps
-    ├── NPCs.ts              8 NPC types, 245 walkers, 512-colour palette
+    ├── CityBuildings.ts     Fenced parks/signs, landmarks, traced blocks, lake water/bank, planter
+    ├── Streetscape.ts       900 trees / 5 species, 420 bushes, 320 flowers, furniture, parked cars, gateway, walls
+    ├── BreakableLamps.ts    908 instanced breakable lamps
+    ├── NPCs.ts              8 NPC types, 298 walkers, 512-colour palette
     ├── Environment.ts       Sky, lights, fog, clouds
     └── World.ts             World composition + minimap data + debug getters
 tests/
@@ -105,16 +114,17 @@ docs/
 
 ## Testing
 
-- `npm run test:unit` — **12/12 passed**: drive math (5), car collision incl. rectangular city limits and `hitIds` (5), traced layout & surface classification (2: dense network/bounds, road/pavement/grass/roundabout/park checks). `Track`/`Terrain` run headless in Node.
-- `npm run test:e2e` — **17/17 passed** on a fresh dev server in Google Chrome 1440×900, clean console: load/HUD/minimap/draw budget, free roam onto grass, pedal ramps/brake priority, 100–0 km/h braking + reverse, nitrous gating/recharge, Space drift vs handbrake, square/oblique building collisions + rectangular city limits, pause/reset/mute, full camera suite + pointer lock + obstruction avoidance, stall clamp, resize sync, traced arterial/roundabout/Singh Park/landmark checks, breakable lamps, traced city tour (parks, landmarks, building prefixes, road surfaces, minimap pixels, schools/bakery/Henry Harvin/Solarova/Durga views), full network road sampling + roundabout drive + school collision, quality low, WebGL fallback.
-- Verification screenshots are generated into the git-ignored `screenshots/` folder during E2E and were inspected for overlap/layout issues.
+- `npm run test:unit` — **12/12 passed**: drive math (5), car collision incl. rectangular city limits and `hitIds` (5), traced layout/lake/parks & surface classification (2). `Track`/`Terrain` run headless in Node.
+- `npm run test:e2e` — **17/17 passed** on a fresh dev server in Google Chrome 1440×900, clean console: load/HUD/minimap/draw budget, free roam, pedals/brakes, 100–0 km/h braking + reverse, nitrous on Shift and `X` + gating/recharge, Space drift vs handbrake, square/oblique collisions + rectangular city limits, pause/reset/mute (`N`) + borderless full-map modal on `M`/`Esc`, camera suite/pointer lock/obstruction, stall clamp, resize sync, traced arterial/roundabout/Singh Park/landmarks, breakable lamps, traced city tour (11 parks, park boundaries, landmarks, buildings, road surfaces, local minimap + full-map modal pixels, screenshots), full network road sampling + roundabout drive + school collision + lake boundary stop + SW Sahara Estate landmarks/screenshots, quality low, WebGL fallback.
+- Verification screenshots (41) are generated into the git-ignored `screenshots/` folder during E2E and were inspected for overlap/layout issues.
 
 ## Known limits
 
-- No moving traffic, no NPC–car collision or NPC path avoidance (NPCs follow fixed routes and can pass through each other), no skid marks/smoke/spark particles, no ghost/replay, key rebinding, GLB vehicle swap, touch controls or gamepad menus.
-- Traced building footprints are simplified to axis-aligned boxes (with windows/roofs) rather than exact polygon extrusions; contiguous clusters on the reference map were guillotine-split into separate blocks and any footprint touching a traced road corridor/park/landmark was dropped (109 of 878 raw footprints dropped).
-- A few short road gaps from the reference map (e.g. the vehicular break in the west spine around the bakery block) are preserved as dead-end stubs; the map is a compact game-scale interpretation (0.561 m per reference pixel), not survey-accurate geography.
-- Audio requires a first key/click gesture to start.
+- No moving traffic, no NPC–car collision or NPC path avoidance, no skid marks/smoke/spark particles, no ghost/replay, key rebinding, GLB vehicle swap, touch controls or gamepad menus.
+- Traced building footprints are simplified axis-aligned boxes; contiguous map clusters were guillotine-split and footprints touching road corridors/parks/landmarks were dropped. The south-west overlap replaced the old map's bottom-left content.
+- Lake water is a flat bordered surface with an embankment and shoreline barrier colliders (no swimmable depth/basin); teleporting into the lake places the car on the flat ground under the water mesh.
+- Minimap is strictly north-up; a few minor short dead-end stubs from the reference maps remain as dead ends.
+- Audio requires a first key/click gesture.
 
 ## License
 
