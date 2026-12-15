@@ -654,7 +654,7 @@ export class CityDistrict {
     }
   }
 
-  /** Uniform one-storey cluster houses, all facing a road with a front walkway. */
+  /** Dense rows of identical road-facing one-storey cluster houses with front walkways. */
   private buildClusterInfill(): void {
     const kit = this.kit;
     const baseY = this.track.groundY;
@@ -669,82 +669,84 @@ export class CityDistrict {
     const depth = 9;
     const walkway = 1.4;
     const bodyH = 3.35;
+    const stepX = width + 2.0;
+    const stepZ = depth + 2.0;
     let serial = 0;
     for (const cluster of CLUSTERS) {
       let placed = 0;
-      for (const road of ROADS) {
-        const length = Math.hypot(road.bx - road.ax, road.bz - road.az);
-        if (length < 18) continue;
-        const dirX = (road.bx - road.ax) / length;
-        const dirZ = (road.bz - road.az) / length;
-        const rightX = -dirZ;
-        const rightZ = dirX;
-        const full = road.halfWidth + road.kerbWidth + road.sidewalkWidth;
-        const lateral = full + walkway + depth / 2 + 0.05;
-        const step = width + 1.2;
-        for (const side of [-1, 1] as const) {
-          for (let along = 4; along + width / 2 < length - 4 && placed < 60; along += step) {
-            const px = road.ax + dirX * along;
-            const pz = road.az + dirZ * along;
-            const cx = px + rightX * side * lateral;
-            const cz = pz + rightZ * side * lateral;
-            if (clusterAt(cx, cz) !== cluster) continue;
-            const frontX = -side * rightX;
-            const frontZ = -side * rightZ;
-            const yaw = Math.atan2(frontX, frontZ);
-            if (!this.footprintClear(cx, cz, width / 2, depth / 2, 0.12, yaw)) continue;
-            if (this.overlapsCollider(cx, cz, width / 2, depth / 2, 0.18)) continue;
-            const g = new Group();
-            g.name = `cluster-house-${cluster.id}-${serial}`;
-            g.position.set(cx, baseY, cz);
-            g.rotation.y = yaw;
-            this.group.add(g);
-            // Same house for every plot: plaster body, flat parapet roof, porch, grille windows.
-            kit.addBox(g, wall, width, bodyH, depth, 0, bodyH / 2, 0);
-            kit.addBox(g, trim, width + 0.14, 0.32, depth + 0.14, 0, 0.16, 0);
-            kit.addBox(g, trim, width + 0.1, 0.14, depth + 0.1, 0, bodyH - 0.02, 0);
-            kit.addBox(g, roof, width + 0.24, 0.18, depth + 0.24, 0, bodyH + 0.09, 0);
-            for (const sideY of [-1, 1]) {
-              kit.addBox(g, wall, width + 0.2, 0.32, 0.18, 0, bodyH + 0.34, sideY * (depth / 2 - 0.01));
-              kit.addBox(g, wall, 0.18, 0.32, depth + 0.2, sideY * (width / 2 - 0.01), bodyH + 0.34, 0);
-            }
-            // Front porch and walkway to the road pavement.
-            kit.addBox(g, door, 1.05, 2.05, 0.09, 0, 1.025, depth / 2 + 0.03);
-            kit.addBox(g, trim, 3.0, 0.16, 0.9, 0, 2.82, depth / 2 + 0.32);
-            for (const sideZ of [-1, 1]) {
-              kit.addBox(g, trim, 0.22, 2.7, 0.22, sideZ * 1.2, 1.35, depth / 2 + 0.55);
-            }
-            kit.addBox(g, paving, 1.8, 0.06, walkway + 0.25, 0, 0.1, depth / 2 + walkway / 2);
-            for (const bx of [-width * 0.29, width * 0.29]) {
-              kit.addBox(g, glass, 1.35, 1.25, 0.08, bx, 1.75, depth / 2 + 0.02);
-              kit.addBox(g, trim, 1.62, 0.1, 0.14, bx, 1.06, depth / 2 + 0.04);
-              kit.addBox(g, trim, 1.62, 0.1, 0.14, bx, 2.42, depth / 2 + 0.04);
-              for (const sx of [-0.22, 0.22]) {
-                kit.addBox(g, iron, 0.05, 1.24, 0.05, bx + sx, 1.75, depth / 2 + 0.1);
-              }
-            }
-            for (const bx of [-width * 0.22, width * 0.22]) {
-              kit.addBox(g, glass, 1.05, 1.1, 0.08, bx, 1.8, -depth / 2 - 0.02);
-            }
-            for (const bz of [-depth * 0.22, depth * 0.22]) {
-              kit.addBox(g, glass, 0.08, 1.1, 1.05, width / 2 + 0.02, 1.8, bz);
-              kit.addBox(g, glass, 0.08, 1.1, 1.05, -width / 2 - 0.02, 1.8, bz);
-            }
-            this.addCollider(
-              `cluster-house-${cluster.id}`,
-              cx,
-              cz,
-              width / 2 + 0.08,
-              depth / 2 + 0.08,
-              yaw,
-              baseY - 0.8,
-              baseY + bodyH + 0.9,
-              true,
-              true,
-            );
-            serial += 1;
-            placed += 1;
+      for (let z = cluster.minZ + 2; z + depth < cluster.maxZ - 2 && placed < 90; z += stepZ) {
+        for (let x = cluster.minX + 2; x + width < cluster.maxX - 2 && placed < 90; x += stepX) {
+          const cx = x + width / 2;
+          const cz = z + depth / 2;
+          if (clusterAt(cx, cz) !== cluster) continue;
+          if (
+            cx - 7.5 < CITY_BOUNDS.minX + 0.6 ||
+            cx + 7.5 > CITY_BOUNDS.maxX - 0.6 ||
+            cz - 7.5 < CITY_BOUNDS.minZ + 0.6 ||
+            cz + 7.5 > CITY_BOUNDS.maxZ - 0.6
+          ) {
+            continue;
           }
+          const road = this.nearestRoad(cx, cz);
+          if (!road) continue;
+          const toRoadX = road.px - cx;
+          const toRoadZ = road.pz - cz;
+          const toRoadLength = Math.hypot(toRoadX, toRoadZ);
+          if (toRoadLength < 0.1) continue;
+          const frontX = toRoadX / toRoadLength;
+          const frontZ = toRoadZ / toRoadLength;
+          const yaw = Math.atan2(frontX, frontZ);
+          if (!this.footprintClear(cx, cz, width / 2, depth / 2, 0.12, yaw)) continue;
+          if (this.overlapsCollider(cx, cz, width / 2, depth / 2, 0.24)) continue;
+          const g = new Group();
+          g.name = `cluster-house-${cluster.id}-${serial}`;
+          g.position.set(cx, baseY, cz);
+          g.rotation.y = yaw;
+          this.group.add(g);
+          // Identical front-facing house: plaster body, flat parapet roof, porch, grille windows.
+          kit.addBox(g, wall, width, bodyH, depth, 0, bodyH / 2, 0);
+          kit.addBox(g, trim, width + 0.14, 0.32, depth + 0.14, 0, 0.16, 0);
+          kit.addBox(g, trim, width + 0.1, 0.14, depth + 0.1, 0, bodyH - 0.02, 0);
+          kit.addBox(g, roof, width + 0.24, 0.18, depth + 0.24, 0, bodyH + 0.09, 0);
+          for (const sideY of [-1, 1]) {
+            kit.addBox(g, wall, width + 0.2, 0.32, 0.18, 0, bodyH + 0.34, sideY * (depth / 2 - 0.01));
+            kit.addBox(g, wall, 0.18, 0.32, depth + 0.2, sideY * (width / 2 - 0.01), bodyH + 0.34, 0);
+          }
+          kit.addBox(g, door, 1.05, 2.05, 0.09, 0, 1.025, depth / 2 + 0.03);
+          kit.addBox(g, trim, 3.0, 0.16, 0.9, 0, 2.82, depth / 2 + 0.32);
+          for (const sideZ of [-1, 1]) {
+            kit.addBox(g, trim, 0.22, 2.7, 0.22, sideZ * 1.2, 1.35, depth / 2 + 0.55);
+          }
+          kit.addBox(g, paving, 1.8, 0.06, walkway + 0.25, 0, 0.1, depth / 2 + walkway / 2);
+          for (const bx of [-width * 0.29, width * 0.29]) {
+            kit.addBox(g, glass, 1.35, 1.25, 0.08, bx, 1.75, depth / 2 + 0.02);
+            kit.addBox(g, trim, 1.62, 0.1, 0.14, bx, 1.06, depth / 2 + 0.04);
+            kit.addBox(g, trim, 1.62, 0.1, 0.14, bx, 2.42, depth / 2 + 0.04);
+            for (const sx of [-0.22, 0.22]) {
+              kit.addBox(g, iron, 0.05, 1.24, 0.05, bx + sx, 1.75, depth / 2 + 0.1);
+            }
+          }
+          for (const bx of [-width * 0.22, width * 0.22]) {
+            kit.addBox(g, glass, 1.05, 1.1, 0.08, bx, 1.8, -depth / 2 - 0.02);
+          }
+          for (const bz of [-depth * 0.22, depth * 0.22]) {
+            kit.addBox(g, glass, 0.08, 1.1, 1.05, width / 2 + 0.02, 1.8, bz);
+            kit.addBox(g, glass, 0.08, 1.1, 1.05, -width / 2 - 0.02, 1.8, bz);
+          }
+          this.addCollider(
+            `cluster-house-${cluster.id}`,
+            cx,
+            cz,
+            width / 2 + 0.08,
+            depth / 2 + 0.08,
+            yaw,
+            baseY - 0.8,
+            baseY + bodyH + 0.9,
+            true,
+            true,
+          );
+          serial += 1;
+          placed += 1;
         }
       }
     }

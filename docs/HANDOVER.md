@@ -6,8 +6,8 @@
 | --- | --- |
 | Game | **Riny Land** — third-person open-world city driving; no racing, laps or rivals |
 | Stack | Three.js 0.187, TypeScript 7, Vite 8, Playwright (dev only) |
-| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name `riny-land` v0.16.0 |
-| Map | **Traced real-city layout (1,732 × 2,015 m)**: bounds x -1032..700, z -830..1185; west boundary is a north-south lake (`LAKE_SHORE`, water mesh, stone embankment + 56 `lake-bank-*` colliders) extending from the north-west map to the southern Sahara Estate map; 482 road segments (~22.2 km) across the main city, north-west extension and south-west/southern Sahara Estate extension; West Roundabout (11.22 m centreline radius); 11 fenced named parks; 13 signposted landmarks; 8 numbered + 3 New Yaman clusters with overhead entrance arches and 412 identical road-facing one-storey houses/walkways; 635 placed buildings (223 traced outside clusters + 412 cluster houses), 110 five-storey blocks right of Malhar Park road; big central roundabout pole |
+| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name `riny-land` v0.17.0 |
+| Map | **Traced real-city layout (1,732 × 2,015 m)**: bounds x -1032..700, z -830..1185; west boundary is a north-south lake (`LAKE_SHORE`, water mesh, stone embankment + 56 `lake-bank-*` colliders) extending from the north-west map to the southern Sahara Estate map; 482 road segments (~22.2 km) across the main city, north-west extension and south-west/southern Sahara Estate extension; West Roundabout (11.22 m centreline radius); 11 fenced named parks; 13 signposted landmarks; 8 numbered + 3 New Yaman clusters with overhead entrance arches and 945 identical road-facing one-storey houses/walkways; 1,168 placed buildings (223 traced outside clusters + 945 cluster houses), 110 five-storey blocks right of Malhar Park road; big central roundabout pole |
 | Nature | **900 trees** across 5 species, **420 flowering bushes**, **320 flower clusters** |
 | People | **8 NPC types**; 512-colour HSL palette; ~403 walkers in 16 instanced draw calls; car impacts throw pedestrians with speed-scaled impulse |
 | Lamps | **119 breakable cast-iron lamps** (90% reduced, 2 instanced draw calls); hit → collider removed, lamp topples |
@@ -20,13 +20,13 @@
 
 ## Latest pass — road-facing cluster homes, entrance arches, roadside snapping, causeway/boundary cleanup
 
-- **Cluster houses** — cluster zones now replace traced houses with **412 identical 10×9 m one-storey houses** built along every cluster road. Each house faces its road, has a **1.4 m opaque front walkway**, and rows are 1.2 m apart; the right-zone 5-storey rule still applies outside clusters.
+- **Cluster houses** — cluster zones now replace traced houses with **945 identical 10×9 m one-storey houses** filling the blocks on a dense 12×11 m grid (~2 m gaps). Each house faces its nearest road, has a **1.4 m front walkway**; the right-zone 5-storey rule still applies outside clusters.
 - **Banners** — `buildClusterBanners` now finds the nearest main road for each cluster and builds an overhead green/gold two-post arch spanning it (`CLUSTER 1…8`, `NEW YAMAN CLUSTER 1…3`) instead of a sign inside the block. Signs are double-sided and clear of traffic.
 - **Roundabout pole** — added a 22 m dark metal pole with gold bands/beacon at the centre of the West Roundabout planter.
-- **Roadside snapping** — every non-right-zone traced house and landmark is pulled toward its nearest road until it sits ~0.55 m behind the pavement; Bharat Mata Mandir was moved onto its approach road, so the spawn now faces the mandir directly. Building count: 223 traced outside clusters + 412 cluster houses = 635.
+- **Roadside snapping** — every non-right-zone traced house and landmark is pulled toward its nearest road until it sits ~0.55 m behind the pavement; Bharat Mata Mandir was moved onto its approach road, so the spawn now faces the mandir directly. Building count: 223 traced outside clusters + 945 cluster houses = 1,168.
 - **NPC throw fix** — knock tumble now always advances 0→90° and stops; negative spin no longer leaves a pedestrian revolving forever.
 - **Causeway/boundary fix** — the low boundary kerb now sits **outside** the pavement edge instead of on top of it; causeway retaining walls are only emitted where `boundaryAllowed` and skip road junctions/ramp ends, removing walls/overlaps that protruded into the roadway. West-side causeway screenshots re-inspected.
-- **Counts** — 438 draw calls, 3.22M triangles, 1,882 vehicle colliders, 645 camera colliders, 412 cluster houses, 11 banner arches, 1 roundabout pole; version **0.16.0**.
+- **Counts** — 438 draw calls, 3.58M triangles, 2,411 vehicle colliders, 1,178 camera colliders, 945 cluster houses, 11 banner arches, 1 roundabout pole; version **0.17.0**.
 - **Tests** — E2E asserts all cluster banner colliders exist, ≥350 cluster houses are one-storey (≤8 m), left-zone houses are low-rise, pedestrian tumble clamps at 90°, and roundabout pole collider exists. Build/unit 13/13, E2E 18/18 clean console; screenshots 49/50 rechecked.
 
 ## Previous pass — clustered layout with banners and packed one-storey houses
