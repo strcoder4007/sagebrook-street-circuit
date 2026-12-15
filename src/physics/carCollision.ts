@@ -25,10 +25,12 @@ export interface CarCollisionResponse {
   normalX: number;
   normalZ: number;
   yawKick: number;
+  /** Collider ids that produced an impulse this step (e.g. lamp-12, terrace-0-left). */
+  hitIds: string[];
 }
 
 export function createCollisionResponse(): CarCollisionResponse {
-  return { hit: false, hits: 0, impactSpeed: 0, normalX: 0, normalZ: 0, yawKick: 0 };
+  return { hit: false, hits: 0, impactSpeed: 0, normalX: 0, normalZ: 0, yawKick: 0, hitIds: [] };
 }
 
 /** Creates an oriented box collider from a centre, half extents and Y rotation. */
@@ -64,6 +66,7 @@ function applyImpact(
   rz: number,
   tuning: CarCollisionTuning,
   out: CarCollisionResponse,
+  colliderId: string,
 ): void {
   const vn = k.vx * nx + k.vz * nz;
   if (vn >= 0) return; // already moving away from the obstacle
@@ -92,6 +95,7 @@ function applyImpact(
   out.impactSpeed = Math.max(out.impactSpeed, impact);
   out.normalX = nx;
   out.normalZ = nz;
+  out.hitIds.push(colliderId);
 }
 
 /**
@@ -116,6 +120,7 @@ export function resolveCarCollisions(
   out.normalX = 0;
   out.normalZ = 0;
   out.yawKick = 0;
+  out.hitIds.length = 0;
 
   const maxPasses = 3;
   for (let pass = 0; pass < maxPasses; pass++) {
@@ -200,7 +205,7 @@ export function resolveCarCollisions(
       const lz = -Math.sign(dotForward || 1) * halfLength * alignForward;
       const contactX = leftX * lx + fx * lz;
       const contactZ = leftZ * lx + fz * lz;
-      applyImpact(k, nx, nz, contactX, contactZ, tuning, out);
+      applyImpact(k, nx, nz, contactX, contactZ, tuning, out, box.id);
     }
 
     // Circular map boundary: all four corners must stay inside the radius.
@@ -233,7 +238,7 @@ export function resolveCarCollisions(
       const nz = -worstZ / (worstDistance + boundaryRadius);
       k.x += nx * (worstDistance + tuning.slop);
       k.z += nz * (worstDistance + tuning.slop);
-      applyImpact(k, nx, nz, worstRx, worstRz, tuning, out);
+      applyImpact(k, nx, nz, worstRx, worstRz, tuning, out, 'map-boundary');
     }
 
     if (!any) break;

@@ -166,18 +166,31 @@ test('loads Riny Land open world with detailed streets and a minimal clean HUD',
   expect(state.world.name).toBe('Riny Land');
   expect(state.world.edgeCount).toBe(12);
   expect(state.world.roadHalfWidth).toBeCloseTo(ROAD_HALF_WIDTH, 5);
-  expect(state.world.terraceRows).toBe(22);
-  expect(state.world.townhouseUnits).toBe(148);
-  expect(state.world.treeCount).toBeGreaterThanOrEqual(100);
+  expect(state.world.terraceRows).toBe(26);
+  expect(state.world.townhouseUnits).toBe(124);
+  expect(state.world.treeCount).toBeGreaterThanOrEqual(500);
+  expect(state.world.bushCount).toBeGreaterThanOrEqual(200);
+  expect(state.world.flowerCount).toBeGreaterThanOrEqual(150);
+  expect(state.world.treeSpecies.plane).toBeGreaterThan(50);
+  expect(state.world.treeSpecies.oak).toBeGreaterThan(20);
+  expect(state.world.treeSpecies.conifer).toBeGreaterThan(10);
+  expect(state.world.treeSpecies.blossom).toBeGreaterThan(20);
+  expect(state.world.treeSpecies.birch).toBeGreaterThan(10);
   expect(state.world.parkedCarCount).toBe(7);
-  expect(state.world.boundaryRadius).toBeGreaterThanOrEqual(110);
-  expect(state.world.cameraColliderCount).toBe(22);
-  expect(state.world.vehicleColliderCount).toBeGreaterThan(200);
+  expect(state.world.lampCount).toBeGreaterThanOrEqual(190);
+  expect(state.world.brokenLamps).toBe(0);
+  expect(state.world.boundaryRadius).toBeGreaterThanOrEqual(230);
+  expect(state.world.cameraColliderCount).toBeGreaterThanOrEqual(90);
+  expect(state.world.vehicleColliderCount).toBeGreaterThan(800);
+  expect(state.world.npcCount).toBeGreaterThanOrEqual(120);
+  expect(state.world.npcTypes).toBe(8);
+  expect(state.world.clothingPaletteSize).toBe(512);
+  expect(state.world.uniqueClothingColors).toBeGreaterThanOrEqual(100);
   expect(state.world.spawn.x).toBeCloseTo(-10, 1);
 
   // Rendering stays lean after static merging.
   expect(state.renderer.calls).toBeLessThan(900);
-  expect(state.renderer.triangles).toBeGreaterThan(100000);
+  expect(state.renderer.triangles).toBeGreaterThan(500000);
   expect(state.renderer.quality).toBe('high');
   expect(state.renderer.width).toBe(1440);
   expect(state.renderer.height).toBe(900);
@@ -236,6 +249,13 @@ test('loads Riny Land open world with detailed streets and a minimal clean HUD',
   await expect(page.locator('[data-coords]')).toHaveText(/,/);
   await expect(page.locator('[data-nitro-fill]')).toBeVisible();
   await expect(page.locator('.hud__gauge svg')).toBeVisible();
+  await expect(page.locator('[data-minimap]')).toBeVisible();
+  const minimapBox = await page.locator('[data-minimap]').boundingBox();
+  expect(minimapBox).toBeTruthy();
+  expect(minimapBox!.width).toBeGreaterThan(100);
+  expect(Math.abs(minimapBox!.width - minimapBox!.height)).toBeLessThan(2);
+  expect(minimapBox!.x).toBeLessThan(300);
+  expect(minimapBox!.y).toBeGreaterThan(500);
   await expect(page.locator('[data-overlay]')).toBeHidden();
   await expect.poll(async () => (await getState(page)).fps, { timeout: 5000 }).toBeGreaterThan(20);
   await expect(page.locator('[data-fps]')).toHaveText(/^\d+$/);
@@ -573,7 +593,12 @@ test('Space drifts above the speed threshold and acts as a handbrake below it', 
 test('collisions stop a square hit, twist the car on oblique hits, and the map boundary holds', async ({ page }) => {
   const messages = await openGame(page);
   const colliders = await page.evaluate(() => (window as any).__game.getColliders());
-  const northRow = colliders.find((box: any) => box.id === 'terrace-11-left');
+  const northRow = colliders.find(
+    (box: any) =>
+      box.id.startsWith('terrace-11-left') &&
+      box.centerX - box.halfWidth <= -20 &&
+      box.centerX + box.halfWidth >= -20,
+  );
   expect(northRow).toBeTruthy();
 
   // Square-on into the terrace row at 15 m/s: no yaw spin, bounces back, never penetrates.
@@ -828,7 +853,10 @@ test('chase camera is steady, follows, orbits, looks back, zooms, recentres, and
   await page.waitForTimeout(300);
   const obstructed = await getState(page);
   const outerRow = (await page.evaluate(() => (window as any).__game.getColliders())).find(
-    (box: any) => box.id === 'terrace-11-right',
+    (box: any) =>
+      box.id.startsWith('terrace-11-right') &&
+      box.centerX - box.halfWidth <= 10 &&
+      box.centerX + box.halfWidth >= 10,
   );
   expect(outerRow).toBeTruthy();
   const cameraLocal = toLocal(outerRow, obstructed.camera.position);
@@ -943,7 +971,7 @@ test('window resizing keeps canvas, camera aspect, HUD panels and car framing in
 
   const panelOverlaps = async (): Promise<string[]> =>
     page.evaluate(() => {
-      const selectors = ['.hud__stats', '.hud__cluster'];
+      const selectors = ['.hud__stats', '.hud__cluster', '.hud__minimap'];
       const rects = selectors
         .map((selector) => {
           const el = document.querySelector(selector) as HTMLElement | null;
@@ -1009,6 +1037,262 @@ test('window resizing keeps canvas, camera aspect, HUD panels and car framing in
   expect(restoredScreen.visible).toBe(true);
   expect(Math.abs(restoredScreen.x - 720)).toBeLessThan(25);
   expect(await panelOverlaps()).toEqual([]);
+
+  expect(messages).toEqual([]);
+});
+
+test('curved Crescent boulevard, town square and city landmarks are drivable and detailed', async ({ page }) => {
+  const messages = await openGame(page);
+
+  // Crescent: asphalt on the curved road, raised pavement at its edge, grass in the inner garden.
+  await teleport(page, 0, 55 + 42, { yaw: Math.PI / 2, speed: 0 });
+  let state = await getState(page);
+  expect(state.car.surface).toBe('road');
+  expect(state.car.position.y).toBeCloseTo(state.world.roadY, 3);
+  await page.evaluate(() => window.__game.setCamera(0, 0.18, 10));
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: 'screenshots/16-crescent-road.png' });
+
+  await teleport(page, 41, 62, { yaw: 0, speed: 0 });
+  await page.evaluate(() => window.__game.setCamera(0, 0.35, 12));
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: 'screenshots/17-crescent-mouth.png' });
+
+  // Drive along the curved arc.
+  await teleport(page, 29.7, 84.7, { yaw: 1.9, speed: 10, nitro: 1 });
+  const start = await getState(page);
+  await page.keyboard.down('w');
+  await page.waitForTimeout(700);
+  await page.keyboard.up('w');
+  const moved = await getState(page);
+  expect(moved.car.surface).toBe('road');
+  expect(
+    Math.hypot(moved.car.position.x - start.car.position.x, moved.car.position.z - start.car.position.z),
+  ).toBeGreaterThan(4);
+  expect(Math.abs(moved.car.yaw - start.car.yaw)).toBeLessThan(0.3);
+  await expect(page.locator('[data-surface]')).toHaveText('ROAD');
+
+  // Town square: paved plaza in front of the Town Hall, with RINY LAND mosaic.
+  await teleport(page, 0, 34, { yaw: Math.PI, speed: 0 });
+  await page.evaluate(() => window.__game.setCamera(0, 0.55, 13));
+  await page.waitForTimeout(350);
+  state = await getState(page);
+  expect(state.car.surface).toBe('pavement');
+  expect(state.car.position.y).toBeCloseTo(state.world.roadY, 2);
+  await expect(page.locator('[data-surface]')).toHaveText('PAVEMENT');
+  await page.screenshot({ path: 'screenshots/18-town-square.png' });
+
+  // The Town Hall, city blocks, chapel and Riny Tower are solid obstacles.
+  const colliders = await page.evaluate(() => (window as any).__game.getColliders());
+  const ids = colliders.map((box: any) => box.id);
+  expect(ids.some((id: string) => id.startsWith('town-hall-'))).toBe(true);
+  expect(ids.some((id: string) => id.startsWith('town-hall-tower-'))).toBe(true);
+  expect(ids.some((id: string) => id.startsWith('riny-tower-'))).toBe(true);
+  expect(ids.some((id: string) => id.startsWith('square-west-'))).toBe(true);
+  expect(ids.some((id: string) => id.startsWith('square-east-'))).toBe(true);
+  expect(ids.some((id: string) => id.startsWith('crescent-0-'))).toBe(true);
+  expect(ids.some((id: string) => id.startsWith('chapel-'))).toBe(true);
+  expect(ids.some((id: string) => id.startsWith('bandstand-'))).toBe(true);
+
+  // Drive into the Town Hall front: the car is stopped and pushed out of the plinth.
+  await teleport(page, 0, 22, { yaw: Math.PI, speed: 12, nitro: 1 });
+  await page.waitForTimeout(1400);
+  const hitHall = await getState(page);
+  expect(hitHall.car.collisions).toBeGreaterThanOrEqual(1);
+  expect(hitHall.car.position.z).toBeGreaterThan(8);
+  expect(Math.abs(hitHall.car.speed)).toBeLessThan(5);
+
+  expect(messages).toEqual([]);
+});
+
+test('lamp posts break when the car touches them', async ({ page }) => {
+  const messages = await openGame(page);
+  const before = await getState(page);
+  const lamps = (await page.evaluate(() => (window.__game as any).getColliders())).filter(
+    (box: any) => box.id.startsWith('lamp-'),
+  );
+  expect(lamps.length).toBeGreaterThanOrEqual(90);
+  const lamp = lamps.find(
+    (box: any) => Math.abs(box.centerX - -28) < 1.5 && Math.abs(box.centerZ - 48.56) < 1.5,
+  );
+  expect(lamp).toBeTruthy();
+
+  // Approach along the pavement from the west at 11 m/s.
+  await teleport(page, lamp.centerX - 9, lamp.centerZ, { yaw: Math.PI / 2, speed: 11 });
+  await expect
+    .poll(async () => (await getState(page)).world.brokenLamps, { timeout: 4000 })
+    .toBe(1);
+  const broken = await getState(page);
+  expect(broken.world.vehicleColliderCount).toBe(before.world.vehicleColliderCount - 1);
+  expect(broken.car.collisions).toBeGreaterThanOrEqual(1);
+  const remaining = await page.evaluate(() => (window.__game as any).getColliders());
+  expect(remaining.some((box: any) => box.id === lamp.id)).toBe(false);
+
+  // The fallen lamp no longer blocks the car: reverse and drive through its old spot.
+  await page.waitForTimeout(500);
+  await teleport(page, lamp.centerX - 6, lamp.centerZ, { yaw: Math.PI / 2, speed: 8 });
+  await page.waitForTimeout(1600);
+  const passed = await getState(page);
+  expect(passed.car.position.x).toBeGreaterThan(lamp.centerX + 1);
+  expect(passed.world.brokenLamps).toBe(1);
+
+  await page.evaluate(
+    (args) => {
+      const game = (window as any).__game;
+      game.teleportCar(args.x - 8, args.z - 1.2, { yaw: Math.PI / 2, speed: 0 });
+      game.setCamera(0, 0.42, 7);
+    },
+    { x: lamp.centerX, z: lamp.centerZ },
+  );
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: 'screenshots/19-lamp-broken.png' });
+
+  expect(messages).toEqual([]);
+});
+
+test('expanded city: 4x map, NPC crowd, plants, parks, hospital, schools and minimap', async ({ page }) => {
+  const messages = await openGame(page);
+  const state = await getState(page);
+
+  // Map is 4x the old 118 m radius (236 m) and dense with new districts.
+  expect(state.world.boundaryRadius).toBe(236);
+  expect(state.world.wallRadius).toBeCloseTo(236.35, 2);
+  expect(state.world.treeCount).toBeGreaterThanOrEqual(500);
+  expect(state.world.bushCount).toBeGreaterThanOrEqual(200);
+  expect(state.world.flowerCount).toBeGreaterThanOrEqual(150);
+  expect(state.world.lampCount).toBeGreaterThanOrEqual(190);
+  expect(Object.values(state.world.treeSpecies).filter((n: any) => n > 0).length).toBe(5);
+
+  // 8 NPC types with a 512-colour clothing palette and 100+ distinct colours in use.
+  expect(state.world.npcCount).toBeGreaterThanOrEqual(120);
+  expect(state.world.npcTypes).toBe(8);
+  expect(state.world.clothingPaletteSize).toBe(512);
+  expect(state.world.uniqueClothingColors).toBeGreaterThanOrEqual(100);
+
+  // New landmark colliders exist.
+  const colliders = await page.evaluate(() => (window as any).__game.getColliders());
+  const ids = colliders.map((box: any) => box.id);
+  for (const prefix of [
+    'hospital-',
+    'school-',
+    'academy-',
+    'park-pond-',
+    'park-gazebo-',
+    'park-arch-post-',
+    'ring-',
+    'east-north-',
+  ]) {
+    expect(ids.some((id: string) => id.startsWith(prefix)), `missing collider ${prefix}`).toBe(true);
+  }
+
+  // Minimap is drawn (non-empty pixels) and follows the player.
+  const minimapCheck = async (
+    readPixels: boolean,
+  ): Promise<{ data: string; colored: number; alpha: number }> =>
+    page.evaluate((read) => {
+      const canvas = document.querySelector('[data-minimap]') as HTMLCanvasElement;
+      const ctx = canvas.getContext('2d')!;
+      const data = canvas.toDataURL();
+      let colored = 0;
+      let alpha = 0;
+      if (read) {
+        const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        for (let i = 0; i < pixels.length; i += 4 * 97) {
+          if (pixels[i + 3]! > 0) alpha += 1;
+          if (pixels[i + 3]! > 0 && Math.abs(pixels[i]! - pixels[i + 1]!) + Math.abs(pixels[i + 1]! - pixels[i + 2]!) > 20) {
+            colored += 1;
+          }
+        }
+      }
+      return { data, colored, alpha };
+    }, readPixels);
+  const mapAtSpawn = await minimapCheck(true);
+  expect(mapAtSpawn.alpha).toBeGreaterThan(400);
+  expect(mapAtSpawn.colored).toBeGreaterThan(80);
+
+  // Curved outer ring, avenues and new drives are drivable roads.
+  for (const [x, z] of [
+    [0, -170],
+    [120, -120],
+    [170, 0],
+    [130, 55],
+    [-130, 55],
+    [0, -120],
+    [0, 140],
+    [126, 35],
+    [-118, 35],
+  ] as const) {
+    await teleport(page, x, z, { yaw: 0, speed: 0 });
+    const probe = await getState(page);
+    expect(probe.car.surface, `expected road at ${x},${z}`).toBe('road');
+  }
+  await teleport(page, 0, -170, { yaw: Math.PI / 2, speed: 0 });
+  const mapAtRing = await minimapCheck(false);
+  expect(mapAtRing.data).not.toBe(mapAtSpawn.data);
+
+  // Ring boulevard drive.
+  await teleport(page, 0, -170, { yaw: Math.PI / 2, speed: 12, nitro: 1 });
+  await setCamera(page, 0, 0.22, 11);
+  await page.keyboard.down('w');
+  await page.waitForTimeout(700);
+  await page.keyboard.up('w');
+  const ringDrive = await getState(page);
+  expect(ringDrive.car.surface).toBe('road');
+  expect(ringDrive.car.position.x).toBeGreaterThan(5);
+  await page.screenshot({ path: 'screenshots/20-outer-ring.png' });
+
+  // NPC crowd in the town square (screenshot) and on the streets.
+  await teleport(page, 0, 34, { yaw: Math.PI, speed: 0 });
+  await setCamera(page, 0, 0.5, 13);
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: 'screenshots/21-npcs-town-square.png' });
+
+  // East Avenue with shop signs, blossom trees and city blocks.
+  await teleport(page, 130, 55, { yaw: Math.PI / 2, speed: 0 });
+  await setCamera(page, 0, 0.3, 12);
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: 'screenshots/22-east-avenue.png' });
+
+  // South Avenue between the crescent blocks.
+  await teleport(page, 0, 135, { yaw: 0, speed: 0 });
+  await setCamera(page, 0, 0.3, 12);
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: 'screenshots/23-south-avenue.png' });
+
+  // Hospital front + collision with the hospital building.
+  await teleport(page, 126, 38, { yaw: Math.PI, speed: 0 });
+  await setCamera(page, 0, 0.2, 13);
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: 'screenshots/24-hospital.png' });
+  await teleport(page, 126, 32, { yaw: Math.PI, speed: 12, nitro: 1 });
+  await page.waitForTimeout(1500);
+  const hitHospital = await getState(page);
+  expect(hitHospital.car.collisions).toBeGreaterThanOrEqual(1);
+  expect(hitHospital.car.position.z).toBeGreaterThan(13);
+
+  // School front and sports court.
+  await teleport(page, -118, 38, { yaw: Math.PI, speed: 0 });
+  await setCamera(page, 0, 0.26, 13);
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: 'screenshots/25-school.png' });
+
+  // Academy front.
+  await teleport(page, -26, -144, { yaw: -Math.PI / 2, speed: 0 });
+  await setCamera(page, 0, 0.22, 12);
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: 'screenshots/26-academy.png' });
+
+  // Riny Park: arch sign, pond, gazebo, flowers, varied trees and NPC walkers.
+  await teleport(page, 30, -112, { yaw: -Math.PI / 2, speed: 0 });
+  await setCamera(page, 0, 0.45, 13);
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: 'screenshots/27-riny-park.png' });
+
+  // Outer residential blocks beyond the ring.
+  await teleport(page, 196, 55, { yaw: Math.PI / 2, speed: 0 });
+  await setCamera(page, 0, 0.26, 11);
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: 'screenshots/28-outer-city.png' });
 
   expect(messages).toEqual([]);
 });

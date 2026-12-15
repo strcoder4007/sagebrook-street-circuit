@@ -88,6 +88,11 @@ export class Car {
   impact = 0;
   /** Incoming impact speed (m/s) of the latest collision step, 0 when nothing hit. */
   collisionImpact = 0;
+  /** Collider ids hit during the latest fixed step (reused array). */
+  readonly collisionIds: string[] = [];
+  /** Pre-impact planar velocity of the latest step (used to aim falling props). */
+  incomingVelocityX = 0;
+  incomingVelocityZ = 0;
   collisions = 0;
   longitudinalAccel = 0;
   lateralAccel = 0;
@@ -154,6 +159,9 @@ export class Car {
     this.drifting = false;
     this.impact = 0;
     this.collisionImpact = 0;
+    this.collisionIds.length = 0;
+    this.incomingVelocityX = 0;
+    this.incomingVelocityZ = 0;
     this.collisions = 0;
     this.distance = 0;
     this.time = 0;
@@ -187,6 +195,7 @@ export class Car {
     this.copyVisual(this.previousVisual, this.currentVisual);
     this.impact = Math.max(0, this.impact - dt * 3.4);
     this.collisionImpact = 0;
+    this.collisionIds.length = 0;
 
     const prevLong = this.speed;
     const absSpeed = Math.abs(prevLong);
@@ -306,6 +315,8 @@ export class Car {
       else this.nitroTank = Math.min(1, this.nitroTank + dt / cfg.nitroRechargeSeconds);
     }
 
+    this.incomingVelocityX = this.velocityX;
+    this.incomingVelocityZ = this.velocityZ;
     const k = this.kinematics;
     k.x = this.position.x;
     k.z = this.position.z;
@@ -330,6 +341,7 @@ export class Car {
     if (this.collisionResponse.hit) {
       this.collisions += this.collisionResponse.hits;
       this.collisionImpact = this.collisionResponse.impactSpeed;
+      for (const id of this.collisionResponse.hitIds) this.collisionIds.push(id);
       this.impact = Math.max(
         this.impact,
         clamp(this.collisionResponse.impactSpeed / 12, 0.12, 1),

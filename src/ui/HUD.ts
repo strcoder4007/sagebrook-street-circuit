@@ -1,4 +1,5 @@
 import { clamp } from '../utils/MathUtils';
+import { Minimap, type MinimapData } from './Minimap';
 
 export type HudOverlayKind = 'none' | 'paused';
 
@@ -17,6 +18,7 @@ export interface HudState {
   drifting: boolean;
   /** Compass heading in degrees, 0 = north (-Z), 90 = east (+X). */
   headingDeg: number;
+  yaw: number;
   x: number;
   z: number;
   surface: 'road' | 'pavement' | 'grass';
@@ -47,6 +49,7 @@ export class HUD {
   private readonly overlay: HTMLElement;
   private readonly overlayTitle: HTMLElement;
   private readonly overlayHint: HTMLElement;
+  private readonly minimap: Minimap;
 
   private lastGaugeOffset = -1;
   private lastSpeed = '';
@@ -60,11 +63,14 @@ export class HUD {
   private lastSurface = '';
   private lastOverlayKey = '';
 
-  constructor(root: HTMLElement) {
+  constructor(root: HTMLElement, minimapData: MinimapData) {
     this.root = root;
     this.root.innerHTML = `
       <div class="hud__boost" data-boost aria-hidden="true"></div>
       <div class="hud">
+        <div class="hud__minimap" aria-label="Minimap">
+          <canvas data-minimap width="512" height="512"></canvas>
+        </div>
         <div class="hud__stats" aria-label="Live counters">
           <div class="hud__stat"><span data-fps>--</span><small>FPS</small></div>
           <div class="hud__stat"><span data-heading>090&deg;</span><small>HDG</small></div>
@@ -121,11 +127,14 @@ export class HUD {
     this.overlay = this.require('[data-overlay]');
     this.overlayTitle = this.require('[data-overlay-title]');
     this.overlayHint = this.require('[data-overlay-hint]');
+    this.minimap = new Minimap(this.require('[data-minimap]') as HTMLCanvasElement, minimapData);
     this.gaugeArc.style.strokeDasharray = `${GAUGE_ARC_LENGTH}`;
     this.gaugeArc.style.strokeDashoffset = `${GAUGE_ARC_LENGTH}`;
   }
 
   update(state: HudState): void {
+    this.minimap.update(state.x, state.z, state.yaw);
+
     const speed = String(Math.round(state.speedKmh));
     if (speed !== this.lastSpeed) {
       this.lastSpeed = speed;
@@ -200,6 +209,7 @@ export class HUD {
   }
 
   dispose(): void {
+    this.minimap.dispose();
     document.body.classList.remove('pointer-locked');
     this.root.innerHTML = '';
   }

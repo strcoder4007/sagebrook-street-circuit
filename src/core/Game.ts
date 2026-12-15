@@ -87,7 +87,16 @@ export interface GameDebugState {
     terraceRows: number;
     townhouseUnits: number;
     treeCount: number;
+    bushCount: number;
+    flowerCount: number;
+    treeSpecies: Record<string, number>;
     parkedCarCount: number;
+    lampCount: number;
+    brokenLamps: number;
+    npcCount: number;
+    npcTypes: number;
+    uniqueClothingColors: number;
+    clothingPaletteSize: number;
     cameraColliderCount: number;
     vehicleColliderCount: number;
     terrainHeightAtCar: number;
@@ -168,7 +177,7 @@ export class Game {
 
     this.controller = new CarController(this.input);
     this.audio = new GameAudio();
-    this.hud = new HUD(hudRoot);
+    this.hud = new HUD(hudRoot, this.world.getMinimapData());
 
     this.loop = new GameLoop(
       { fixedUpdate: this.fixedUpdate, render: this.renderFrame },
@@ -259,10 +268,18 @@ export class Game {
       this.world.boundaryRadius,
     );
     // Only real impacts make a sound; leaning on a wall does not re-trigger it.
+    if (this.car.collisionIds.length > 0) {
+      this.world.onCarCollisions(
+        this.car.collisionIds,
+        this.car.incomingVelocityX,
+        this.car.incomingVelocityZ,
+      );
+    }
     if (this.car.collisionImpact > 1.2 && this.crashCooldown <= 0) {
       this.audio.playCrash(clamp(this.car.collisionImpact / 12, 0.25, 1));
       this.crashCooldown = 0.22;
     }
+    this.world.fixedUpdate(dt);
     this.input.endFixedStep();
   };
 
@@ -323,6 +340,7 @@ export class Game {
       nitroActive: this.car.nitroActive,
       drifting: this.car.drifting,
       headingDeg: this.headingDegrees(this.car.yaw),
+      yaw: this.car.yaw,
       x: this.focusPoint.x,
       z: this.focusPoint.z,
       surface: this.car.surface,
@@ -400,7 +418,16 @@ export class Game {
         terraceRows: world.rows.length,
         townhouseUnits: world.townhouseUnits,
         treeCount: world.streetscape.treeCount,
+        bushCount: world.streetscape.bushCount,
+        flowerCount: world.streetscape.flowerCount,
+        treeSpecies: { ...world.streetscape.speciesCounts },
         parkedCarCount: world.streetscape.parkedCarCount,
+        lampCount: world.lampCount,
+        brokenLamps: world.brokenLampCount,
+        npcCount: world.npcCount,
+        npcTypes: 8,
+        uniqueClothingColors: world.uniqueClothingColors,
+        clothingPaletteSize: world.clothingPaletteSize,
         cameraColliderCount: world.collisionWorld.getBoxes().length,
         vehicleColliderCount: world.vehicleColliders.length,
         terrainHeightAtCar: world.terrain.getHeightAt(car.position.x, car.position.z),

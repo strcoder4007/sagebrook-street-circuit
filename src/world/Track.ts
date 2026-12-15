@@ -14,11 +14,31 @@ import {
 } from 'three';
 import { CONFIG } from '../config.ts';
 import { clamp } from '../utils/MathUtils.ts';
+import {
+  CRESCENT,
+  CRESCENT_CORRIDOR_HALF,
+  CRESCENT_MOUTHS,
+  CRESCENT_PAVE_TRIM,
+  EXTRA_ARCS,
+  EXTRA_STRAIGHTS,
+  NORTH_PAVEMENT_CUTS,
+  OUTER_RING,
+  PAVED_PLAZAS,
+  SOUTH_PAVEMENT_CUTS,
+  TOWN_SQUARE,
+  createCrescentDistance,
+  crescentDistanceAt,
+  distanceToArc,
+  distanceToSegment,
+  inTownSquare,
+  type CrescentDistance,
+} from './Layout.ts';
 import type { Terrain } from './Terrain.ts';
 
 /**
- * Riny Land's grid streets in clockwise order. Every street is horizontal or
- * vertical (London-style grid), with the main avenue starting at START_LINE.
+ * Riny Land's traditional town grid in clockwise order. Every street is
+ * horizontal or vertical; the curved Crescent boulevard and the paved Town
+ * Square are generated alongside it by the same surface system.
  */
 export const STREET_CORNERS: readonly (readonly [number, number])[] = [
   [70, 55],
@@ -115,6 +135,11 @@ interface TrackSegment {
   cumulative: number;
 }
 
+interface Interval {
+  from: number;
+  to: number;
+}
+
 const COLOR_ASPHALT_EDGE = new Color(0x44474b);
 const COLOR_ASPHALT_MID = new Color(0x4c4f53);
 const COLOR_ASPHALT_CENTER = new Color(0x525559);
@@ -180,7 +205,6 @@ function createPavingTexture(): CanvasTexture | null {
       seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
       return seed / 4294967296;
     };
-    // Two rows of offset slabs with subtle per-slab tone variation.
     const slabH = 32;
     const slabW = 64;
     for (let row = 0; row < 4; row++) {
@@ -213,10 +237,14 @@ function createPavingTexture(): CanvasTexture | null {
 }
 
 /**
- * Orthogonal 12-street grid with detailed asphalt, slab-patterned pavements,
- * double yellow lines, zebra crossings, centre dashes and manhole covers.
- * The car is free to leave the asphalt: this class only supplies the street
- * surface queries used for ride height, off-road drag and the minimap-free HUD.
+ * Riny Land road network:
+ * - an orthogonal 12-street town grid with correctly trimmed pavements and
+ *   corner aprons at every junction (no pavement overflowing onto junctions),
+ * - the curved southern Crescent boulevard (sweeping semicircle road with
+ *   pavements, kerbs, double yellow lines and centre dashes),
+ * - the Town Square and its entrance promenade (paved pedestrian surface).
+ * The car is free to leave the asphalt: this class only supplies the surface
+ * queries used for ride height, off-road drag and the HUD surface counter.
  */
 export class Track {
   readonly group = new Group();
@@ -229,6 +257,7 @@ export class Track {
 
   private readonly segments: TrackSegment[] = [];
   private readonly surfacePoint = createTrackPoint();
+  private readonly crescentPointData: CrescentDistance = createCrescentDistance();
   private tarmacTexture: CanvasTexture | null = null;
   private pavingTexture: CanvasTexture | null = null;
 
@@ -325,21 +354,149 @@ export class Track {
     return this.surfacePoint.distance;
   }
 
-  /** Road, pavement or grass at a world point plus the corresponding ride height. */
+  /** Distance from a point to the curved Crescent road centerline. */
+  distanceToCrescent(x: number, z: number): number {
+    crescentDistanceAt(x, z, this.crescentPointData);
+    return this.crescentPointData.distance;
+  }
+
+  /**
+   * Signed clearance from the nearest paved surface (road, pavement, plaza).
+   * Positive = off paving, negative = inside paving. Trees/props use this.
+   */
+  pavedClearance(x: number, z: number): number {
+    this.closestPoint(x, z, this.surfacePoint);
+    const gridHalf =
+      CONFIG.track.halfWidth + CONFIG.track.kerbWidth + CONFIG.track.sidewalkWidth;
+    let clearance = this.surfacePoint.distance - gridHalf;
+    const crescentClear = this.distanceToCrescent(x, z) - CRESCENT_CORRIDOR_HALF;
+    if (crescentClear < clearance) clearance = crescentClear;
+    // Town square rectangle (with the entrance strip) is paved too.
+    const inMainSquare =
+      x >= TOWN_SQUARE.minX &&
+      x <= TOWN_SQUARE.maxX &&
+      z >= TOWN_SQUARE.minZ &&
+      z <= TOWN_SQUARE.maxZ;
+    const inEntrance =
+      Math.abs(x) <= TOWN_SQUARE.entranceHalfWidth &&
+      z > TOWN_SQUARE.maxZ &&
+      z <= TOWN_SQUARE.entranceMaxZ;
+    if (inMainSquare || inEntrance) {
+      const plazaClear = -1.5;
+      if (plazaClear < clearance) clearance = plazaClear;
+    }
+    for (let i = 0; i < PAVED_PLAZAS.length; i++) {
+      const plaza = PAVED_PLAZAS[i]!;
+      if (x >= plaza.minX && x <= plaza.maxX && z >= plaza.minZ && z <= plaza.maxZ) {
+        clearance = Math.min(clearance, -1.2);
+      }
+    }
+    for (let i = 0; i < EXTRA_STRAIGHTS.length; i++) {
+      const road = EXTRA_STRAIGHTS[i]!;
+      const d = distanceToSegment(x, z, road.ax, road.az, road.bx, road.bz).distance;
+      const clear = d - (road.halfWidth + road.kerbWidth + road.sidewalkWidth);
+      if (clear < clearance) clearance = clear;
+    }
+    for (let i = 0; i < EXTRA_ARCS.length; i++) {
+      const arc = EXTRA_ARCS[i]!;
+      const clear =
+        distanceToArc(x, z, arc) - (arc.halfWidth + arc.kerbWidth + arc.sidewalkWidth);
+      if (clear < clearance) clearance = clear;
+    }
+    // Paved mouth aprons flanking the crescent entrances.
+    const outerArcR = CRESCENT.radius + CRESCENT_CORRIDOR_HALF;
+    const innerArcR = CRESCENT.radius - CRESCENT_CORRIDOR_HALF;
+    for (const mouth of CRESCENT_MOUTHS) {
+      if (Math.abs(x) <= Math.abs(mouth.x) + mouth.half + 0.4 && z >= 55 && z <= 71.2) {
+        const dz = z - 55;
+        const arcOuterX = Math.sqrt(Math.max(0, outerArcR * outerArcR - dz * dz));
+        const arcInnerX = Math.sqrt(Math.max(0, innerArcR * innerArcR - dz * dz));
+        const rowEdge = Math.abs(mouth.x) - mouth.half;
+        const inOuter = Math.abs(x) >= arcOuterX - 0.2;
+        const inInner = Math.abs(x) >= rowEdge - 0.2 && Math.abs(x) <= arcInnerX + 0.2;
+        if (inOuter || inInner) {
+          const apronClear = -1.2;
+          if (apronClear < clearance) clearance = apronClear;
+        }
+      }
+    }
+    return clearance;
+  }
+
+  /** Road, pavement/plaza or grass at a world point plus the matching ride height. */
   surfaceInfoAt(x: number, z: number, out: SurfaceInfo): void {
+    let surface: SurfaceKind = 'grass';
+    let height = this.groundY;
+
     this.closestPoint(x, z, this.surfacePoint);
     const corridorHalf =
       CONFIG.track.halfWidth + CONFIG.track.kerbWidth + CONFIG.track.sidewalkWidth;
     if (this.surfacePoint.distance <= CONFIG.track.halfWidth) {
-      out.surface = 'road';
-      out.height = this.roadY;
+      surface = 'road';
+      height = this.roadY;
     } else if (this.surfacePoint.distance <= corridorHalf) {
-      out.surface = 'pavement';
-      out.height = this.sidewalkY;
-    } else {
-      out.surface = 'grass';
-      out.height = this.groundY;
+      surface = 'pavement';
+      height = this.sidewalkY;
     }
+
+    if (surface === 'grass' && inTownSquare(x, z)) {
+      surface = 'pavement';
+      height = this.sidewalkY;
+    }
+    if (surface === 'grass') {
+      for (let i = 0; i < PAVED_PLAZAS.length; i++) {
+        const plaza = PAVED_PLAZAS[i]!;
+        if (x >= plaza.minX && x <= plaza.maxX && z >= plaza.minZ && z <= plaza.maxZ) {
+          surface = 'pavement';
+          height = this.sidewalkY;
+          break;
+        }
+      }
+    }
+
+    crescentDistanceAt(x, z, this.crescentPointData);
+    if (this.crescentPointData.distance <= CRESCENT.halfWidth) {
+      surface = 'road';
+      height = this.roadY;
+    } else if (
+      this.crescentPointData.distance <= CRESCENT_CORRIDOR_HALF &&
+      surface !== 'road'
+    ) {
+      surface = 'pavement';
+      height = this.sidewalkY;
+    }
+
+    for (let i = 0; i < EXTRA_STRAIGHTS.length; i++) {
+      const road = EXTRA_STRAIGHTS[i]!;
+      const d = distanceToSegment(x, z, road.ax, road.az, road.bx, road.bz).distance;
+      if (d <= road.halfWidth) {
+        surface = 'road';
+        height = this.roadY;
+      } else if (
+        d <= road.halfWidth + road.kerbWidth + road.sidewalkWidth &&
+        surface !== 'road'
+      ) {
+        surface = 'pavement';
+        height = this.sidewalkY;
+      }
+    }
+    for (let i = 0; i < EXTRA_ARCS.length; i++) {
+      const arc = EXTRA_ARCS[i]!;
+      const d = distanceToArc(x, z, arc);
+      if (d <= arc.halfWidth) {
+        surface = 'road';
+        height = this.roadY;
+      } else if (
+        d <= arc.halfWidth + arc.kerbWidth + arc.sidewalkWidth &&
+        surface !== 'road'
+      ) {
+        surface = 'pavement';
+        height = this.sidewalkY;
+      }
+    }
+
+    out.surface = surface;
+    out.height = height;
   }
 
   dispose(): void {
@@ -421,7 +578,9 @@ export class Track {
     const kerb = CONFIG.track.kerbWidth;
     const sidewalk = CONFIG.track.sidewalkWidth;
     const sidewalkWidth = kerb + sidewalk;
-    const edgeLift = (edgeIndex: number): number => (edgeIndex % 5) * 0.0016;
+    // Tiny lift stays below the road layer so pavements can never cover asphalt.
+    const edgeLift = (edgeIndex: number): number => (edgeIndex % 5) * 0.00015;
+    const paveBaseY = this.roadY - 0.004;
     const lift = CONFIG.track.markingLift;
 
     this.tarmacTexture = createTarmacTexture();
@@ -542,6 +701,205 @@ export class Track {
       );
     }
 
+    // ---- Crescent boulevard asphalt (curved semicircle road) ---------------
+    const crescentSegments = 96;
+    const arcPoint = (angle: number, radial: number): [number, number] => [
+      CRESCENT.cx + Math.cos(angle) * radial,
+      CRESCENT.cz + Math.sin(angle) * radial,
+    ];
+    // Slightly raised so it wins depth where it meets the south street asphalt.
+    const crescentY = this.roadY + 0.0007;
+    const arcPointAt = (cx: number, cz: number, angle: number, radial: number): [number, number] => [
+      cx + Math.cos(angle) * radial,
+      cz + Math.sin(angle) * radial,
+    ];
+    const pushArcQuad = (
+      positions: number[],
+      colors: number[] | null,
+      uvs: number[] | null,
+      a0: number,
+      a1: number,
+      rA: number,
+      rB: number,
+      y: number,
+      color: Color,
+      uvScale: number,
+      cx: number = CRESCENT.cx,
+      cz: number = CRESCENT.cz,
+    ): void => {
+      const [x0, z0] = arcPointAt(cx, cz, a0, rA);
+      const [x1, z1] = arcPointAt(cx, cz, a1, rA);
+      const [x2, z2] = arcPointAt(cx, cz, a0, rB);
+      const [x3, z3] = arcPointAt(cx, cz, a1, rB);
+      // (inner-start, inner-end, outer-start) winds +Y for increasing angle.
+      positions.push(
+        x0, y, z0, x1, y, z1, x2, y, z2,
+        x1, y, z1, x3, y, z3, x2, y, z2,
+      );
+      if (colors) {
+        for (let v = 0; v < 6; v++) colors.push(color.r, color.g, color.b);
+      }
+      if (uvs) {
+        for (const [x, z] of [
+          [x0, z0], [x1, z1], [x2, z2],
+          [x1, z1], [x3, z3], [x2, z2],
+        ]) {
+          uvs.push(x / uvScale, z / uvScale);
+        }
+      }
+    };
+    const addArcBand = (
+      positions: number[],
+      colors: number[] | null,
+      uvs: number[] | null,
+      uvScale: number,
+      rA: number,
+      rB: number,
+      aStart: number,
+      aEnd: number,
+      segments: number,
+      y: number,
+      color: Color,
+      seed: number,
+      variance: number,
+      cx: number = CRESCENT.cx,
+      cz: number = CRESCENT.cz,
+    ): void => {
+      for (let i = 0; i < segments; i++) {
+        const a0 = aStart + ((aEnd - aStart) * i) / segments;
+        const a1 = aStart + ((aEnd - aStart) * (i + 1)) / segments;
+        const tint = 1 + variance * (hash01(seed * 17.1 + i * 3.7) * 2 - 1);
+        pushArcQuad(
+          positions, colors, uvs,
+          a0, a1, rA, rB, y,
+          color.clone().multiplyScalar(tint), uvScale,
+          cx, cz,
+        );
+      }
+    };
+
+    for (let band = 0; band < roadBands.length - 1; band++) {
+      addArcBand(
+        roadPositions, roadColors, roadUvs, 3.2,
+        CRESCENT.radius + roadBands[band]![0] * CRESCENT.halfWidth,
+        CRESCENT.radius + roadBands[band + 1]![0] * CRESCENT.halfWidth,
+        CRESCENT.startAngle, CRESCENT.endAngle, crescentSegments,
+        crescentY, roadBands[band]![1], band + 1, 0.024,
+      );
+    }
+
+    // ---- Extra road network: radial avenues, drives and the outer ring ------
+    const ringRoadY = this.roadY + 0.0013;
+    const extraStraightY = this.roadY + 0.0019;
+    const extraPaveY = paveBaseY + 0.0008;
+
+    // NOTE: pushQuad's winding assumes (b-a) x (c-a) has +Y; compute orientation
+    // per call below by checking the sign for each road direction.
+    const addRoadStrip = (
+      positions: number[],
+      colors: number[] | null,
+      uvs: number[] | null,
+      uvScale: number,
+      def: (typeof EXTRA_STRAIGHTS)[number],
+      from: number,
+      to: number,
+      latA: number,
+      latB: number,
+      y: number,
+      color: Color,
+      seed: number,
+      variance: number,
+    ): void => {
+      const dx = def.bx - def.ax;
+      const dz = def.bz - def.az;
+      const len = Math.hypot(dx, dz);
+      const dirX = dx / len;
+      const dirZ = dz / len;
+      const rightX = -dirZ;
+      const rightZ = dirX;
+      const pt = (along: number, lat: number): [number, number] => [
+        def.ax + dirX * along + rightX * lat,
+        def.az + dirZ * along + rightZ * lat,
+      ];
+      const [ax, az] = pt(from, latA);
+      const [bx, bz] = pt(from, latB);
+      const [cx, cz] = pt(to, latA);
+      const [dx2, dz2] = pt(to, latB);
+      const tint = 1 + variance * (hash01(seed * 23.7) * 2 - 1);
+      // Ensure upward winding: (b-a) x (c-a) y-component must be positive.
+      const crossY = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
+      const tinted = color.clone().multiplyScalar(tint);
+      if (crossY >= 0) {
+        pushQuad(positions, colors, uvs, ax, az, bx, bz, cx, cz, dx2, dz2, y, tinted, uvScale);
+      } else {
+        pushQuad(positions, colors, uvs, bx, bz, ax, az, dx2, dz2, cx, cz, y, tinted, uvScale);
+      }
+    };
+
+    for (const def of EXTRA_STRAIGHTS) {
+      const len = Math.hypot(def.bx - def.ax, def.bz - def.az);
+      const hwE = def.halfWidth;
+      for (let band = 0; band < roadBands.length - 1; band++) {
+        addRoadStrip(
+          roadPositions, roadColors, roadUvs, 3.2, def, 0, len,
+          roadBands[band]![0] * hwE, roadBands[band + 1]![0] * hwE,
+          extraStraightY, roadBands[band]![1], band + 1, 0.022,
+        );
+      }
+      for (const side of [-1, 1] as const) {
+        const kerbA = Math.min(side * hwE, side * (hwE + def.kerbWidth));
+        const kerbB = Math.max(side * hwE, side * (hwE + def.kerbWidth));
+        const walkA = Math.min(side * (hwE + def.kerbWidth), side * (hwE + def.kerbWidth + def.sidewalkWidth));
+        const walkB = Math.max(side * (hwE + def.kerbWidth), side * (hwE + def.kerbWidth + def.sidewalkWidth));
+        addRoadStrip(
+          pavementPositions, pavementColors, pavementUvs, 2.2, def, 0, len,
+          kerbA, kerbB, extraPaveY, COLOR_KERB, side * 5 + 1, 0.015,
+        );
+        addRoadStrip(
+          pavementPositions, pavementColors, pavementUvs, 2.2, def, 0, len,
+          walkA, walkB, extraPaveY, COLOR_SIDEWALK, side * 5 + 2, 0.022,
+        );
+      }
+    }
+
+    // Outer ring boulevard.
+    for (const arc of EXTRA_ARCS) {
+      const segs = 180;
+      const hwA = arc.halfWidth;
+      for (let band = 0; band < roadBands.length - 1; band++) {
+        addArcBand(
+          roadPositions, roadColors, roadUvs, 3.2,
+          arc.radius + roadBands[band]![0] * hwA,
+          arc.radius + roadBands[band + 1]![0] * hwA,
+          arc.startAngle, arc.endAngle, segs,
+          ringRoadY, roadBands[band]![1], band + 11, 0.022,
+          arc.cx, arc.cz,
+        );
+      }
+      for (const side of [-1, 1] as const) {
+        const kerbR0 = Math.min(arc.radius + side * hwA, arc.radius + side * (hwA + arc.kerbWidth));
+        const kerbR1 = Math.max(arc.radius + side * hwA, arc.radius + side * (hwA + arc.kerbWidth));
+        const walkR0 = Math.min(
+          arc.radius + side * (hwA + arc.kerbWidth),
+          arc.radius + side * (hwA + arc.kerbWidth + arc.sidewalkWidth),
+        );
+        const walkR1 = Math.max(
+          arc.radius + side * (hwA + arc.kerbWidth),
+          arc.radius + side * (hwA + arc.kerbWidth + arc.sidewalkWidth),
+        );
+        addArcBand(
+          pavementPositions, pavementColors, pavementUvs, 2.2,
+          kerbR0, kerbR1, arc.startAngle, arc.endAngle, 150,
+          extraPaveY, COLOR_KERB, side * 7 + 1, 0.015, arc.cx, arc.cz,
+        );
+        addArcBand(
+          pavementPositions, pavementColors, pavementUvs, 2.2,
+          walkR0, walkR1, arc.startAngle, arc.endAngle, 150,
+          extraPaveY, COLOR_SIDEWALK, side * 7 + 2, 0.022, arc.cx, arc.cz,
+        );
+      }
+    }
+
     const roadGeometry = new BufferGeometry();
     roadGeometry.setAttribute('position', new BufferAttribute(new Float32Array(roadPositions), 3));
     roadGeometry.setAttribute('color', new BufferAttribute(new Float32Array(roadColors), 3));
@@ -555,78 +913,325 @@ export class Track {
       flatShading: true,
     });
     const road = new Mesh(roadGeometry, roadMaterial);
-    road.name = 'GridAsphalt';
+    road.name = 'Roads';
     road.receiveShadow = true;
     road.matrixAutoUpdate = false;
     this.group.add(road);
 
-    // ---- Kerbs and paving-slab pavements on both sides of every street ------
+    // ---- Kerbs and paving-slab pavements ------------------------------------
+    // Pavement strips stop one half-width short of every junction so they never
+    // cross the perpendicular carriageway; the four outer corners get L-shaped
+    // apron slabs that wrap around the junction pad.
+    const intervalsFor = (edge: StreetEdge, side: -1 | 1): Interval[] => {
+      let intervals: Interval[] = [{ from: hw, to: edge.length - hw }];
+      if (edge.index === 11 && side === 1) {
+        for (const cut of SOUTH_PAVEMENT_CUTS) {
+          const cutFrom = cut.x + 70 - cut.half;
+          const cutTo = cut.x + 70 + cut.half;
+          const next: Interval[] = [];
+          for (const interval of intervals) {
+            if (cutTo <= interval.from || cutFrom >= interval.to) {
+              next.push(interval);
+              continue;
+            }
+            if (cutFrom > interval.from) next.push({ from: interval.from, to: cutFrom });
+            if (cutTo < interval.to) next.push({ from: cutTo, to: interval.to });
+          }
+          intervals = next;
+        }
+      }
+      return intervals;
+    };
+
     for (const edge of this.edges) {
       const liftY = edgeLift(edge.index);
-      for (const side of [-1, 1]) {
+      for (const side of [-1, 1] as const) {
         const kerbA = Math.min(side * hw, side * (hw + kerb));
         const kerbB = Math.max(side * hw, side * (hw + kerb));
-        addStrip(
-          pavementPositions, pavementColors, pavementUvs, 2.2,
-          edge, 0, edge.length, kerbA, kerbB,
-          this.sidewalkY + liftY, COLOR_KERB, edge.index * 2 + (side > 0 ? 1 : 0), 0.016,
-        );
         const walkA = Math.min(side * (hw + kerb), side * (hw + sidewalkWidth));
         const walkB = Math.max(side * (hw + kerb), side * (hw + sidewalkWidth));
-        addStrip(
-          pavementPositions, pavementColors, pavementUvs, 2.2,
-          edge, 0, edge.length, walkA, walkB,
-          this.sidewalkY + liftY, COLOR_SIDEWALK, edge.index * 2 + (side > 0 ? 2 : 3), 0.025,
-        );
-      }
-    }
-
-    // ---- Kerb risers -------------------------------------------------------
-    const pushRiser = (x1: number, z1: number, x2: number, z2: number, top: number): void => {
-      riserPositions.push(
-        x1, this.roadY, z1, x2, this.roadY, z2, x1, top, z1,
-        x2, this.roadY, z2, x2, top, z2, x1, top, z1,
-      );
-    };
-    for (const edge of this.edges) {
-      const top = this.sidewalkY + edgeLift(edge.index);
-      for (const side of [-1, 1]) {
-        const [x1, z1] = offsetPoint(edge, hw, side * hw);
-        const [x2, z2] = offsetPoint(edge, edge.length - hw, side * hw);
-        pushRiser(x1, z1, x2, z2, top);
-      }
-    }
-    for (const [vx, vz] of joints) {
-      pushRiser(vx - hw, vz - hw, vx + hw, vz - hw, this.sidewalkY);
-      pushRiser(vx + hw, vz - hw, vx + hw, vz + hw, this.sidewalkY);
-      pushRiser(vx + hw, vz + hw, vx - hw, vz + hw, this.sidewalkY);
-      pushRiser(vx - hw, vz + hw, vx - hw, vz - hw, this.sidewalkY);
-    }
-
-    // ---- Road markings: double yellow lines, centre dashes, zebra crossings, manholes
-    const lineWidth = 0.075;
-    const lineCenters = [hw - 0.48, hw - 0.63];
-    for (const edge of this.edges) {
-      for (const center of lineCenters) {
-        for (const side of [-1, 1]) {
-          const a = side * center - lineWidth / 2;
-          const b = side * center + lineWidth / 2;
+        for (const interval of intervalsFor(edge, side)) {
+          if (interval.to - interval.from < 0.05) continue;
           addStrip(
-            markingPositions, markingColors, null, 1,
-            edge, hw + 0.55, edge.length - hw - 0.55,
-            Math.min(a, b), Math.max(a, b),
-            this.roadY + lift, COLOR_YELLOW, side > 0 ? 5 : 6, 0.035,
+            pavementPositions, pavementColors, pavementUvs, 2.2,
+            edge, interval.from, interval.to, kerbA, kerbB,
+            paveBaseY + liftY, COLOR_KERB, edge.index * 2 + (side > 0 ? 1 : 0), 0.016,
+          );
+          addStrip(
+            pavementPositions, pavementColors, pavementUvs, 2.2,
+            edge, interval.from, interval.to, walkA, walkB,
+            paveBaseY + liftY, COLOR_SIDEWALK, edge.index * 2 + (side > 0 ? 2 : 3), 0.025,
           );
         }
       }
     }
 
-    // Broken white centre line on the two long avenues and the central cross streets.
+    // Outer corner aprons at every 90° junction (axis-aligned world rects).
+    const addGroundRect = (
+      minX: number,
+      maxX: number,
+      minZ: number,
+      maxZ: number,
+      y: number,
+      color: Color,
+      seed: number,
+    ): void => {
+      const tint = 1 + 0.02 * (hash01(seed * 12.3) * 2 - 1);
+      pushQuad(
+        pavementPositions, pavementColors, pavementUvs,
+        minX, maxZ, maxX, maxZ, minX, minZ, maxX, minZ,
+        y, color.clone().multiplyScalar(tint), 2.2,
+      );
+    };
+    const pavedWidth = kerb + sidewalk;
+    for (let i = 0; i < this.edges.length; i++) {
+      const incoming = this.edges[i]!;
+      const outgoing = this.edges[(i + 1) % this.edges.length]!;
+      const cx = incoming.bx;
+      const cz = incoming.bz;
+      // Closed sides of the junction pad: +incoming direction, -outgoing direction.
+      const aX = incoming.dirX;
+      const aZ = incoming.dirZ;
+      const bX = -outgoing.dirX;
+      const bZ = -outgoing.dirZ;
+      const cornerY = paveBaseY + edgeLift(incoming.index);
+      // Apron band along the a side and along the b side (world-axis aligned).
+      const corners: Array<[number, number]> = [];
+      const addCornerQuad = (aMin: number, aMax: number, bMin: number, bMax: number, seed: number): void => {
+        const pts: Array<[number, number]> = [];
+        for (const a of [aMin, aMax]) {
+          for (const b of [bMin, bMax]) {
+            pts.push([cx + aX * a + bX * b, cz + aZ * a + bZ * b]);
+          }
+        }
+        let minX = Infinity;
+        let maxX = -Infinity;
+        let minZ = Infinity;
+        let maxZ = -Infinity;
+        for (const [x, z] of pts) {
+          minX = Math.min(minX, x);
+          maxX = Math.max(maxX, x);
+          minZ = Math.min(minZ, z);
+          maxZ = Math.max(maxZ, z);
+        }
+        corners.push(pts[0]!);
+        addGroundRect(minX, maxX, minZ, maxZ, cornerY + 0.0008, COLOR_SIDEWALK, seed);
+      };
+      // South/outer strip of the pad corner, then the side strip next to it.
+      addCornerQuad(-hw, hw + pavedWidth, hw, hw + pavedWidth, i * 2 + 1);
+      addCornerQuad(hw, hw + pavedWidth, -hw, hw, i * 2 + 2);
+      // Kerb line along the apron edge facing the pad is only needed on closed sides.
+      const jointY = paveBaseY + 0.001 + edgeLift(incoming.index);
+      const pA0x = cx + aX * hw - bX * hw;
+      const pA0z = cz + aZ * hw - bZ * hw;
+      const pA1x = cx + aX * hw + bX * hw;
+      const pA1z = cz + aZ * hw + bZ * hw;
+      const pB0x = cx - aX * hw + bX * hw;
+      const pB0z = cz - aZ * hw + bZ * hw;
+      const pB1x = cx + aX * hw + bX * hw;
+      const pB1z = cz + aZ * hw + bZ * hw;
+      riserPositions.push(
+        pA0x, this.roadY, pA0z, pA1x, this.roadY, pA1z, pA0x, jointY, pA0z,
+        pA1x, this.roadY, pA1z, pA1x, jointY, pA1z, pA0x, jointY, pA0z,
+        pB0x, this.roadY, pB0z, pB1x, this.roadY, pB1z, pB0x, jointY, pB0z,
+        pB1x, this.roadY, pB1z, pB1x, jointY, pB1z, pB0x, jointY, pB0z,
+      );
+    }
+
+    // ---- Kerb risers along straight street edges (trimmed like pavements) ----
+    const pushRiser = (x1: number, z1: number, x2: number, z2: number, top: number): void => {
+      riserPositions.push(
+        x1, this.roadY - 0.003, z1, x2, this.roadY - 0.003, z2, x1, top, z1,
+        x2, this.roadY - 0.003, z2, x2, top, z2, x1, top, z1,
+      );
+    };
+    for (const edge of this.edges) {
+      const top = paveBaseY + 0.001 + edgeLift(edge.index);
+      for (const side of [-1, 1] as const) {
+        for (const interval of intervalsFor(edge, side)) {
+          if (interval.to - interval.from < 0.05) continue;
+          const [x1, z1] = offsetPoint(edge, interval.from, side * hw);
+          const [x2, z2] = offsetPoint(edge, interval.to, side * hw);
+          pushRiser(x1, z1, x2, z2, top);
+        }
+      }
+    }
+
+    // ---- Crescent pavements, kerbs and risers --------------------------------
+    const paveStart = CRESCENT_PAVE_TRIM;
+    const paveEnd = Math.PI - CRESCENT_PAVE_TRIM;
+    const crescentPaveSegments = 84;
+    const paveY = paveBaseY + 0.0012;
+    const cHw = CRESCENT.halfWidth;
+    const cKerb = CRESCENT.kerbWidth;
+    const cWalk = CRESCENT.sidewalkWidth;
+    for (const side of [-1, 1] as const) {
+      const kerbR0 = Math.min(
+        CRESCENT.radius + side * cHw,
+        CRESCENT.radius + side * (cHw + cKerb),
+      );
+      const kerbR1 = Math.max(
+        CRESCENT.radius + side * cHw,
+        CRESCENT.radius + side * (cHw + cKerb),
+      );
+      const walkR0 = Math.min(
+        CRESCENT.radius + side * (cHw + cKerb),
+        CRESCENT.radius + side * (cHw + cKerb + cWalk),
+      );
+      const walkR1 = Math.max(
+        CRESCENT.radius + side * (cHw + cKerb),
+        CRESCENT.radius + side * (cHw + cKerb + cWalk),
+      );
+      addArcBand(
+        pavementPositions, pavementColors, pavementUvs, 2.2,
+        kerbR0, kerbR1, paveStart, paveEnd, crescentPaveSegments,
+        paveY, COLOR_KERB, side * 3 + 1, 0.016,
+      );
+      addArcBand(
+        pavementPositions, pavementColors, pavementUvs, 2.2,
+        walkR0, walkR1, paveStart, paveEnd, crescentPaveSegments,
+        paveY, COLOR_SIDEWALK, side * 3 + 2, 0.025,
+      );
+      // Kerb riser along the crescent road edge.
+      const roadEdgeR = CRESCENT.radius + side * cHw;
+      for (let i = 0; i < crescentPaveSegments; i++) {
+        const a0 = paveStart + ((paveEnd - paveStart) * i) / crescentPaveSegments;
+        const a1 = paveStart + ((paveEnd - paveStart) * (i + 1)) / crescentPaveSegments;
+        const [x0, z0] = arcPoint(a0, roadEdgeR);
+        const [x1, z1] = arcPoint(a1, roadEdgeR);
+        riserPositions.push(
+          x0, this.roadY, z0, x1, this.roadY, z1, x0, paveY, z0,
+          x1, this.roadY, z1, x1, paveY, z1, x0, paveY, z0,
+        );
+      }
+    }
+
+    // Paved mouth aprons filling the curved wedges between the crescent's outer
+    // pavement and the south street pavement / terrace gap on both sides.
+    const outerArcR = CRESCENT.radius + cHw + cKerb + cWalk;
+    for (const mouth of [
+      { x: 41, half: 10.6 },
+      { x: -41, half: 10.6 },
+    ]) {
+      const outerX = Math.abs(mouth.x) + mouth.half;
+      const sign = Math.sign(mouth.x);
+      const steps = 10;
+      const z0 = 55 + hw;
+      const z1 = 55 + 16.2;
+      for (let i = 0; i < steps; i++) {
+        const za = z0 + ((z1 - z0) * i) / steps;
+        const zb = z0 + ((z1 - z0) * (i + 1)) / steps;
+        const innerA = Math.sqrt(Math.max(0, outerArcR * outerArcR - (za - 55) * (za - 55)));
+        const innerB = Math.sqrt(Math.max(0, outerArcR * outerArcR - (zb - 55) * (zb - 55)));
+        // a/b are the start edge (east/west), c/d the end edge (toward south).
+        const ax = sign > 0 ? outerX : -innerA;
+        const bx = sign > 0 ? innerA : -outerX;
+        const cx = sign > 0 ? outerX : -innerB;
+        const dx = sign > 0 ? innerB : -outerX;
+        pushQuad(
+          pavementPositions, pavementColors, pavementUvs,
+          ax, za, bx, za, cx, zb, dx, zb,
+          paveY + 0.0004, COLOR_SIDEWALK.clone().multiplyScalar(1.02), 2.2,
+        );
+      }
+      // Kerb riser along the south street edge beside the mouth apron.
+      const edgeInner = Math.sqrt(Math.max(0, outerArcR * outerArcR - hw * hw));
+      const rx0 = sign > 0 ? edgeInner : -outerX;
+      const rx1 = sign > 0 ? outerX : -edgeInner;
+      pushRiser(rx0, z0, rx1, z0, paveY + 0.0004);
+    }
+
+    // Inner mouth aprons: fill the garden-side wedge between the inner curved
+    // pavement and the terrace plot edge on each side of both crescent mouths.
+    const innerArcR = CRESCENT.radius - CRESCENT_CORRIDOR_HALF;
+    for (const mouth of CRESCENT_MOUTHS) {
+      const sign = Math.sign(mouth.x);
+      const rowEdge = Math.abs(mouth.x) - mouth.half;
+      const steps = 10;
+      const z0 = 55 + hw;
+      const z1 = 55 + 16.2;
+      for (let i = 0; i < steps; i++) {
+        const za = z0 + ((z1 - z0) * i) / steps;
+        const zb = z0 + ((z1 - z0) * (i + 1)) / steps;
+        const innerA = Math.max(rowEdge, Math.sqrt(Math.max(0, innerArcR * innerArcR - (za - 55) * (za - 55))));
+        const innerB = Math.max(rowEdge, Math.sqrt(Math.max(0, innerArcR * innerArcR - (zb - 55) * (zb - 55))));
+        if (innerA <= rowEdge + 0.02 && innerB <= rowEdge + 0.02) continue;
+        // a/b at the start edge (east/west), c/d at the end edge (toward south).
+        const ax = sign > 0 ? innerA : -rowEdge;
+        const bx = sign > 0 ? rowEdge : -innerA;
+        const cx = sign > 0 ? innerB : -rowEdge;
+        const dx = sign > 0 ? rowEdge : -innerB;
+        pushQuad(
+          pavementPositions, pavementColors, pavementUvs,
+          ax, za, bx, za, cx, zb, dx, zb,
+          paveY + 0.0002, COLOR_SIDEWALK.clone().multiplyScalar(0.985), 2.2,
+        );
+      }
+    }
+
+    // ---- Road markings: double yellow lines, centre dashes, zebra crossings, manholes
+    const lineWidth = 0.075;
+    const lineCenters = [hw - 0.48, hw - 0.63];
+    const subtractCut = (intervals: Interval[], cutFrom: number, cutTo: number): Interval[] => {
+      const next: Interval[] = [];
+      for (const interval of intervals) {
+        if (cutTo <= interval.from || cutFrom >= interval.to) {
+          next.push(interval);
+          continue;
+        }
+        if (cutFrom > interval.from) next.push({ from: interval.from, to: cutFrom });
+        if (cutTo < interval.to) next.push({ from: cutTo, to: interval.to });
+      }
+      return next;
+    };
+    const edgeMarkingCuts = (edge: StreetEdge): Array<[number, number]> => {
+      const cuts: Array<[number, number]> = [];
+      if (edge.index === 11) {
+        for (const cut of SOUTH_PAVEMENT_CUTS) {
+          cuts.push([cut.x + 70 - cut.half, cut.x + 70 + cut.half]);
+        }
+      } else if (edge.index === 5) {
+        for (const cut of NORTH_PAVEMENT_CUTS) {
+          cuts.push([80 - cut.x - cut.half, 80 - cut.x + cut.half]);
+        }
+      }
+      return cuts;
+    };
+    const markingIntervals = (edge: StreetEdge): Interval[] => {
+      let intervals: Interval[] = [{ from: hw + 0.55, to: edge.length - hw - 0.55 }];
+      for (const [cutFrom, cutTo] of edgeMarkingCuts(edge)) {
+        intervals = subtractCut(intervals, cutFrom, cutTo);
+      }
+      return intervals;
+    };
+    for (const edge of this.edges) {
+      for (const center of lineCenters) {
+        for (const side of [-1, 1]) {
+          const a = side * center - lineWidth / 2;
+          const b = side * center + lineWidth / 2;
+          for (const interval of markingIntervals(edge)) {
+            addStrip(
+              markingPositions, markingColors, null, 1,
+              edge, interval.from, interval.to,
+              Math.min(a, b), Math.max(a, b),
+              this.roadY + lift, COLOR_YELLOW, side > 0 ? 5 : 6, 0.035,
+            );
+          }
+        }
+      }
+    }
+
+    // Broken white centre line on the two long avenues and central cross streets.
     for (const edge of this.edges) {
       if (edge.length < 50) continue;
       const from = hw + 6;
       const to = edge.length - hw - 6;
       for (let u = from; u + 3 <= to; u += 8) {
+        let blocked = false;
+        for (const [cutFrom, cutTo] of edgeMarkingCuts(edge)) {
+          if (u + 3 > cutFrom && u < cutTo) blocked = true;
+        }
+        if (blocked) continue;
         addStrip(
           markingPositions, markingColors, null, 1,
           edge, u, u + 3, -0.065, 0.065,
@@ -663,6 +1268,146 @@ export class Track {
       );
     }
 
+    // Crescent markings: double yellow lines near both kerbs + white centre dashes.
+    const yellowTrim = Math.asin((hw + 0.35) / (CRESCENT.radius - cHw + 0.7));
+    const cLineCenters = [cHw - 0.48, cHw - 0.63];
+    for (const center of cLineCenters) {
+      for (const side of [-1, 1]) {
+        const a = side * center - lineWidth / 2;
+        const b = side * center + lineWidth / 2;
+        const rA = CRESCENT.radius + Math.min(a, b);
+        const rB = CRESCENT.radius + Math.max(a, b);
+        const gap = 0.17;
+        addArcBand(
+          markingPositions, markingColors, null, 1,
+          rA, rB, yellowTrim, Math.PI / 2 - gap, 38,
+          this.roadY + lift, COLOR_YELLOW, side > 0 ? 5 : 6, 0.03,
+        );
+        addArcBand(
+          markingPositions, markingColors, null, 1,
+          rA, rB, Math.PI / 2 + gap, Math.PI - yellowTrim, 38,
+          this.roadY + lift, COLOR_YELLOW, side > 0 ? 5 : 6, 0.03,
+        );
+      }
+    }
+    const cDashAngle = 3 / CRESCENT.radius;
+    const cGapAngle = 5 / CRESCENT.radius;
+    const cDashTrim = Math.asin((hw + 2.5) / CRESCENT.radius);
+    for (let a = cDashTrim; a + cDashAngle < Math.PI - cDashTrim; a += cDashAngle + cGapAngle) {
+      if (Math.abs(a + cDashAngle / 2 - Math.PI / 2) < 0.2) continue;
+      pushArcQuad(
+        markingPositions, markingColors, null,
+        a, a + cDashAngle, CRESCENT.radius - 0.065, CRESCENT.radius + 0.065,
+        this.roadY + lift + 0.001, COLOR_ROAD_WHITE, 1,
+      );
+    }
+
+    // ---- Outer ring & avenue markings ----------------------------------------
+    const ringBlockedCenters = [
+      Math.PI / 2,
+      (Math.PI * 3) / 2,
+      Math.asin(55 / OUTER_RING.radius),
+      Math.PI - Math.asin(55 / OUTER_RING.radius),
+    ];
+    const ringMargin = 0.075;
+    let ringAllowed: Interval[] = [{ from: 0, to: Math.PI * 2 }];
+    for (const center of ringBlockedCenters) {
+      for (const shift of [-Math.PI * 2, 0, Math.PI * 2]) {
+        ringAllowed = subtractCut(ringAllowed, center + shift - ringMargin, center + shift + ringMargin);
+      }
+    }
+    const rHw = OUTER_RING.halfWidth;
+    for (const center of [rHw - 0.48, rHw - 0.63]) {
+      for (const side of [-1, 1]) {
+        const rA = OUTER_RING.radius + side * center - lineWidth / 2;
+        const rB = OUTER_RING.radius + side * center + lineWidth / 2;
+        for (const interval of ringAllowed) {
+          const segs = Math.max(1, Math.ceil(((interval.to - interval.from) * OUTER_RING.radius) / 3));
+          addArcBand(
+            markingPositions, markingColors, null, 1,
+            Math.min(rA, rB), Math.max(rA, rB), interval.from, interval.to, segs,
+            this.roadY + lift, COLOR_YELLOW, side > 0 ? 5 : 6, 0.03,
+            OUTER_RING.cx, OUTER_RING.cz,
+          );
+        }
+      }
+    }
+    const rDashAngle = 3.5 / OUTER_RING.radius;
+    const rGapAngle = 5.5 / OUTER_RING.radius;
+    for (const interval of ringAllowed) {
+      for (let a = interval.from; a + rDashAngle <= interval.to; a += rDashAngle + rGapAngle) {
+        pushArcQuad(
+          markingPositions, markingColors, null,
+          a, a + rDashAngle,
+          OUTER_RING.radius - 0.075, OUTER_RING.radius + 0.075,
+          this.roadY + lift + 0.001, COLOR_ROAD_WHITE, 1,
+          OUTER_RING.cx, OUTER_RING.cz,
+        );
+      }
+    }
+
+    // Radial avenues: double yellow lines and centre dashes with junctions cut out.
+    for (const def of EXTRA_STRAIGHTS) {
+      if (!def.id.startsWith('avenue-')) continue;
+      const dx = def.bx - def.ax;
+      const dz = def.bz - def.az;
+      const len = Math.hypot(dx, dz);
+      const dirX = dx / len;
+      const dirZ = dz / len;
+      const rightX = -dirZ;
+      const rightZ = dirX;
+      let allowed: Interval[] = [{ from: 9, to: len - 8 }];
+      // Ring crossing.
+      const fx = def.ax;
+      const fz = def.az;
+      const aCoef = 1;
+      const bCoef = 2 * (fx * dirX + fz * dirZ);
+      const cCoef = fx * fx + fz * fz - OUTER_RING.radius * OUTER_RING.radius;
+      const disc = bCoef * bCoef - 4 * aCoef * cCoef;
+      if (disc > 0) {
+        const root = Math.sqrt(disc);
+        for (const t of [(-bCoef - root) / 2, (-bCoef + root) / 2]) {
+          if (t > 0 && t < len) allowed = subtractCut(allowed, t - 10, t + 10);
+        }
+      }
+      // Driveways meeting this avenue.
+      for (const drive of EXTRA_STRAIGHTS) {
+        if (!drive.id.startsWith('drive-')) continue;
+        const px = drive.ax - def.ax;
+        const pz = drive.az - def.az;
+        const along = px * dirX + pz * dirZ;
+        const lateral = px * rightX + pz * rightZ;
+        if (Math.abs(lateral) < 1.2 && along > 0 && along < len) {
+          allowed = subtractCut(allowed, along - 8, along + 8);
+        }
+      }
+      const aHw = def.halfWidth;
+      for (const center of [aHw - 0.48, aHw - 0.63]) {
+        for (const side of [-1, 1]) {
+          const a = side * center - lineWidth / 2;
+          const b = side * center + lineWidth / 2;
+          for (const interval of allowed) {
+            addRoadStrip(
+              markingPositions, markingColors, null, 1, def, interval.from, interval.to,
+              Math.min(a, b), Math.max(a, b),
+              this.roadY + lift, COLOR_YELLOW, side > 0 ? 5 : 6, 0.03,
+            );
+          }
+        }
+      }
+      for (let u = 10; u + 3 <= len - 9; u += 8) {
+        let inAllowed = false;
+        for (const interval of allowed) {
+          if (u >= interval.from && u + 3 <= interval.to) inAllowed = true;
+        }
+        if (!inAllowed) continue;
+        addRoadStrip(
+          markingPositions, markingColors, null, 1, def, u, u + 3, -0.065, 0.065,
+          this.roadY + lift + 0.001, COLOR_ROAD_WHITE, 41, 0.03,
+        );
+      }
+    }
+
     // Circular cast-iron manhole covers (triangle fans, counter-clockwise from above).
     const pushDisc = (
       cx: number, cz: number, radius: number, segments: number, y: number, color: Color,
@@ -674,7 +1419,6 @@ export class Track {
         const z0 = cz + Math.sin(a0) * radius;
         const x1 = cx + Math.cos(a1) * radius;
         const z1 = cz + Math.sin(a1) * radius;
-        // (next, centre, current) has +Y winding.
         markingPositions.push(x1, y, z1, cx, y, cz, x0, y, z0);
         for (let v = 0; v < 3; v++) markingColors.push(color.r, color.g, color.b);
       }
@@ -693,10 +1437,20 @@ export class Track {
         const [x, z] = offsetPoint(edge, along, lateral);
         const tint = 1 + 0.08 * (hash01(manholeIndex * 13.3) * 2 - 1);
         pushDisc(x, z, 0.36, 8, this.roadY + lift + 0.0015, COLOR_MANHOLE.clone().multiplyScalar(tint));
-        // Concentric inner ring detail.
         pushDisc(x, z, 0.17, 8, this.roadY + lift + 0.0025, COLOR_MANHOLE.clone().multiplyScalar(tint * 1.22));
         manholeIndex++;
       }
+    }
+    for (const [angle, radial, scale] of [
+      [0.75, 0, 1],
+      [1.75, -1.5, 0.9],
+      [2.45, 1.4, 1.05],
+    ] as const) {
+      const [x, z] = arcPoint(angle, CRESCENT.radius + radial);
+      const tint = 1 + 0.07 * (hash01(manholeIndex * 9.1) * 2 - 1);
+      pushDisc(x, z, 0.36 * scale, 8, crescentY + lift + 0.0015, COLOR_MANHOLE.clone().multiplyScalar(tint));
+      pushDisc(x, z, 0.17 * scale, 8, crescentY + lift + 0.0025, COLOR_MANHOLE.clone().multiplyScalar(tint * 1.22));
+      manholeIndex++;
     }
 
     const makeMesh = (

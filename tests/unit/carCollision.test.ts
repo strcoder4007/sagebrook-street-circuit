@@ -35,6 +35,7 @@ test('an overlapping car is pushed out of a static box and registers a hit', () 
 
   assert.equal(out.hit, true);
   assert.ok(out.hits >= 1);
+  assert.ok(out.hitIds.includes('wall'));
   assert.ok(out.impactSpeed > 5, `impact speed ${out.impactSpeed}`);
   assert.ok(car.z + HALF_LENGTH <= 4.0 + 1e-3, `car pushed back to z=${car.z}`);
   assert.ok(car.vz < 0, 'normal velocity reflected away from the wall');
@@ -91,6 +92,7 @@ test('the circular boundary contains every corner of the car', () => {
   resolveCarCollisions(car, HALF_WIDTH, HALF_LENGTH, [], radius, tuning, out);
 
   assert.equal(out.hit, true);
+  assert.ok(out.hitIds.includes('map-boundary'));
   assert.ok(car.vx < 0, 'inward velocity after hitting the boundary');
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {

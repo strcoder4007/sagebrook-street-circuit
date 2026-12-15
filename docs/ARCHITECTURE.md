@@ -1,6 +1,6 @@
 # Architecture
 
-Riny Land is a single-page Three.js game composed of small systems that each own one concern. Vehicle physics, input, camera, HUD, audio, world generation and collision queries communicate through small data contracts and can change independently.
+Riny Land is a single-page Three.js open-world driving game composed of small systems that each own one concern. Vehicle physics, input, camera, HUD (including the minimap), audio, world generation, breakable lamps, NPCs and collision queries communicate through small data contracts and can change independently.
 
 ## System map
 
@@ -8,7 +8,7 @@ Riny Land is a single-page Three.js game composed of small systems that each own
 InputManager ──► CarController ──► CarControls
                                      │
                                      ▼
-World (Terrain, Track, Terraces, Streetscape) ──► Track.surfaceInfoAt / vehicleColliders / boundaryRadius
+World (Terrain, Track, Terraces, CityDistrict, Streetscape, BreakableLamps, NPCs) ──► surfaceInfoAt / vehicleColliders / boundaryRadius
                                      │
                                      ▼
 Game.fixedUpdate ──► Car.fixedUpdate ──► carCollision.resolveCarCollisions (pure)
@@ -16,6 +16,7 @@ Game.fixedUpdate ──► Car.fixedUpdate ──► carCollision.resolveCarColl
        │                     └─► impact / collisionImpact ──► GameAudio.playCrash
        │
 Game.renderFrame ──► Car.syncModel(alpha, frameDt) ──► CarModel.applyState
+       ├──► Minimap.update(x, z, yaw) (via HUD)
        ├──► ThirdPersonCamera.update(..., CollisionQuery)
        ├──► World.updateEnvironment / GameAudio.update
        ├──► Renderer.render
@@ -33,7 +34,9 @@ Game.renderFrame ──► Car.syncModel(alpha, frameDt) ──► CarModel.appl
 3. `P` toggles pause. While paused, the simulation freezes and only HUD rendering continues (with a `PAUSED` card).
 4. `CarController.update()` merges keyboard/gamepad into `CarControls`.
 5. `Car.fixedUpdate(dt, controls, track, vehicleColliders, boundaryRadius)` runs.
-6. If `car.collisionImpact > 1.2 m/s` and a 0.22 s cooldown elapsed, `GameAudio.playCrash(...)` fires.
+6. `world.onCarCollisions(car.collisionIds, incomingVelocity)` breaks any hit lamp and removes its collider.
+7. If `car.collisionImpact > 1.2 m/s` and a 0.22 s cooldown elapsed, `GameAudio.playCrash(...)` fires.
+8. `world.fixedUpdate(dt)` advances falling lamps and walking NPCs.
 
 `Game.renderFrame(frameDt, alpha)`:
 
@@ -42,7 +45,7 @@ Game.renderFrame ──► Car.syncModel(alpha, frameDt) ──► CarModel.appl
 3. Interpolated car position feeds camera pivot, environment follow point and HUD position.
 4. `ThirdPersonCamera.update(...)` runs with speed, nitro, look-back, `car.impact`, `world.collisionWorld`.
 5. `GameAudio.update(...)` gets speed/throttle/lateral slip/nitro/off-road state.
-6. `Renderer.render(...)`, then `HUD.update(buildHudState())`.
+6. `Renderer.render(...)`, then `HUD.update(buildHudState())`, which also calls `Minimap.update(x, z, yaw)`.
 
 There is no countdown, race clock, lap tracker, ranking, rival, finish overlay or `localStorage` best-lap persistence. `src/race/` and `src/car/Rival.ts` were removed.
 
@@ -82,8 +85,12 @@ At the start of each fixed step `previousVisual` copies `currentVisual`; at the 
 ## Collisions (`src/physics/carCollision.ts`, `src/world/World.ts`, `src/world/Streetscape.ts`)
 
 `World.vehicleColliders` is assembled from:
-- the 22 terrace row boxes (same boxes used for camera obstruction),
-- every prop registered by `Streetscape`: lamp posts, tree trunks, benches, bins, post boxes, bollards, the bus shelter and sign, gateway posts, the welcome board and 7 parked cars.
+- the 26 terrace row segment boxes (same boxes used for camera obstruction),
+- every `CityDistrict` collider: Town Hall, clock tower, Riny Tower, square apartments, Crescent blocks + chapel, bandstand, fountain, planters, hospital, school, academy, Riny Park pond/gazebo/arch posts and 40+ outer city blocks,
+- `Streetscape` props: 520 tree trunks, benches, bins, post boxes, bollards, bus shelter/sign, gateway posts, welcome board, 7 parked cars,
+- 205 breakable lamp colliders (removed individually when broken).
+
+The resolver also collects `hitIds` (collider ids that produced an impulse) so the world can react (lamp breakage).
 
 `resolveCarCollisions(kinematics, halfWidth=1.02, halfLength=2.72, boxes, boundaryRadius=118, tuning, out)` is a pure function (no Three.js/DOM) unit-tested in Node:
 
@@ -93,11 +100,52 @@ At the start of each fixed step `previousVisual` copies `currentVisual`; at the 
 4. `applyImpact`: if velocity is moving into the obstacle (`v·n < 0`), normal speed is reflected with restitution 0.18, tangential speed loses `min(frictionMax, impact × tangentialFriction)` (capped 28%), and yaw gets `cross(r, n) × impact × yawFactor` (0.011), clamped per hit to 0.17 rad and per step to ~1.35× that. The impact sound uses the incoming normal speed (`impactSpeed`).
 5. Up to 3 passes for overlapping boxes and multiple corners.
 
-The circular map boundary is enforced analytically per pass: all four car corners are tested against `boundaryRadius`; the worst escaping corner defines the inward normal, the car is pushed in along it, and the same impulse/yaw-kick response applies. The visible stone wall sits just outside the analytic boundary (radius 118.35 m). `World` registers no proxy box for the boundary.
+The circular map boundary is enforced analytically per pass: all four car corners are tested against `boundaryRadius`; the worst escaping corner defines the inward normal, the car is pushed in along it, and the same impulse/yaw-kick response applies. The visible stone wall sits just outside the analytic boundary (radius 236.35 m; 168 wall segments + 48 pillars). `World` registers no proxy box for the boundary.
 
 `Game` debounces crash audio: only impacts over 1.2 m/s with a 0.22 s cooldown call `GameAudio.playCrash`; leaning on a wall only produces sub-1 m/s contact.
 
 ## World (`src/world/`)
+
+### Layout and road network (`Layout.ts`, `Track.ts`)
+
+The map is 4× the original area (boundary 236 m, flat town pad 248 m, terrain 920 m / 240 segments, fog 86–330 m). `Layout.ts` defines every road and zone as pure data:
+- **Old-town grid:** 12 axis-aligned streets (`STREET_CORNERS`, 710 m loop), with `ROW_GAPS` carving openings for the town square entrance, two Crescent mouths and North Avenue, plus `SOUTH_PAVEMENT_CUTS` / `NORTH_PAVEMENT_CUTS` for markings.
+- **Crescent boulevard:** semicircular road centred (0,55), radius 42, half-width 4.9, with trimmed curved pavements, double yellow lines, centre dashes, manholes, mouth aprons and 7 outer blocks (chapel at slot 2, slot 3 left open for South Avenue).
+- **Outer Ring boulevard:** full circle centred origin, radius 170, half-width 6.2, sidewalk 3.0, 180 road segments; markings skip around the four avenue crossings.
+- **Radial avenues + drives:** East/West avenues along z=55 from ±75.8 to ±216; North/South avenues along x=0; hospital drive (x=125), school drive (x=-118), academy drive (z=-144), park drive (z=-112). Each is a straight `EXTRA_STRAIGHTS` definition rendered as asphalt bands + pavements + yellow/centre markings with junction cuts.
+- **Surface queries:** `surfaceInfoAt` checks grid closest point, Town Square, the crescent arc, all extra straight roads and arcs; any road wins over pavement. `pavedClearance` returns signed distance to the nearest paved surface for scatter avoidance, including mouth aprons and paved plaza forecourts.
+- **Junction fix & layering:** all pavements sit at `roadY - 0.004` (+tiny per-edge lift) while roads layer from `roadY` to `+0.0019` and markings at `+0.008`; grid pavements are trimmed to `[hw, L-hw]` with L-shaped outer corner apron quads and only closed-side kerb risers. This fixes the old green corners (downward pad winding) and the footpath overflowing across junctions/crescent mouths.
+
+### Landmarks and districts (`CityBuildings.ts`)
+
+`CityDistrict` builds merged static meshes, colliders and reserved zones:
+- **Town Square:** 1024×848 paving canvas with RINY LAND mosaic + compass medallion, fountain, four planter trees, entrance promenade; Town Hall (columns, pediment, clock tower with 4 clock faces, `RINY LAND TOWN HALL` frieze, steps) and clock-tower collider.
+- **Riny Tower:** glass/steel skyscraper (~79 m) with podium, mullions, setbacks, crown, antenna and rooftop `RINY LAND` signs on three faces.
+- **Square apartments:** four 5–6 storey blocks with balconies and signs (`RINY LAND CAFE/BOOKS/HOTEL/BAKERY`).
+- **Crescent blocks & chapel:** 6 shopfront blocks around the ring plus the brick chapel with tall spire and `RINY LAND CHAPEL` plaque; bandstand in Crescent Gardens with `RINY LAND GARDENS` sign and flower beds.
+- **Hospital** at (126, 3): white/teal 6-storey block, glazing ribbons, red accents, entrance canopy, `H` emblem, `RINY LAND HOSPITAL` sign, emergency wing, helipad, paving forecourt.
+- **School** at (-120, 3): brick two-storey school with central gable/bellcote, clock, `RINY LAND SCHOOL` sign, paved forecourt and green sports court.
+- **Academy** at (-49, -144): 3-storey cream/glass college facing its drive with `RINY LAND ACADEMY` sign and forecourt.
+- **Riny Park:** pond with stone rim and tiered fountain, gazebo, paths, flower beds and `RINY LAND PARK` arch sign.
+- **Outer city blocks:** 10 East + 10 West avenue blocks, 16 North/South avenue blocks, 8 inward-facing ring blocks — mixed 4–7 storey walls, cornices, window grids, balconies, roofs and 7 rotating shop signs.
+
+### Nature and streetscape (`Streetscape.ts`)
+
+- **Trees:** target 520, max radius 216 (leaves a clean 20 m boundary lawn so the camera never clips trees at the wall). Five species: plane (~238), oak (~93), conifer (~55), blossom (~92), birch (~42), with trunks, root flares, branches, layered leaf blobs or stacked cones, plus avenue and ring street trees set into pavements. Each tree has a trunk collider.
+- **Bushes & flowers:** 230 flowering bushes (2–3 blobs + flower heads) and 170 low flower clusters (stems + blooms) scattered across grass, respecting paving/reserved zones.
+- **Props:** benches, bins, pillar boxes, bollards, bus shelter + sign, 7 parked cars, RINY LAND gateway arch, welcome board, 168-segment stone boundary wall with 48 pillars. All merged by material.
+
+### Breakable lamps (`BreakableLamps.ts`)
+
+205 lamp sites along grid streets, Crescent, avenues/drives, ring and forecourts/parks. Bodies are merged into one shared geometry and rendered with two `InstancedMesh` (iron body + glass lantern), each lamp having a `lamp-<n>` OBB collider. On hit, `World.onCarCollisions` splices the collider out, picks the car's pre-impact velocity as the topple direction, and the instance rotates about a base pivot with gravity + a small bounce in `fixedUpdate(dt)` until settled.
+
+### NPCs (`NPCs.ts`)
+
+Eight types — commuter, shopper, jogger, student, tourist, worker, elder, gardener — built from box/cylinder/sphere parts merged into two geometries per type: white-vertex outfit parts (tinted per instance with `InstancedMesh.setColorAt`) and vertex-coloured body/skin/accessory parts. Clothing colours come from a generated 512-colour HSL palette; ~150 NPCs walk route polylines covering grid pavements, Crescent, Town Square, central park, avenues, drives, ring sidewalks, Riny Park and forecourts, with ping-pong/loop motion, bob/sway animation and mid-stride limb poses. Total cost: 16 draw calls, updated in fixed steps.
+
+## Road network, old sections
+
+
 
 - **Terrain** (`Terrain.ts`): one low-poly height-field mesh (700 m square, 170 segments) sampling `getHeightAt(x, z)`. A single flat town pad (radius 126 m, blend 32 m) keeps the entire playable circle at `baseTerrainHeight(0, 0)`, so the car rides the track surface heights. The same height sampler drives camera ground clearance.
 - **Track** (`Track.ts`): 12 axis-aligned street edges between `STREET_CORNERS` (710 m loop, clockwise), plus the mid-street `START_LINE` joint at `(0, 55)`. Builds one merged mesh for asphalt strips (5 shaded bands with a tarmac-noise canvas texture), square junction pads, kerbs, sidewalk strips (slab-pattern canvas texture), and risers, plus a separate markings mesh: double yellow lines, broken white centre lines on streets ≥ 50 m, zebra crossings + stop bars before each junction, and 8-sided cast-iron manholes with inner rings. Junction pad winding is `(west-south, east-south, west-north, east-north)` → up-facing; the previous green-corner bug came from downward-facing pad quads that were back-face culled and revealed the grass terrain underneath. `surfaceInfoAt` classifies road (≤ 5.8 m), pavement (≤ 8.62 m) and grass, returning `roadY`/`sidewalkY`/`groundY`. `closestPoint`/`distanceToCenterline`/`frameAt` are still used for prop scattering and placement and camera-agnostic references in tests; the car is **not** constrained to the road.
@@ -131,11 +179,15 @@ The HUD does not display "Riny Land" or controls by design; the name lives in th
 
 Fully procedural Web Audio, created lazily on the first keydown/pointerdown gesture (autoplay-safe). `AudioState` = speed ratio, throttle, lateral slip speed, nitro active, paused, off-road. Graph: two detuned oscillators through low-pass for the engine; looped deterministic noise buffer through bandpass tyre layer (lateral slip > 1.2 m/s), highpass nitrous layer and low bandpass off-road surface rumble; master gain. `playCrash(intensity)` builds a one-shot lowpass noise crunch + low sine thud scaled by impact intensity. `M` toggles `muted`; `dispose()` removes listeners and closes the context. No race chimes or beeps exist.
 
+## Minimap (`src/ui/Minimap.ts`)
+
+Circular 512×512 canvas in the HUD bottom-left. The static city is painted once to an offscreen bitmap (green belt, parks, pond, plaza, sidewalks halo + asphalt + dashed centre hints for grid/crescent/ring/avenues, building footprints coloured by landmark id, `H/S/A/P/T` markers, border ring and compass N) and blitted each update, followed by the orange player arrow rotated to match car yaw. Redraws are skipped when the car moved <0.08 m and yaw changed <0.02 rad. Layout constants are imported directly; building data comes from `World.getMinimapData()`.
+
 ## Rendering and performance (`src/core/Renderer.ts`, `SceneManager.ts`)
 
 - High quality: devicePixelRatio capped at 2, antialiasing on, shadow map 2048², PCFSoft shadows, sun shadow reach 74 m.
 - `?quality=low`: pixel ratio capped at 1, MSAA off, shadow map 1024².
-- Static merging: terraces (1 mesh per material), streetscape props (1 mesh per material), car body (merged separately from wheels/flames). Current scene is roughly 309 draw calls, ~228k triangles.
+- Static merging: terraces (1 mesh per material), streetscape props (1 mesh per material), car body (merged separately from wheels/flames). Current full-city scene is roughly 530 draw calls, ~1.46M triangles at 60 FPS in test Chrome (instanced lamps/NPCs, merged city/terrace/streetscape geometry, cached minimap bitmap).
 - No post-processing; `#app::after` adds a lightweight CSS vignette. No `backdrop-filter` blurs over the canvas.
 
 ## Debug API (`window.__game`, DEV only)
@@ -145,4 +197,4 @@ Attached in `src/main.ts` only when `import.meta.env.DEV`. `GameDebugState` (see
 ## Testing
 
 - Unit tests (Node native TS strip): `driveMath.test.ts`, `carCollision.test.ts`, `surface.test.ts`. Files imported by Node tests must keep explicit `.ts` extensions.
-- E2E (`tests/game.spec.ts`, Playwright/Chrome, 1440×900, one worker): 13 tests covering load/HUD cleanliness/draw budget, free roam grass + HUD counters, pedals/acceleration/coast/brake priority, 100–0 braking + reverse, nitrous gating/boost/recharge/empty, Space drift vs handbrake, square + oblique collisions + boundary containment, pause/reset/mute, full camera suite + pointer lock, stall clamp, responsive resize, quality low, WebGL fallback. Console `error`/`warning` fails any test except the fallback test. Screenshots are written to `screenshots/`.
+- E2E (`tests/game.spec.ts`, Playwright/Chrome, 1440×900, one worker): 16 tests covering load/HUD/minimap/draw budget, free roam grass + HUD counters, pedals/acceleration/coast/brake priority, 100–0 braking + reverse, nitrous gating/boost/recharge/empty, Space drift vs handbrake, square + oblique collisions + boundary containment at 236 m, pause/reset/mute, full camera suite + pointer lock, stall clamp, responsive resize (minimap/stats/cluster non-overlap), Crescent/town square/landmarks, breakable lamps, expanded city tour (NPC crowd, plants, hospital/school/academy/Riny Park/ring/avenues/outer blocks/minimap pixels), quality low, WebGL fallback. Console `error`/`warning` fails any test except the fallback test. 28 verification screenshots are written to the git-ignored `screenshots/` folder.

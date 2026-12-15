@@ -46,9 +46,44 @@ test('surfaceInfoAt classifies road, pavement and grass with matching heights', 
   assert.equal(info.surface, 'pavement');
   assert.equal(info.height, track.sidewalkY);
 
-  track.surfaceInfoAt(0, START_LINE.z - 16, info);
+  track.surfaceInfoAt(0, -10, info);
   assert.equal(info.surface, 'grass');
   assert.equal(info.height, track.groundY);
+
+  // The curved Crescent boulevard is asphalt with pavements on both sides.
+  track.surfaceInfoAt(0, 55 + 42, info);
+  assert.equal(info.surface, 'road');
+  assert.equal(info.height, track.roadY);
+  const paveX = Math.cos(0.5) * (42 + 6.0);
+  const paveZ = 55 + Math.sin(0.5) * (42 + 6.0);
+  track.surfaceInfoAt(paveX, paveZ, info);
+  assert.equal(info.surface, 'pavement');
+  assert.equal(info.height, track.sidewalkY);
+  track.surfaceInfoAt(0, 55 + 15, info);
+  assert.equal(info.surface, 'grass');
+
+  // The town square and its entrance promenade are paved.
+  track.surfaceInfoAt(-10, 25, info);
+  assert.equal(info.surface, 'pavement');
+  track.surfaceInfoAt(0, 44, info);
+  assert.equal(info.surface, 'pavement');
+
+  // Outer ring boulevard and the East Avenue are drivable roads.
+  track.surfaceInfoAt(170, 0, info);
+  assert.equal(info.surface, 'road');
+  assert.equal(info.height, track.roadY);
+  track.surfaceInfoAt(170 + 6.2 + 0.22 + 1.3, 0, info);
+  assert.equal(info.surface, 'pavement');
+  track.surfaceInfoAt(130, 55, info);
+  assert.equal(info.surface, 'road');
+  track.surfaceInfoAt(130, 55 - 5.0, info);
+  assert.equal(info.surface, 'road');
+  track.surfaceInfoAt(130, 55 - 8.0, info);
+  assert.equal(info.surface, 'pavement');
+  track.surfaceInfoAt(0, -130, info);
+  assert.equal(info.surface, 'road');
+  track.surfaceInfoAt(0, 150, info);
+  assert.equal(info.surface, 'road');
 
   // A corner junction pad counts as road in both directions.
   const [cx, cz] = STREET_CORNERS[0]!;

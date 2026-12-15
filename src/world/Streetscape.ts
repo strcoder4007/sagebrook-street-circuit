@@ -19,21 +19,44 @@ import { CONFIG } from '../config';
 import { makeBoxCollider } from '../physics/carCollision';
 import type { BoxCollider } from '../physics/CollisionWorld';
 import { mergeStaticGroup } from '../utils/StaticMerge';
+import { EXTRA_STRAIGHTS, OUTER_RING, RINY_PARK } from './Layout';
 import type { Terrain } from './Terrain';
-import { createTrackFrame, type StreetEdge, type Track } from './Track';
+import { createSurfaceInfo, createTrackFrame, type StreetEdge, type Track } from './Track';
 import { TOWNHOUSE_DEPTH, TOWNHOUSE_WIDTH, type TerraceRow } from './Townhouse';
+
+type TreeSpecies = 'plane' | 'oak' | 'conifer' | 'blossom' | 'birch';
 
 interface TreeCandidate {
   x: number;
   z: number;
   scale: number;
   tone: number;
+  species: TreeSpecies;
 }
 
-const LEAF_COLORS = [0x5d8d45, 0x6d9c4c, 0x4e7f42] as const;
-const TREE_TARGET = 104;
-const TREE_MIN_SPACING = 4.8;
-const TREE_MAX_RADIUS = 113;
+export interface ReservedBox {
+  x: number;
+  z: number;
+  halfWidth: number;
+  halfDepth: number;
+  rotation: number;
+}
+
+export interface StreetscapeOptions {
+  reservedBoxes?: readonly ReservedBox[];
+  reservedCircles?: ReadonlyArray<{ x: number; z: number; r: number }>;
+}
+
+const LEAF_COLORS = [0x5d8d45, 0x6d9c4c, 0x4e7f42, 0x7ba758, 0x47713d, 0x88ad54] as const;
+const CONIFER_COLORS = [0x2f5b3f, 0x3c6a49, 0x28503a] as const;
+const BLOSSOM_COLORS = [0xe8a3b8, 0xf3c7d4, 0xf0d7a8] as const;
+const BIRCH_LEAF_COLORS = [0x9fb84a, 0xb6c85b, 0x8ca84b] as const;
+const BUSH_FLOWER_COLORS = [0xd65d5d, 0xf0c95a, 0xe8a3c8, 0xeee9f5] as const;
+const TREE_TARGET = 520;
+const TREE_MIN_SPACING = 4.3;
+const TREE_MAX_RADIUS = 216;
+const BUSH_TARGET = 230;
+const FLOWER_TARGET = 170;
 
 function createRng(seed: number): () => number {
   let state = seed >>> 0;
@@ -111,10 +134,11 @@ function createWelcomeTexture(): CanvasTexture {
 }
 
 /**
- * Riny Land street dressing: cast-iron lamps, 100+ plane trees, benches, bins,
+ * Riny Land street dressing: 270 detailed plane/conifer trees, benches, bins,
  * pillar boxes, bollards, a bus shelter, parked cars, the RINY LAND gateway
- * arch + welcome board, and the circular stone map boundary wall. Every prop
- * registers a box collider for the free-roam car. All visuals are baked into a
+ * arch + welcome board, and the circular stone map boundary wall. Lamp posts
+ * live in BreakableLamps so they can be knocked over. Every prop registers a
+ * box collider for the free-roam car. All static visuals are baked into a
  * handful of merged meshes at the end of construction.
  */
 export class Streetscape {
@@ -122,13 +146,20 @@ export class Streetscape {
   readonly vehicleColliders: BoxCollider[] = [];
   readonly boundaryWallRadius = CONFIG.world.boundaryRadius + 0.35;
   treeCount = 0;
+  bushCount = 0;
+  flowerCount = 0;
   parkedCarCount = 0;
+  readonly speciesCounts: Record<TreeSpecies, number> = { plane: 0, oak: 0, conifer: 0, blossom: 0, birch: 0 };
+
+  private readonly reservedBoxes: readonly ReservedBox[];
+  private readonly reservedCircles: ReadonlyArray<{ x: number; z: number; r: number }>;
 
   private readonly boxGeometry = new BoxGeometry(1, 1, 1);
   private readonly cylinderGeometry = new CylinderGeometry(1, 1, 1, 8);
   private readonly thinCylinderGeometry = new CylinderGeometry(1, 1, 1, 6);
   private readonly coneGeometry = new ConeGeometry(1, 1, 4);
   private readonly leafGeometry = new IcosahedronGeometry(1, 1);
+  private readonly flowerGeometry = new IcosahedronGeometry(1, 0);
   private readonly planeGeometry = new PlaneGeometry(1, 1);
   private readonly disposables: Array<{ dispose(): void }> = [];
   private readonly mergedGeometries: BufferGeometry[] = [];
@@ -139,22 +170,30 @@ export class Streetscape {
   private readonly terrain: Terrain;
   private readonly rows: readonly TerraceRow[];
 
-  constructor(track: Track, terrain: Terrain, rows: readonly TerraceRow[]) {
+  constructor(
+    track: Track,
+    terrain: Terrain,
+    rows: readonly TerraceRow[],
+    options: StreetscapeOptions = {},
+  ) {
     this.group.name = 'Streetscape';
     this.track = track;
     this.terrain = terrain;
     this.rows = rows;
+    this.reservedBoxes = options.reservedBoxes ?? [];
+    this.reservedCircles = options.reservedCircles ?? [];
     this.disposables.push(
       this.boxGeometry,
       this.cylinderGeometry,
       this.thinCylinderGeometry,
       this.coneGeometry,
       this.leafGeometry,
+      this.flowerGeometry,
       this.planeGeometry,
     );
 
-    this.buildLampPosts();
     this.buildTrees();
+    this.buildBushesAndFlowers();
     this.buildStreetFurniture();
     this.buildParkedCars();
     this.buildGantry();
@@ -302,121 +341,369 @@ export class Streetscape {
     return group;
   }
 
-  private buildLampPosts(): void {
-    const iron = this.material(0x1d2428, 0.58, 0.35);
-    const brass = this.material(0x7d673d, 0.5, 0.35);
-    const glass = this.material(0xffe3a8, 0.4, 0.05);
-    glass.emissive.set(0xffc46d);
-    glass.emissiveIntensity = 1.15;
+  private insideRow(x: number, z: number): boolean {
+    for (const row of this.rows) {
+      const dx = x - row.group.position.x;
+      const dz = z - row.group.position.z;
+      const cos = Math.cos(row.group.rotation.y);
+      const sin = Math.sin(row.group.rotation.y);
+      const localX = dx * cos - dz * sin;
+      const localZ = dx * sin + dz * cos;
+      const halfWidth = (row.units * TOWNHOUSE_WIDTH) / 2 + 1.2;
+      const halfDepth = TOWNHOUSE_DEPTH / 2 + 1.6;
+      if (Math.abs(localX) < halfWidth && Math.abs(localZ) < halfDepth) return true;
+    }
+    return false;
+  }
 
-    const { halfWidth, kerbWidth } = CONFIG.track;
-    const lateral = halfWidth + kerbWidth + 0.38;
-    for (const edge of this.track.edges) {
-      for (const side of [-1, 1]) {
-        for (let along = 4.5; along <= edge.length - 4.5; along += 17.5) {
-          const lamp = this.placeOnEdge(edge, along, side * lateral);
-          lamp.name = 'LampPost';
-          this.addCylinder(lamp, iron, 0.14, 0.55, 0, 0.275, 0);
-          this.addCylinder(lamp, iron, 0.055, 3.95, 0, 2.5, 0);
-          this.addCylinder(lamp, brass, 0.1, 0.1, 0, 4.39, 0);
-          this.addBox(lamp, glass, 0.27, 0.38, 0.27, 0, 4.63, 0);
-          this.addCone(lamp, iron, 0.3, 0.26, 0, 4.95, 0);
-          this.addCylinder(lamp, brass, 0.035, 0.12, 0, 5.14, 0);
-          this.addCollider('lamp', lamp.position.x, lamp.position.z, 0.17, 0.17, 0, lamp.position.y, lamp.position.y + 5.2);
-        }
+  private insideReserved(x: number, z: number, margin = 1.7): boolean {
+    for (const box of this.reservedBoxes) {
+      const dx = x - box.x;
+      const dz = z - box.z;
+      const cos = Math.cos(box.rotation);
+      const sin = Math.sin(box.rotation);
+      const localX = dx * cos - dz * sin;
+      const localZ = dx * sin + dz * cos;
+      if (Math.abs(localX) < box.halfWidth + margin && Math.abs(localZ) < box.halfDepth + margin) {
+        return true;
       }
     }
+    for (const circle of this.reservedCircles) {
+      const dx = x - circle.x;
+      const dz = z - circle.z;
+      if (dx * dx + dz * dz < (circle.r + margin) * (circle.r + margin)) return true;
+    }
+    if (Math.abs(x) < 10 && Math.abs(z - 55) < 12) return true;
+    if (Math.abs(x + 20) < 5 && Math.abs(z - 47.2) < 3) return true;
+    return false;
   }
 
   private buildTrees(): void {
     const trunk = this.material(0x5d4632, 0.95, 0);
+    const birchTrunk = this.material(0xd8d3c4, 0.9, 0);
+    const bark = this.material(0x3d3128, 0.95, 0);
     const leaves = LEAF_COLORS.map((color) => this.material(color, 0.95, 0));
+    const conifers = CONIFER_COLORS.map((color) => this.material(color, 0.95, 0));
+    const blossoms = BLOSSOM_COLORS.map((color) => this.material(color, 0.92, 0));
+    const birchLeaves = BIRCH_LEAF_COLORS.map((color) => this.material(color, 0.95, 0));
     const rng = createRng(20261215);
     const accepted: TreeCandidate[] = [];
+    const roadInfo = createSurfaceInfo();
 
-    const insideRow = (x: number, z: number): boolean => {
-      for (const row of this.rows) {
-        const dx = x - row.group.position.x;
-        const dz = z - row.group.position.z;
-        const cos = Math.cos(row.group.rotation.y);
-        const sin = Math.sin(row.group.rotation.y);
-        const localX = dx * cos - dz * sin;
-        const localZ = dx * sin + dz * cos;
-        const halfWidth = (row.units * TOWNHOUSE_WIDTH) / 2 + 1.1;
-        const halfDepth = TOWNHOUSE_DEPTH / 2 + 1.4;
-        if (Math.abs(localX) < halfWidth && Math.abs(localZ) < halfDepth) return true;
-      }
-      return false;
+    const speciesRoll = (): TreeSpecies => {
+      const r = rng();
+      if (r < 0.38) return 'plane';
+      if (r < 0.58) return 'oak';
+      if (r < 0.72) return 'conifer';
+      if (r < 0.87) return 'blossom';
+      return 'birch';
     };
-
-    const roadClearance =
-      CONFIG.track.halfWidth +
-      CONFIG.track.kerbWidth +
-      CONFIG.track.sidewalkWidth +
-      1.15;
-
-    for (let attempt = 0; attempt < 7000 && accepted.length < TREE_TARGET; attempt++) {
-      const angle = rng() * Math.PI * 2;
-      const radius = Math.sqrt(rng()) * TREE_MAX_RADIUS;
-      const x = Math.cos(angle) * radius;
-      const z = Math.sin(angle) * radius;
-      if (this.track.distanceToCenterline(x, z) < roadClearance) continue;
-      if (insideRow(x, z)) continue;
-      if (Math.abs(x) < 10 && Math.abs(z - 55) < 12) continue;
-
-      let tooClose = false;
+    const addCandidate = (x: number, z: number, scale: number, species: TreeSpecies, tone: number): void => {
+      accepted.push({ x, z, scale, species, tone });
+      this.speciesCounts[species] += 1;
+    };
+    const spacingOk = (x: number, z: number, spacing: number): boolean => {
       for (const tree of accepted) {
         const dx = tree.x - x;
         const dz = tree.z - z;
-        if (dx * dx + dz * dz < TREE_MIN_SPACING * TREE_MIN_SPACING) {
-          tooClose = true;
-          break;
+        if (dx * dx + dz * dz < spacing * spacing) return false;
+      }
+      return true;
+    };
+
+    const tryPlaceGrass = (x: number, z: number, spacing = TREE_MIN_SPACING): boolean => {
+      if (x * x + z * z > TREE_MAX_RADIUS * TREE_MAX_RADIUS) return false;
+      if (this.track.pavedClearance(x, z) < 1.35) return false;
+      if (this.insideRow(x, z) || this.insideReserved(x, z)) return false;
+      if (!spacingOk(x, z, spacing)) return false;
+      addCandidate(x, z, 0.82 + rng() * 0.62, speciesRoll(), Math.floor(rng() * 24));
+      return true;
+    };
+    const tryPlacePavement = (x: number, z: number): boolean => {
+      if (x * x + z * z > TREE_MAX_RADIUS * TREE_MAX_RADIUS) return false;
+      this.track.surfaceInfoAt(x, z, roadInfo);
+      if (roadInfo.surface !== 'pavement') return false;
+      if (this.insideRow(x, z) || this.insideReserved(x, z, 1.2)) return false;
+      if (!spacingOk(x, z, TREE_MIN_SPACING * 0.85)) return false;
+      // Street trees are a tidy mix of plane and blossom species.
+      const species: TreeSpecies = rng() < 0.7 ? 'plane' : 'blossom';
+      addCandidate(x, z, 0.86 + rng() * 0.34, species, Math.floor(rng() * 24));
+      return true;
+    };
+
+    // Square / central park trees.
+    for (const [x, z] of [
+      [-13, 11], [13, 11], [-8.5, -9], [8.5, -9],
+      [-12, 15], [12, 15], [-12, 26], [12, 26],
+      [-17, -32], [17, -32], [-22, -17], [22, -17],
+      [-14, 68], [14, 68], [-24, 76], [24, 76],
+    ] as const) {
+      tryPlaceGrass(x, z, TREE_MIN_SPACING * 0.85);
+    }
+
+    // Lush Riny Park: trees around the pond and along the paths.
+    for (let i = 0; i < 26; i++) {
+      const a = (i / 26) * Math.PI * 2;
+      const r = 13.5 + (i % 3) * 3.4;
+      tryPlaceGrass(RINY_PARK.centroidX + Math.cos(a) * r, RINY_PARK.centroidZ + Math.sin(a) * r, 3.8);
+    }
+    for (let i = 0; i < 22; i++) {
+      const x = RINY_PARK.minX + 4 + (i * 7.3) % (RINY_PARK.maxX - RINY_PARK.minX - 8);
+      const z = RINY_PARK.minZ + 4 + ((i * 11.7) % (RINY_PARK.maxZ - RINY_PARK.minZ - 8));
+      tryPlaceGrass(x, z, 3.8);
+    }
+    // Outer green belt around the ring.
+    for (let i = 0; i < 60; i++) {
+      const a = (i / 60) * Math.PI * 2 + 0.03;
+      const r = 196 + ((i * 7) % 18);
+      tryPlaceGrass(Math.cos(a) * r, Math.sin(a) * r, 4.6);
+    }
+    for (let i = 0; i < 36; i++) {
+      const a = (i / 36) * Math.PI * 2 + 0.05;
+      const r = 104 + ((i * 5) % 34);
+      tryPlaceGrass(Math.cos(a) * r, Math.sin(a) * r, 4.6);
+    }
+
+    // Avenue and ring street trees set into the pavements.
+    for (const def of EXTRA_STRAIGHTS) {
+      if (!def.id.startsWith('avenue-')) continue;
+      const dx = def.bx - def.ax;
+      const dz = def.bz - def.az;
+      const len = Math.hypot(dx, dz);
+      const dirX = dx / len;
+      const dirZ = dz / len;
+      const rightX = -dirZ;
+      const rightZ = dirX;
+      const lateral = def.halfWidth + def.kerbWidth + def.sidewalkWidth * 0.5;
+      for (const side of [-1, 1] as const) {
+        for (let along = 14; along < len - 10; along += 21) {
+          tryPlacePavement(
+            def.ax + dirX * along + rightX * side * lateral,
+            def.az + dirZ * along + rightZ * side * lateral,
+          );
         }
       }
-      if (tooClose) continue;
+    }
+    const ringR = OUTER_RING.radius + OUTER_RING.halfWidth + OUTER_RING.kerbWidth + OUTER_RING.sidewalkWidth * 0.5;
+    for (let i = 0; i < 70; i++) {
+      const a = (i / 70) * Math.PI * 2;
+      tryPlacePavement(Math.cos(a) * ringR, Math.sin(a) * ringR);
+    }
 
-      accepted.push({
-        x,
-        z,
-        scale: 0.82 + rng() * 0.55,
-        tone: Math.floor(rng() * LEAF_COLORS.length),
-      });
+    // Random grove fill across parks, gardens and the outer belt.
+    for (let attempt = 0; attempt < 90000 && accepted.length < TREE_TARGET; attempt++) {
+      const angle = rng() * Math.PI * 2;
+      const radius = Math.sqrt(rng()) * TREE_MAX_RADIUS;
+      tryPlaceGrass(Math.cos(angle) * radius, Math.sin(angle) * radius);
     }
 
     for (const tree of accepted) {
       const group = new Group();
-      group.name = 'PlaneTree';
+      group.name = `${tree.species}-tree`;
       group.position.set(tree.x, this.terrain.getHeightAt(tree.x, tree.z), tree.z);
       this.group.add(group);
+      const s = tree.scale;
+      const tone = tree.tone;
 
-      this.addCylinder(group, trunk, 0.2 * tree.scale, 2.8 * tree.scale, 0, 1.4 * tree.scale, 0);
-      const leafMaterial = leaves[tree.tone % leaves.length]!;
-      const blobs: readonly (readonly [number, number, number, number])[] = [
-        [0, 3.55, 0, 1.38],
-        [0.58, 3.05, 0.22, 0.95],
-        [-0.5, 3.1, -0.32, 0.9],
-      ];
-      for (const [bx, by, bz, scale] of blobs) {
-        const mesh = new Mesh(this.leafGeometry, leafMaterial);
-        mesh.position.set(bx * tree.scale, by * tree.scale, bz * tree.scale);
-        mesh.scale.setScalar(scale * tree.scale);
-        mesh.rotation.y = (bx + bz) * 1.3;
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        group.add(mesh);
+      if (tree.species === 'conifer') {
+        this.addCylinder(group, trunk, 0.17 * s, 2.2 * s, 0, 1.1 * s, 0);
+        const mat = conifers[tone % conifers.length]!;
+        this.addCone(group, mat, 1.38 * s, 2.0 * s, 0, 2.8 * s, 0);
+        this.addCone(group, mat, 1.12 * s, 1.85 * s, 0, 4.0 * s, 0);
+        this.addCone(group, mat, 0.86 * s, 1.65 * s, 0, 5.1 * s, 0);
+        this.addCone(group, mat, 0.58 * s, 1.45 * s, 0, 6.05 * s, 0);
+      } else if (tree.species === 'birch') {
+        this.addCylinder(group, birchTrunk, 0.13 * s, 3.6 * s, 0, 1.8 * s, 0);
+        for (const by of [0.8, 1.7, 2.6]) {
+          this.addCylinder(group, bark, 0.145 * s, 0.1 * s, 0, by * s, 0, 0, 0, 0, this.thinCylinderGeometry);
+        }
+        const mat = birchLeaves[tone % birchLeaves.length]!;
+        const blobs: ReadonlyArray<readonly [number, number, number, number]> = [
+          [0, 4.3, 0, 1.0],
+          [0.55, 3.8, 0.2, 0.78],
+          [-0.5, 3.9, -0.25, 0.76],
+          [0.1, 4.95, -0.1, 0.7],
+        ];
+        for (let i = 0; i < blobs.length; i++) {
+          const [bx, by, bz, scale] = blobs[i]!;
+          const mesh = new Mesh(this.leafGeometry, mat);
+          mesh.position.set(bx * s, by * s, bz * s);
+          mesh.scale.setScalar(scale * s);
+          mesh.rotation.set((bx + i) * 0.8, (bz + i) * 1.1, 0.2);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          group.add(mesh);
+        }
+      } else if (tree.species === 'blossom') {
+        this.addCylinder(group, trunk, 0.27 * s, 0.4 * s, 0, 0.2 * s, 0);
+        this.addCylinder(group, trunk, 0.16 * s, 2.3 * s, 0, 1.25 * s, 0);
+        this.addCylinder(group, trunk, 0.06 * s, 1.3 * s, 0.36 * s, 2.25 * s, 0.1 * s, 0, 0, -0.65);
+        this.addCylinder(group, trunk, 0.06 * s, 1.25 * s, -0.33 * s, 2.15 * s, -0.12 * s, 0.25, 0, 0.62);
+        const mat = blossoms[tone % blossoms.length]!;
+        const blobs: ReadonlyArray<readonly [number, number, number, number]> = [
+          [0, 3.25, 0, 1.22],
+          [0.72, 2.9, 0.2, 0.86],
+          [-0.68, 2.95, -0.25, 0.84],
+          [0.22, 2.8, -0.72, 0.76],
+          [-0.25, 2.85, 0.7, 0.75],
+          [0.08, 3.92, 0.05, 0.76],
+        ];
+        for (let i = 0; i < blobs.length; i++) {
+          const [bx, by, bz, scale] = blobs[i]!;
+          const mesh = new Mesh(this.leafGeometry, mat);
+          mesh.position.set(bx * s, by * s, bz * s);
+          mesh.scale.setScalar(scale * s);
+          mesh.rotation.set((bx + i) * 0.9, (bz + i) * 1.2, 0.25);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          group.add(mesh);
+        }
+      } else if (tree.species === 'oak') {
+        this.addCylinder(group, trunk, 0.34 * s, 0.45 * s, 0, 0.225 * s, 0);
+        this.addCylinder(group, trunk, 0.24 * s, 2.5 * s, 0, 1.35 * s, 0);
+        this.addCylinder(group, trunk, 0.09 * s, 1.75 * s, 0.48 * s, 2.65 * s, 0.14 * s, 0, 0, -0.66);
+        this.addCylinder(group, trunk, 0.085 * s, 1.65 * s, -0.45 * s, 2.55 * s, -0.16 * s, 0.3, 0, 0.62);
+        const mat = leaves[tone % leaves.length]!;
+        const blobs: ReadonlyArray<readonly [number, number, number, number]> = [
+          [0, 4.0, 0, 1.55],
+          [0.92, 3.5, 0.25, 1.15],
+          [-0.9, 3.55, -0.3, 1.12],
+          [0.28, 3.35, -0.95, 1.02],
+          [-0.32, 3.4, 0.94, 1.0],
+          [0.65, 4.35, -0.4, 0.98],
+          [-0.6, 4.3, 0.45, 0.95],
+        ];
+        for (let i = 0; i < blobs.length; i++) {
+          const [bx, by, bz, scale] = blobs[i]!;
+          const mesh = new Mesh(this.leafGeometry, mat);
+          mesh.position.set(bx * s, by * s, bz * s);
+          mesh.scale.setScalar(scale * s);
+          mesh.rotation.set((bx + i) * 0.8, (bz + i) * 1.25, 0.3);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          group.add(mesh);
+        }
+      } else {
+        this.addCylinder(group, trunk, 0.3 * s, 0.42 * s, 0, 0.21 * s, 0);
+        this.addCylinder(group, trunk, 0.19 * s, 2.85 * s, 0, 1.45 * s, 0);
+        this.addCylinder(group, trunk, 0.075 * s, 1.55 * s, 0.42 * s, 2.65 * s, 0.1 * s, 0, 0, -0.62);
+        this.addCylinder(group, trunk, 0.07 * s, 1.4 * s, -0.36 * s, 2.55 * s, -0.16 * s, 0.3, 0, 0.58);
+        const mat = leaves[tone % leaves.length]!;
+        const blobs: ReadonlyArray<readonly [number, number, number, number]> = [
+          [0, 3.85, 0, 1.42],
+          [0.82, 3.35, 0.25, 1.02],
+          [-0.78, 3.42, -0.3, 1.0],
+          [0.28, 3.2, -0.86, 0.92],
+          [-0.3, 3.25, 0.86, 0.9],
+          [0.1, 4.72, 0.12, 0.92],
+        ];
+        for (let i = 0; i < blobs.length; i++) {
+          const [bx, by, bz, scale] = blobs[i]!;
+          const mesh = new Mesh(this.leafGeometry, mat);
+          mesh.position.set(bx * s, by * s, bz * s);
+          mesh.scale.setScalar(scale * s);
+          mesh.rotation.set((bx + i) * 0.9, (bz + i) * 1.3, 0.3);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          group.add(mesh);
+        }
       }
+      const height = tree.species === 'conifer' ? 7.0 : tree.species === 'birch' ? 5.6 : 5.8;
       this.addCollider(
-        'tree',
+        `${tree.species}-tree`,
         tree.x,
         tree.z,
-        0.3 * tree.scale,
-        0.3 * tree.scale,
+        (tree.species === 'oak' ? 0.34 : 0.27) * s,
+        (tree.species === 'oak' ? 0.34 : 0.27) * s,
         0,
         group.position.y,
-        group.position.y + 5,
+        group.position.y + height * s,
       );
     }
     this.treeCount = accepted.length;
+  }
+
+  /** Bushes, flowering shrubs and grass flower patches across the green areas. */
+  private buildBushesAndFlowers(): void {
+    const rng = createRng(77123);
+    const bushGreen = [0x47713d, 0x5d8d45, 0x6d9c4c, 0x3f663d].map((c) => this.material(c, 0.96, 0));
+    const bushFlower = BUSH_FLOWER_COLORS.map((c) => this.material(c, 0.88, 0));
+    const stemMat = this.material(0x3f5e33, 0.95, 0);
+
+    const canPlace = (x: number, z: number, margin: number): boolean => {
+      if (x * x + z * z > TREE_MAX_RADIUS * TREE_MAX_RADIUS) return false;
+      if (this.track.pavedClearance(x, z) < margin) return false;
+      if (this.insideRow(x, z) || this.insideReserved(x, z, 0.9)) return false;
+      return true;
+    };
+
+    // Flowering bushes: two to three blobs plus small bright flowers.
+    let placedBushes = 0;
+    for (let attempt = 0; attempt < 12000 && placedBushes < BUSH_TARGET; attempt++) {
+      const angle = rng() * Math.PI * 2;
+      const radius = Math.sqrt(rng()) * TREE_MAX_RADIUS;
+      const x = Math.cos(angle) * radius;
+      const z = Math.sin(angle) * radius;
+      if (!canPlace(x, z, 1.1)) continue;
+      const g = new Group();
+      g.position.set(x, this.terrain.getHeightAt(x, z), z);
+      this.group.add(g);
+      const s = 0.55 + rng() * 0.55;
+      const mat = bushGreen[Math.floor(rng() * bushGreen.length)]!;
+      const blobCount = 2 + Math.floor(rng() * 2);
+      for (let i = 0; i < blobCount; i++) {
+        const mesh = new Mesh(this.leafGeometry, mat);
+        const bx = (rng() - 0.5) * 1.2 * s;
+        const bz = (rng() - 0.5) * 1.2 * s;
+        mesh.position.set(bx, 0.42 * s + rng() * 0.15, bz);
+        mesh.scale.set((0.62 + rng() * 0.3) * s, (0.48 + rng() * 0.22) * s, (0.62 + rng() * 0.3) * s);
+        mesh.rotation.y = rng() * 3;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        g.add(mesh);
+      }
+      if (rng() < 0.55) {
+        const fmat = bushFlower[Math.floor(rng() * bushFlower.length)]!;
+        for (let i = 0; i < 4; i++) {
+          const f = new Mesh(this.flowerGeometry, fmat);
+          f.position.set((rng() - 0.5) * 1.1 * s, (0.72 + rng() * 0.18) * s, (rng() - 0.5) * 1.1 * s);
+          f.scale.setScalar(0.11 + rng() * 0.07);
+          g.add(f);
+        }
+      }
+      placedBushes += 1;
+    }
+    this.bushCount = placedBushes;
+
+    // Low flower clusters and grass tufts.
+    let placedFlowers = 0;
+    const flowerMats = [...bushFlower, this.material(0xf0c95a, 0.88, 0), this.material(0xe8a3c8, 0.88, 0)];
+    for (let attempt = 0; attempt < 9000 && placedFlowers < FLOWER_TARGET; attempt++) {
+      const angle = rng() * Math.PI * 2;
+      const radius = Math.sqrt(rng()) * TREE_MAX_RADIUS;
+      const x = Math.cos(angle) * radius;
+      const z = Math.sin(angle) * radius;
+      if (!canPlace(x, z, 0.5)) continue;
+      const g = new Group();
+      g.position.set(x, this.terrain.getHeightAt(x, z), z);
+      this.group.add(g);
+      const mat = flowerMats[Math.floor(rng() * flowerMats.length)]!;
+      const count = 3 + Math.floor(rng() * 3);
+      for (let i = 0; i < count; i++) {
+        const fx = (rng() - 0.5) * 1.4;
+        const fz = (rng() - 0.5) * 1.4;
+        const stem = new Mesh(this.thinCylinderGeometry, stemMat);
+        stem.scale.set(0.025, 0.26 + rng() * 0.14, 0.025);
+        stem.position.set(fx, stem.scale.y / 2, fz);
+        g.add(stem);
+        const head = new Mesh(this.flowerGeometry, mat);
+        head.scale.setScalar(0.065 + rng() * 0.04);
+        head.position.set(fx, stem.scale.y + 0.03, fz);
+        g.add(head);
+      }
+      placedFlowers += 1;
+    }
+    this.flowerCount = placedFlowers;
   }
 
   private buildStreetFurniture(): void {
@@ -683,7 +970,7 @@ export class Streetscape {
   /** Circular stone perimeter wall that marks the playable boundary of Riny Land. */
   private buildBoundaryWall(): void {
     const radius = this.boundaryWallRadius;
-    const segments = 84;
+    const segments = 168;
     const stone = this.material(0x9c9588, 0.94, 0);
     const stoneCap = this.material(0xbab2a3, 0.92, 0);
     const stoneDark = this.material(0x837c70, 0.95, 0);
@@ -697,7 +984,7 @@ export class Streetscape {
       this.addBox(this.group, stone, 0.6, 1.1, segmentLength, x, baseY + 0.55, z, 0, -angle, 0);
       this.addBox(this.group, stoneCap, 0.72, 0.12, segmentLength + 0.02, x, baseY + 1.16, z, 0, -angle, 0);
     }
-    const pillars = 24;
+    const pillars = 48;
     for (let i = 0; i < pillars; i++) {
       const angle = (i / pillars) * Math.PI * 2;
       const x = Math.cos(angle) * radius;
