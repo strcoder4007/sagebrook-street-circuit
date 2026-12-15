@@ -68,12 +68,14 @@ test('surfaceInfoAt classifies road, pavement and grass with matching heights', 
   track.surfaceInfoAt(0, 44, info);
   assert.equal(info.surface, 'pavement');
 
-  // Outer ring boulevard and the East Avenue are drivable roads.
+  // Outer ring boulevard, parkway ring and avenues are drivable roads.
   track.surfaceInfoAt(170, 0, info);
   assert.equal(info.surface, 'road');
   assert.equal(info.height, track.roadY);
   track.surfaceInfoAt(170 + 6.2 + 0.22 + 1.3, 0, info);
   assert.equal(info.surface, 'pavement');
+  track.surfaceInfoAt(375, 0, info);
+  assert.equal(info.surface, 'road');
   track.surfaceInfoAt(130, 55, info);
   assert.equal(info.surface, 'road');
   track.surfaceInfoAt(130, 55 - 5.0, info);
@@ -84,6 +86,24 @@ test('surfaceInfoAt classifies road, pavement and grass with matching heights', 
   assert.equal(info.surface, 'road');
   track.surfaceInfoAt(0, 150, info);
   assert.equal(info.surface, 'road');
+  track.surfaceInfoAt(150, 300, info);
+  assert.equal(info.surface, 'road');
+  track.surfaceInfoAt(260, 340, info);
+  assert.equal(info.surface, 'road');
+
+  // Stone-arch bridges: road deck at mid-span is raised by the arch height,
+  // sidewalks stay pavement, and the approaches return to road level.
+  track.surfaceInfoAt(244, 55, info);
+  assert.equal(info.surface, 'road');
+  assert.ok(info.height > track.roadY + 1.8, `bridge mid height ${info.height}`);
+  track.surfaceInfoAt(244, 55 + 6.5, info);
+  assert.equal(info.surface, 'pavement');
+  assert.ok(info.height > track.roadY + 1.8);
+  track.surfaceInfoAt(34, 55, info);
+  assert.equal(info.height, track.roadY);
+  track.surfaceInfoAt(0, -250, info);
+  assert.equal(info.surface, 'road');
+  assert.ok(info.height > track.roadY + 1.8);
 
   // A corner junction pad counts as road in both directions.
   const [cx, cz] = STREET_CORNERS[0]!;

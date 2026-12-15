@@ -18,13 +18,14 @@ import { CONFIG } from '../config';
 import {
   CENTRAL_PARK,
   CRESCENT,
+  EXTRA_ARCS,
   EXTRA_STRAIGHTS,
-  OUTER_RING,
+  PONDS,
   RINY_PARK,
   TOWN_SQUARE,
   crescentPoint,
 } from './Layout';
-import { createSurfaceInfo, type Track } from './Track';
+import { createSurfaceInfo, type SurfaceInfo, type Track } from './Track';
 
 export type NpcType =
   | 'commuter'
@@ -66,6 +67,7 @@ interface NpcState {
   scale: number;
   x: number;
   z: number;
+  y: number;
   yaw: number;
 }
 
@@ -384,9 +386,12 @@ export class NPCManager {
   private readonly scaleVec = new Vector3();
   private readonly yAxis = new Vector3(0, 1, 0);
   private readonly routes: Route[] = [];
+  private readonly track: Track;
+  private readonly surfaceInfo: SurfaceInfo = createSurfaceInfo();
 
   constructor(track: Track) {
     this.group.name = 'NPCs';
+    this.track = track;
     this.outfitMaterial = new MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.86,
@@ -403,7 +408,7 @@ export class NPCManager {
 
     // Create 8 people per route (route count ~ 30-40 → around 100 NPCs).
     const counts = new Array<number>(NPC_TYPES.length).fill(0);
-    const planned: Array<Omit<NpcState, 'x' | 'z' | 'yaw'>> = [];
+    const planned: Array<Omit<NpcState, 'x' | 'z' | 'y' | 'yaw'>> = [];
     for (let r = 0; r < this.routes.length; r++) {
       const peopleHere = 2 + (r % 2);
       for (let p = 0; p < peopleHere; p++) {
@@ -475,12 +480,14 @@ export class NPCManager {
         instanceIndex: plan.instanceIndex,
         x: 0,
         z: 0,
+        y: plan.route.y,
         yaw: 0,
       };
       this.items.push(state);
       const pos = this.sampleRoute(plan.route, plan.s, state, !plan.route.closed && plan.dir < 0);
       state.x = pos.x;
       state.z = pos.z;
+      state.y = this.heightAt(pos.x, pos.z);
       void idx;
     }
     for (const mesh of this.outfitMeshes) {
@@ -511,6 +518,7 @@ export class NPCManager {
       }
       npc.phase += dt * (3.2 + npc.speed * 1.4);
       this.sampleRoute(route, npc.s, npc, !route.closed && npc.dir < 0);
+      npc.y = this.heightAt(npc.x, npc.z);
       this.writeMatrices(npc);
     }
     for (const mesh of this.outfitMeshes) if (mesh) mesh.instanceMatrix.needsUpdate = true;
@@ -532,13 +540,22 @@ export class NPCManager {
     this.group.clear();
   }
 
+  private heightAt(x: number, z: number): number {
+    this.track.surfaceInfoAt(x, z, this.surfaceInfo);
+    if (this.surfaceInfo.surface === 'grass') {
+      // Park paths sit a few centimetres above the lawn.
+      return this.surfaceInfo.height + 0.04;
+    }
+    return this.surfaceInfo.height;
+  }
+
   private writeMatrices(npc: NpcState): void {
     const outfit = this.outfitMeshes[npc.typeIndex];
     const body = this.bodyMeshes[npc.typeIndex];
     if (!outfit || !body) return;
     const bob = Math.abs(Math.sin(npc.phase)) * 0.035;
     const sway = Math.sin(npc.phase * 0.5) * 0.035;
-    this.position.set(npc.x, npc.route.y + bob, npc.z);
+    this.position.set(npc.x, npc.y + bob, npc.z);
     this.quaternion.setFromAxisAngle(this.yAxis, npc.yaw + sway);
     this.scaleVec.set(npc.scale, npc.scale, npc.scale);
     this.matrix.compose(this.position, this.quaternion, this.scaleVec);
@@ -691,23 +708,38 @@ export class NPCManager {
         );
       }
     }
-    // Ring boulevard sidewalks (closed loops split into arcs for variety).
-    const ringOff = OUTER_RING.halfWidth + OUTER_RING.kerbWidth + OUTER_RING.sidewalkWidth * 0.5;
-    for (const side of [-1, 1] as const) {
-      for (let q = 0; q < 4; q++) {
-        const pts: Array<{ x: number; z: number }> = [];
-        const start = (q / 4) * Math.PI * 2 + 0.12;
-        const end = ((q + 1) / 4) * Math.PI * 2 - 0.12;
-        for (let i = 0; i <= 10; i++) {
-          const a = start + ((end - start) * i) / 10;
-          const r = OUTER_RING.radius + side * ringOff;
-          pts.push({ x: Math.cos(a) * r, z: Math.sin(a) * r });
+    const parkY = track.groundY + 0.04;
+    // Ring & parkway boulevard sidewalks (loops split into arcs for variety).
+    for (const arcDef of EXTRA_ARCS) {
+      const ringOff = arcDef.halfWidth + arcDef.kerbWidth + arcDef.sidewalkWidth * 0.5;
+      const arcs = arcDef.radius > 300 ? 6 : 4;
+      const stepCount = arcDef.radius > 300 ? 14 : 10;
+      for (const side of [-1, 1] as const) {
+        for (let q = 0; q < arcs; q++) {
+          const pts: Array<{ x: number; z: number }> = [];
+          const start = (q / arcs) * Math.PI * 2 + 0.12;
+          const end = ((q + 1) / arcs) * Math.PI * 2 - 0.12;
+          for (let i = 0; i <= stepCount; i++) {
+            const a = start + ((end - start) * i) / stepCount;
+            const r = arcDef.radius + side * ringOff;
+            pts.push({ x: arcDef.cx + Math.cos(a) * r, z: arcDef.cz + Math.sin(a) * r });
+          }
+          addRoute(pts, false, sw);
         }
-        addRoute(pts, false, sw);
       }
     }
+    // Walking loops around the outer ponds.
+    for (const pond of PONDS) {
+      const pts: Array<{ x: number; z: number }> = [];
+      for (let i = 0; i < 18; i++) {
+        const a = (i / 18) * Math.PI * 2;
+        const r = pond.r + 5.2;
+        pts.push({ x: pond.x + Math.cos(a) * r, z: pond.z + Math.sin(a) * r });
+      }
+      addRoute(pts, true, parkY);
+      addRoute(line(pond.x - pond.r - 8, pond.z + pond.r + 8, pond.x + pond.r + 8, pond.z + pond.r + 8), false, sw);
+    }
     // Riny Park paths & central green.
-    const parkY = track.groundY + 0.04;
     addRoute(
       [
         { x: RINY_PARK.minX + 2, z: RINY_PARK.centroidZ },

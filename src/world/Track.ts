@@ -15,6 +15,7 @@ import {
 import { CONFIG } from '../config.ts';
 import { clamp } from '../utils/MathUtils.ts';
 import {
+  BRIDGES,
   CRESCENT,
   CRESCENT_CORRIDOR_HALF,
   CRESCENT_MOUTHS,
@@ -22,10 +23,11 @@ import {
   EXTRA_ARCS,
   EXTRA_STRAIGHTS,
   NORTH_PAVEMENT_CUTS,
-  OUTER_RING,
   PAVED_PLAZAS,
   SOUTH_PAVEMENT_CUTS,
   TOWN_SQUARE,
+  bridgeDeckHalf,
+  bridgeElevation,
   createCrescentDistance,
   crescentDistanceAt,
   distanceToArc,
@@ -258,11 +260,13 @@ export class Track {
   private readonly segments: TrackSegment[] = [];
   private readonly surfacePoint = createTrackPoint();
   private readonly crescentPointData: CrescentDistance = createCrescentDistance();
+  private readonly terrain: Terrain;
   private tarmacTexture: CanvasTexture | null = null;
   private pavingTexture: CanvasTexture | null = null;
 
   constructor(terrain: Terrain) {
     this.group.name = 'Track';
+    this.terrain = terrain;
     this.groundY = terrain.getHeightAt(0, 0);
     this.roadY = this.groundY + CONFIG.track.roadLift;
     this.sidewalkY = this.groundY + CONFIG.track.sidewalkLift;
@@ -425,6 +429,23 @@ export class Track {
 
   /** Road, pavement/plaza or grass at a world point plus the matching ride height. */
   surfaceInfoAt(x: number, z: number, out: SurfaceInfo): void {
+    // Stone-arch bridges sit above everything; their deck height follows the arch.
+    for (let i = 0; i < BRIDGES.length; i++) {
+      const bridge = BRIDGES[i]!;
+      const dx = x - bridge.x;
+      const dz = z - bridge.z;
+      const along = bridge.axis === 'x' ? dx : dz;
+      const lateral = bridge.axis === 'x' ? dz : dx;
+      if (
+        Math.abs(along) <= bridge.halfLength &&
+        Math.abs(lateral) <= bridgeDeckHalf(bridge)
+      ) {
+        out.surface = Math.abs(lateral) <= bridge.roadHalfWidth ? 'road' : 'pavement';
+        out.height = this.roadY + bridgeElevation(bridge, along);
+        return;
+      }
+    }
+
     let surface: SurfaceKind = 'grass';
     let height = this.groundY;
 
@@ -495,6 +516,7 @@ export class Track {
       }
     }
 
+    if (surface === 'grass') height = this.terrain.getHeightAt(x, z);
     out.surface = surface;
     out.height = height;
   }
@@ -1302,83 +1324,118 @@ export class Track {
       );
     }
 
-    // ---- Outer ring & avenue markings ----------------------------------------
-    const ringBlockedCenters = [
-      Math.PI / 2,
-      (Math.PI * 3) / 2,
-      Math.asin(55 / OUTER_RING.radius),
-      Math.PI - Math.asin(55 / OUTER_RING.radius),
-    ];
-    const ringMargin = 0.075;
-    let ringAllowed: Interval[] = [{ from: 0, to: Math.PI * 2 }];
-    for (const center of ringBlockedCenters) {
-      for (const shift of [-Math.PI * 2, 0, Math.PI * 2]) {
-        ringAllowed = subtractCut(ringAllowed, center + shift - ringMargin, center + shift + ringMargin);
+    // ---- Ring & arterial markings --------------------------------------------
+    const isMarkedRoad = (def: (typeof EXTRA_STRAIGHTS)[number]): boolean =>
+      def.id.startsWith('avenue-') || def.id === 'warehouse-way' || def.id === 'foundry-road';
+
+    for (const arc of EXTRA_ARCS) {
+      const blockedCenters: number[] = [];
+      for (const def of EXTRA_STRAIGHTS) {
+        if (!isMarkedRoad(def)) continue;
+        const dx = def.bx - def.ax;
+        const dz = def.bz - def.az;
+        const len = Math.hypot(dx, dz);
+        const ux = dx / len;
+        const uz = dz / len;
+        const fx = def.ax - arc.cx;
+        const fz = def.az - arc.cz;
+        const bCoef = 2 * (fx * ux + fz * uz);
+        const cCoef = fx * fx + fz * fz - arc.radius * arc.radius;
+        const disc = bCoef * bCoef - 4 * cCoef;
+        if (disc <= 0) continue;
+        const root = Math.sqrt(disc);
+        for (const t of [(-bCoef - root) / 2, (-bCoef + root) / 2]) {
+          if (t < 0 || t > len) continue;
+          const px = def.ax + ux * t;
+          const pz = def.az + uz * t;
+          let ang = Math.atan2(pz - arc.cz, px - arc.cx);
+          if (ang < 0) ang += Math.PI * 2;
+          blockedCenters.push(ang);
+        }
       }
-    }
-    const rHw = OUTER_RING.halfWidth;
-    for (const center of [rHw - 0.48, rHw - 0.63]) {
-      for (const side of [-1, 1]) {
-        const rA = OUTER_RING.radius + side * center - lineWidth / 2;
-        const rB = OUTER_RING.radius + side * center + lineWidth / 2;
-        for (const interval of ringAllowed) {
-          const segs = Math.max(1, Math.ceil(((interval.to - interval.from) * OUTER_RING.radius) / 3));
-          addArcBand(
-            markingPositions, markingColors, null, 1,
-            Math.min(rA, rB), Math.max(rA, rB), interval.from, interval.to, segs,
-            this.roadY + lift, COLOR_YELLOW, side > 0 ? 5 : 6, 0.03,
-            OUTER_RING.cx, OUTER_RING.cz,
+      const margin = Math.max(0.045, 12 / arc.radius);
+      let ringAllowed: Interval[] = [{ from: 0, to: Math.PI * 2 }];
+      for (const center of blockedCenters) {
+        for (const shift of [-Math.PI * 2, 0, Math.PI * 2]) {
+          ringAllowed = subtractCut(ringAllowed, center + shift - margin, center + shift + margin);
+        }
+      }
+      const rHw = arc.halfWidth;
+      for (const center of [rHw - 0.48, rHw - 0.63]) {
+        for (const side of [-1, 1]) {
+          const rA = arc.radius + side * center - lineWidth / 2;
+          const rB = arc.radius + side * center + lineWidth / 2;
+          for (const interval of ringAllowed) {
+            const segs = Math.max(1, Math.ceil(((interval.to - interval.from) * arc.radius) / 3));
+            addArcBand(
+              markingPositions, markingColors, null, 1,
+              Math.min(rA, rB), Math.max(rA, rB), interval.from, interval.to, segs,
+              this.roadY + lift, COLOR_YELLOW, side > 0 ? 5 : 6, 0.03,
+              arc.cx, arc.cz,
+            );
+          }
+        }
+      }
+      const rDashAngle = 3.5 / arc.radius;
+      const rGapAngle = 5.5 / arc.radius;
+      for (const interval of ringAllowed) {
+        for (let a = interval.from; a + rDashAngle <= interval.to; a += rDashAngle + rGapAngle) {
+          pushArcQuad(
+            markingPositions, markingColors, null,
+            a, a + rDashAngle,
+            arc.radius - 0.075, arc.radius + 0.075,
+            this.roadY + lift + 0.001, COLOR_ROAD_WHITE, 1,
+            arc.cx, arc.cz,
           );
         }
       }
     }
-    const rDashAngle = 3.5 / OUTER_RING.radius;
-    const rGapAngle = 5.5 / OUTER_RING.radius;
-    for (const interval of ringAllowed) {
-      for (let a = interval.from; a + rDashAngle <= interval.to; a += rDashAngle + rGapAngle) {
-        pushArcQuad(
-          markingPositions, markingColors, null,
-          a, a + rDashAngle,
-          OUTER_RING.radius - 0.075, OUTER_RING.radius + 0.075,
-          this.roadY + lift + 0.001, COLOR_ROAD_WHITE, 1,
-          OUTER_RING.cx, OUTER_RING.cz,
-        );
-      }
-    }
 
-    // Radial avenues: double yellow lines and centre dashes with junctions cut out.
+    // Arterial avenues and warehouse roads: double yellow lines and centre dashes.
     for (const def of EXTRA_STRAIGHTS) {
-      if (!def.id.startsWith('avenue-')) continue;
+      if (!isMarkedRoad(def)) continue;
       const dx = def.bx - def.ax;
       const dz = def.bz - def.az;
       const len = Math.hypot(dx, dz);
       const dirX = dx / len;
       const dirZ = dz / len;
-      const rightX = -dirZ;
-      const rightZ = dirX;
       let allowed: Interval[] = [{ from: 9, to: len - 8 }];
-      // Ring crossing.
-      const fx = def.ax;
-      const fz = def.az;
-      const aCoef = 1;
-      const bCoef = 2 * (fx * dirX + fz * dirZ);
-      const cCoef = fx * fx + fz * fz - OUTER_RING.radius * OUTER_RING.radius;
-      const disc = bCoef * bCoef - 4 * aCoef * cCoef;
-      if (disc > 0) {
+      // Ring / parkway crossings.
+      for (const arc of EXTRA_ARCS) {
+        const fx = def.ax - arc.cx;
+        const fz = def.az - arc.cz;
+        const bCoef = 2 * (fx * dirX + fz * dirZ);
+        const cCoef = fx * fx + fz * fz - arc.radius * arc.radius;
+        const disc = bCoef * bCoef - 4 * cCoef;
+        if (disc <= 0) continue;
         const root = Math.sqrt(disc);
         for (const t of [(-bCoef - root) / 2, (-bCoef + root) / 2]) {
           if (t > 0 && t < len) allowed = subtractCut(allowed, t - 10, t + 10);
         }
       }
-      // Driveways meeting this avenue.
-      for (const drive of EXTRA_STRAIGHTS) {
-        if (!drive.id.startsWith('drive-')) continue;
-        const px = drive.ax - def.ax;
-        const pz = drive.az - def.az;
-        const along = px * dirX + pz * dirZ;
-        const lateral = px * rightX + pz * rightZ;
-        if (Math.abs(lateral) < 1.2 && along > 0 && along < len) {
-          allowed = subtractCut(allowed, along - 8, along + 8);
+      // Crossings with any other extra straight road.
+      const defHorizontal = Math.abs(def.az - def.bz) < 1e-4;
+      for (const other of EXTRA_STRAIGHTS) {
+        if (other === def) continue;
+        const otherHorizontal = Math.abs(other.az - other.bz) < 1e-4;
+        if (otherHorizontal === defHorizontal) continue;
+        let ix = 0;
+        let iz = 0;
+        if (defHorizontal) {
+          ix = other.ax;
+          iz = def.az;
+        } else {
+          ix = def.ax;
+          iz = other.az;
+        }
+        const inDefX = ix >= Math.min(def.ax, def.bx) - 0.5 && ix <= Math.max(def.ax, def.bx) + 0.5;
+        const inDefZ = iz >= Math.min(def.az, def.bz) - 0.5 && iz <= Math.max(def.az, def.bz) + 0.5;
+        const inOtherX = ix >= Math.min(other.ax, other.bx) - 0.5 && ix <= Math.max(other.ax, other.bx) + 0.5;
+        const inOtherZ = iz >= Math.min(other.az, other.bz) - 0.5 && iz <= Math.max(other.az, other.bz) + 0.5;
+        if (!(inDefX && inDefZ && inOtherX && inOtherZ)) continue;
+        const along = (ix - def.ax) * dirX + (iz - def.az) * dirZ;
+        if (along > 0 && along < len) {
+          allowed = subtractCut(allowed, along - 9, along + 9);
         }
       }
       const aHw = def.halfWidth;

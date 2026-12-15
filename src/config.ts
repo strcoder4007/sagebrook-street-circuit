@@ -6,15 +6,15 @@ export const CONFIG = {
     maxSubSteps: 5,
   },
   world: {
-    terrainSize: 920,
-    terrainSegments: 240,
-    townPadRadius: 248,
-    townPadBlend: 36,
+    terrainSize: 1400,
+    terrainSegments: 300,
+    townPadRadius: 486,
+    townPadBlend: 42,
     fogColor: 0xcfddd6,
-    fogNear: 86,
-    fogFar: 330,
-    /** Soft map boundary radius for the car (4× the old 118 m map area); the stone wall stands just outside it. */
-    boundaryRadius: 236,
+    fogNear: 130,
+    fogFar: 620,
+    /** Soft map boundary radius for the car (4× the previous 236 m city); the stone wall stands just outside it. */
+    boundaryRadius: 472,
   },
   track: {
     /** Asphalt half-width. */
@@ -84,7 +84,7 @@ export const CONFIG = {
     speedFovBoost: 7,
     nitroFovKick: 5,
     near: 0.3,
-    far: 800,
+    far: 1500,
     minDistance: 5,
     maxDistance: 14,
     initialDistance: 8.8,

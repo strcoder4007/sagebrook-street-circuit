@@ -19,7 +19,7 @@ import { CONFIG } from '../config';
 import { makeBoxCollider } from '../physics/carCollision';
 import type { BoxCollider } from '../physics/CollisionWorld';
 import { mergeStaticGroup } from '../utils/StaticMerge';
-import { EXTRA_STRAIGHTS, OUTER_RING, RINY_PARK } from './Layout';
+import { EXTRA_STRAIGHTS, OUTER_RING, PARKWAY, PONDS, RINY_PARK } from './Layout';
 import type { Terrain } from './Terrain';
 import { createSurfaceInfo, createTrackFrame, type StreetEdge, type Track } from './Track';
 import { TOWNHOUSE_DEPTH, TOWNHOUSE_WIDTH, type TerraceRow } from './Townhouse';
@@ -52,11 +52,11 @@ const CONIFER_COLORS = [0x2f5b3f, 0x3c6a49, 0x28503a] as const;
 const BLOSSOM_COLORS = [0xe8a3b8, 0xf3c7d4, 0xf0d7a8] as const;
 const BIRCH_LEAF_COLORS = [0x9fb84a, 0xb6c85b, 0x8ca84b] as const;
 const BUSH_FLOWER_COLORS = [0xd65d5d, 0xf0c95a, 0xe8a3c8, 0xeee9f5] as const;
-const TREE_TARGET = 520;
-const TREE_MIN_SPACING = 4.3;
-const TREE_MAX_RADIUS = 216;
-const BUSH_TARGET = 230;
-const FLOWER_TARGET = 170;
+const TREE_TARGET = 900;
+const TREE_MIN_SPACING = 4.5;
+const TREE_MAX_RADIUS = 444;
+const BUSH_TARGET = 420;
+const FLOWER_TARGET = 320;
 
 function createRng(seed: number): () => number {
   let state = seed >>> 0;
@@ -413,6 +413,7 @@ export class Streetscape {
 
     const tryPlaceGrass = (x: number, z: number, spacing = TREE_MIN_SPACING): boolean => {
       if (x * x + z * z > TREE_MAX_RADIUS * TREE_MAX_RADIUS) return false;
+      if (this.terrain.getHeightAt(x, z) < this.track.groundY - 0.16) return false;
       if (this.track.pavedClearance(x, z) < 1.35) return false;
       if (this.insideRow(x, z) || this.insideReserved(x, z)) return false;
       if (!spacingOk(x, z, spacing)) return false;
@@ -423,6 +424,7 @@ export class Streetscape {
       if (x * x + z * z > TREE_MAX_RADIUS * TREE_MAX_RADIUS) return false;
       this.track.surfaceInfoAt(x, z, roadInfo);
       if (roadInfo.surface !== 'pavement') return false;
+      if (this.terrain.getHeightAt(x, z) < this.track.groundY - 0.16) return false;
       if (this.insideRow(x, z) || this.insideReserved(x, z, 1.2)) return false;
       if (!spacingOk(x, z, TREE_MIN_SPACING * 0.85)) return false;
       // Street trees are a tidy mix of plane and blossom species.
@@ -452,11 +454,39 @@ export class Streetscape {
       const z = RINY_PARK.minZ + 4 + ((i * 11.7) % (RINY_PARK.maxZ - RINY_PARK.minZ - 8));
       tryPlaceGrass(x, z, 3.8);
     }
-    // Outer green belt around the ring.
-    for (let i = 0; i < 60; i++) {
-      const a = (i / 60) * Math.PI * 2 + 0.03;
+    // Lush trees ringing each outer pond (East Lake, Northwood, Meadow).
+    for (const pond of PONDS) {
+      for (let i = 0; i < 26; i++) {
+        const a = (i / 26) * Math.PI * 2 + pond.x * 0.007;
+        const r = pond.r + 5.5 + (i % 4) * 3.6;
+        tryPlaceGrass(pond.x + Math.cos(a) * r, pond.z + Math.sin(a) * r, 3.8);
+      }
+      for (let i = 0; i < 14; i++) {
+        const a = (i / 14) * Math.PI * 2 + 0.4;
+        const r = pond.r + 27 + (i % 3) * 5;
+        tryPlaceGrass(pond.x + Math.cos(a) * r, pond.z + Math.sin(a) * r, 4.2);
+      }
+    }
+    // Canal banks (inner and outer green verges) and the parkway belts.
+    for (let i = 0; i < 70; i++) {
+      const a = (i / 70) * Math.PI * 2 + 0.03;
       const r = 196 + ((i * 7) % 18);
       tryPlaceGrass(Math.cos(a) * r, Math.sin(a) * r, 4.6);
+    }
+    for (let i = 0; i < 64; i++) {
+      const a = (i / 64) * Math.PI * 2 + 0.08;
+      const r = 281 + ((i * 5) % 12);
+      tryPlaceGrass(Math.cos(a) * r, Math.sin(a) * r, 4.6);
+    }
+    for (let i = 0; i < 80; i++) {
+      const a = (i / 80) * Math.PI * 2 + 0.05;
+      const r = 300 + ((i * 11) % 46);
+      tryPlaceGrass(Math.cos(a) * r, Math.sin(a) * r, 4.8);
+    }
+    for (let i = 0; i < 90; i++) {
+      const a = (i / 90) * Math.PI * 2 + 0.02;
+      const r = 404 + ((i * 13) % 36);
+      tryPlaceGrass(Math.cos(a) * r, Math.sin(a) * r, 4.8);
     }
     for (let i = 0; i < 36; i++) {
       const a = (i / 36) * Math.PI * 2 + 0.05;
@@ -489,9 +519,14 @@ export class Streetscape {
       const a = (i / 70) * Math.PI * 2;
       tryPlacePavement(Math.cos(a) * ringR, Math.sin(a) * ringR);
     }
+    const parkwayR = PARKWAY.radius + PARKWAY.halfWidth + PARKWAY.kerbWidth + PARKWAY.sidewalkWidth * 0.5;
+    for (let i = 0; i < 120; i++) {
+      const a = (i / 120) * Math.PI * 2;
+      tryPlacePavement(Math.cos(a) * parkwayR, Math.sin(a) * parkwayR);
+    }
 
     // Random grove fill across parks, gardens and the outer belt.
-    for (let attempt = 0; attempt < 90000 && accepted.length < TREE_TARGET; attempt++) {
+    for (let attempt = 0; attempt < 180000 && accepted.length < TREE_TARGET; attempt++) {
       const angle = rng() * Math.PI * 2;
       const radius = Math.sqrt(rng()) * TREE_MAX_RADIUS;
       tryPlaceGrass(Math.cos(angle) * radius, Math.sin(angle) * radius);
@@ -632,6 +667,7 @@ export class Streetscape {
 
     const canPlace = (x: number, z: number, margin: number): boolean => {
       if (x * x + z * z > TREE_MAX_RADIUS * TREE_MAX_RADIUS) return false;
+      if (this.terrain.getHeightAt(x, z) < this.track.groundY - 0.16) return false;
       if (this.track.pavedClearance(x, z) < margin) return false;
       if (this.insideRow(x, z) || this.insideReserved(x, z, 0.9)) return false;
       return true;
@@ -639,7 +675,7 @@ export class Streetscape {
 
     // Flowering bushes: two to three blobs plus small bright flowers.
     let placedBushes = 0;
-    for (let attempt = 0; attempt < 12000 && placedBushes < BUSH_TARGET; attempt++) {
+    for (let attempt = 0; attempt < 30000 && placedBushes < BUSH_TARGET; attempt++) {
       const angle = rng() * Math.PI * 2;
       const radius = Math.sqrt(rng()) * TREE_MAX_RADIUS;
       const x = Math.cos(angle) * radius;
@@ -678,7 +714,7 @@ export class Streetscape {
     // Low flower clusters and grass tufts.
     let placedFlowers = 0;
     const flowerMats = [...bushFlower, this.material(0xf0c95a, 0.88, 0), this.material(0xe8a3c8, 0.88, 0)];
-    for (let attempt = 0; attempt < 9000 && placedFlowers < FLOWER_TARGET; attempt++) {
+    for (let attempt = 0; attempt < 26000 && placedFlowers < FLOWER_TARGET; attempt++) {
       const angle = rng() * Math.PI * 2;
       const radius = Math.sqrt(rng()) * TREE_MAX_RADIUS;
       const x = Math.cos(angle) * radius;
@@ -970,7 +1006,7 @@ export class Streetscape {
   /** Circular stone perimeter wall that marks the playable boundary of Riny Land. */
   private buildBoundaryWall(): void {
     const radius = this.boundaryWallRadius;
-    const segments = 168;
+    const segments = 240;
     const stone = this.material(0x9c9588, 0.94, 0);
     const stoneCap = this.material(0xbab2a3, 0.92, 0);
     const stoneDark = this.material(0x837c70, 0.95, 0);
@@ -984,7 +1020,7 @@ export class Streetscape {
       this.addBox(this.group, stone, 0.6, 1.1, segmentLength, x, baseY + 0.55, z, 0, -angle, 0);
       this.addBox(this.group, stoneCap, 0.72, 0.12, segmentLength + 0.02, x, baseY + 1.16, z, 0, -angle, 0);
     }
-    const pillars = 48;
+    const pillars = 64;
     for (let i = 0; i < pillars; i++) {
       const angle = (i / pillars) * Math.PI * 2;
       const x = Math.cos(angle) * radius;

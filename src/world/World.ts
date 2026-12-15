@@ -3,9 +3,10 @@ import { CONFIG } from '../config';
 import { CollisionWorld, type BoxCollider } from '../physics/CollisionWorld';
 import { mergeStaticGroup } from '../utils/StaticMerge';
 import { BreakableLamps } from './BreakableLamps';
+import { Bridges } from './Bridges';
 import { CityDistrict } from './CityBuildings';
 import { Environment } from './Environment';
-import { ROW_GAPS } from './Layout';
+import { CANAL, POND_PAD_DEPTH, PONDS, ROW_GAPS } from './Layout';
 import { NPCManager } from './NPCs';
 import type { MinimapBuilding, MinimapData } from '../ui/Minimap';
 import { Streetscape } from './Streetscape';
@@ -57,6 +58,7 @@ export class World {
   readonly city: CityDistrict;
   readonly lamps: BreakableLamps;
   readonly npcs: NPCManager;
+  readonly bridges: Bridges;
   readonly rows: TerraceRow[];
   /** Camera-ray obstacles (terrace rows + new city buildings). */
   readonly collisionWorld: CollisionWorld;
@@ -71,15 +73,41 @@ export class World {
   constructor(options: WorldOptions = {}) {
     this.group.name = 'RinyLand';
 
-    const pad: TerrainPad = {
-      x: 0,
-      z: 0,
-      radius: CONFIG.world.townPadRadius,
-      blend: CONFIG.world.townPadBlend,
-      height: baseTerrainHeight(0, 0),
-      dirt: false,
-    };
-    this.terrain = new Terrain([pad]);
+    const baseHeight = baseTerrainHeight(0, 0);
+    const pads: TerrainPad[] = [
+      {
+        x: 0,
+        z: 0,
+        radius: CONFIG.world.townPadRadius,
+        blend: CONFIG.world.townPadBlend,
+        height: baseHeight,
+        dirt: false,
+      },
+    ];
+    // Ring canal basin: overlapping negative pads form a winding water channel.
+    for (let i = 0; i < CANAL.pads; i++) {
+      const angle = (i / CANAL.pads) * Math.PI * 2;
+      pads.push({
+        x: CANAL.cx + Math.cos(angle) * CANAL.radius,
+        z: CANAL.cz + Math.sin(angle) * CANAL.radius,
+        radius: CANAL.padRadius,
+        blend: CANAL.padBlend,
+        height: baseHeight - CANAL.padDepth,
+        dirt: true,
+      });
+    }
+    // Natural basin beneath each outer-district pond.
+    for (const pond of PONDS) {
+      pads.push({
+        x: pond.x,
+        z: pond.z,
+        radius: pond.r * 0.9,
+        blend: 5,
+        height: baseHeight - POND_PAD_DEPTH,
+        dirt: true,
+      });
+    }
+    this.terrain = new Terrain(pads);
     this.group.add(this.terrain.mesh);
 
     this.environment = new Environment(options.shadowMapSize ?? 2048);
@@ -103,9 +131,12 @@ export class World {
 
     this.city = new CityDistrict(this.track);
     this.group.add(this.city.group);
-    for (const collider of this.city.colliders) {
+    for (const collider of this.city.cameraColliders) {
       this.collisionWorld.addBox(collider);
     }
+
+    this.bridges = new Bridges(this.track);
+    this.group.add(this.bridges.group);
 
     this.streetscape = new Streetscape(this.track, this.terrain, this.rows, {
       reservedBoxes: this.city.reservedBoxes,
@@ -124,6 +155,7 @@ export class World {
     this.vehicleColliders = [
       ...this.rows.map((row) => ({ ...row.collider })),
       ...this.city.colliders.map((box) => ({ ...box })),
+      ...this.bridges.colliders.map((box) => ({ ...box })),
       ...this.streetscape.vehicleColliders,
       ...this.lamps.colliders,
     ];
@@ -189,7 +221,16 @@ export class World {
       });
     }
     for (const b of this.city.colliders) {
-      if (b.id.startsWith('town-hall-tower') || b.id.startsWith('park-arch')) continue;
+      if (
+        b.id.startsWith('town-hall-tower') ||
+        b.id.startsWith('park-arch') ||
+        b.id.startsWith('canal-wall') ||
+        b.id.startsWith('pond-bank') ||
+        b.id.startsWith('pond-sign') ||
+        b.id.startsWith('warehouse-container')
+      ) {
+        continue;
+      }
       buildings.push({
         id: b.id,
         x: b.centerX,
@@ -217,6 +258,7 @@ export class World {
   dispose(): void {
     this.npcs.dispose();
     this.lamps.dispose();
+    this.bridges.dispose();
     this.city.dispose();
     this.streetscape.dispose();
     for (const geometry of this.terraceGeometries) geometry.dispose();

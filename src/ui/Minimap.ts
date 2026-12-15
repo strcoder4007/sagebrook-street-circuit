@@ -1,16 +1,19 @@
 import { CONFIG } from '../config';
 import {
   ACADEMY,
+  BRIDGES,
+  CANAL,
   CENTRAL_PARK,
   CRESCENT,
   CRESCENT_CORRIDOR_HALF,
   EXTRA_ARCS,
   EXTRA_STRAIGHTS,
   HOSPITAL,
-  OUTER_RING,
+  PONDS,
   RINY_PARK,
   SCHOOL,
   TOWN_SQUARE,
+  WAREHOUSE_WAY,
 } from '../world/Layout';
 
 export interface MinimapBuilding {
@@ -146,11 +149,29 @@ export class Minimap {
     ctx.beginPath();
     ctx.arc(mapX(CRESCENT.cx), mapZ(CRESCENT.cz), (CRESCENT.radius - CRESCENT_CORRIDOR_HALF) * scale, 0, Math.PI);
     ctx.fill();
-    // Riny Park pond.
+    // Pond parks: soft darker green halos plus blue water discs.
+    for (const pond of PONDS) {
+      ctx.fillStyle = '#4f7a47';
+      ctx.beginPath();
+      ctx.arc(mapX(pond.x), mapZ(pond.z), (pond.r + 26) * scale, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Ring canal (Riny Waterway): wide blue stroke along the canal centerline.
+    ctx.strokeStyle = '#4b93ab';
+    ctx.lineWidth = Math.max(3, (CANAL.waterOuter - CANAL.waterInner) * scale);
+    ctx.beginPath();
+    ctx.arc(mapX(CANAL.cx), mapZ(CANAL.cz), CANAL.radius * scale, 0, Math.PI * 2);
+    ctx.stroke();
+    // Riny Park pond and the outer-district ponds.
     ctx.fillStyle = '#4b93ab';
     ctx.beginPath();
     ctx.arc(mapX(RINY_PARK.pondX), mapZ(RINY_PARK.pondZ), RINY_PARK.pondR * scale, 0, Math.PI * 2);
     ctx.fill();
+    for (const pond of PONDS) {
+      ctx.beginPath();
+      ctx.arc(mapX(pond.x), mapZ(pond.z), (pond.r + 1.9) * scale, 0, Math.PI * 2);
+      ctx.fill();
+    }
     // Town square.
     fillRectWorld(TOWN_SQUARE.minX, TOWN_SQUARE.maxX, TOWN_SQUARE.minZ, TOWN_SQUARE.maxZ, '#cfc7b5');
     fillRectWorld(-TOWN_SQUARE.entranceHalfWidth, TOWN_SQUARE.entranceHalfWidth, TOWN_SQUARE.maxZ, TOWN_SQUARE.entranceMaxZ, '#cfc7b5');
@@ -215,10 +236,29 @@ export class Minimap {
     for (const def of EXTRA_STRAIGHTS) {
       strokeLine(def.ax, def.az, def.bx, def.bz, 1.0, 'rgba(230, 196, 92, 0.75)');
     }
-    ctx.beginPath();
-    ctx.arc(mapX(OUTER_RING.cx), mapZ(OUTER_RING.cz), OUTER_RING.radius * scale, 0, Math.PI * 2);
-    ctx.stroke();
+    for (const arc of EXTRA_ARCS) {
+      ctx.beginPath();
+      ctx.arc(mapX(arc.cx), mapZ(arc.cz), arc.radius * scale, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.setLineDash([]);
+
+    // Stone-arch bridges spanning the ring canal.
+    for (const bridge of BRIDGES) {
+      ctx.save();
+      ctx.translate(mapX(bridge.x), mapZ(bridge.z));
+      if (bridge.axis === 'z') ctx.rotate(Math.PI / 2);
+      const len = bridge.halfLength * 2 * scale;
+      const deckW = (bridge.roadHalfWidth + bridge.sidewalkWidth) * 2 * scale + 2;
+      ctx.fillStyle = '#d6cdb8';
+      ctx.strokeStyle = '#5b5448';
+      ctx.lineWidth = 1.4;
+      ctx.fillRect(-len / 2, -deckW / 2, len, deckW);
+      ctx.strokeRect(-len / 2, -deckW / 2, len, deckW);
+      ctx.fillStyle = roadColor;
+      ctx.fillRect(-len / 2 + 1.5, -deckW / 2 + 2.0, len - 3, deckW - 4.0);
+      ctx.restore();
+    }
 
     // Buildings.
     for (const b of this.data.buildings) {
@@ -230,6 +270,8 @@ export class Minimap {
       else if (b.id.startsWith('chapel')) color = '#9a6ea8';
       else if (b.id.startsWith('riny-tower')) color = '#3f6e7f';
       else if (b.id.startsWith('crescent-')) color = '#b3755b';
+      else if (b.id.startsWith('warehouse')) color = '#8a5a46';
+      else if (b.id.startsWith('canal-wall') || b.id.startsWith('pond-bank')) color = '#9aa39a';
       else if (b.id.startsWith('terrace-')) color = '#a5745f';
       else if (b.id.startsWith('square-')) color = '#a16b55';
       else if (b.id.startsWith('bandstand')) color = '#3d7a62';
@@ -261,6 +303,7 @@ export class Minimap {
     marker(ACADEMY.x, ACADEMY.z, 'A', '#3f6c9c');
     marker((RINY_PARK.minX + RINY_PARK.maxX) / 2, (RINY_PARK.minZ + RINY_PARK.maxZ) / 2, 'P', '#2f6b3f');
     marker(0, 3, 'T', '#8f6f24');
+    marker(WAREHOUSE_WAY.xMin + 90, WAREHOUSE_WAY.z, 'W', '#7a4a34');
 
     // Boundary wall ring + subtle inner border.
     ctx.strokeStyle = 'rgba(255, 245, 220, 0.85)';

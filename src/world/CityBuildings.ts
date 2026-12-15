@@ -3,6 +3,7 @@ import {
   BufferAttribute,
   BufferGeometry,
   CanvasTexture,
+  CircleGeometry,
   Color,
   ConeGeometry,
   CylinderGeometry,
@@ -11,6 +12,7 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   PlaneGeometry,
+  RingGeometry,
   SphereGeometry,
   SRGBColorSpace,
   type ColorRepresentation,
@@ -22,15 +24,22 @@ import type { BoxCollider } from '../physics/CollisionWorld';
 import { mergeStaticGroup } from '../utils/StaticMerge';
 import {
   ACADEMY,
+  BRIDGES,
+  CANAL,
   CRESCENT,
   CRESCENT_BLOCK_END,
   CRESCENT_BLOCK_RADIUS,
   CRESCENT_BLOCK_START,
+  FOUNDRY_ROAD,
   HOSPITAL,
   OUTER_RING,
+  PARKWAY,
+  PONDS,
   RINY_PARK,
   SCHOOL,
   TOWN_SQUARE,
+  WAREHOUSE_WAY,
+  bridgeDeckHalf,
 } from './Layout';
 import type { Track } from './Track';
 
@@ -108,9 +117,11 @@ class CityKit {
   readonly cone4 = new ConeGeometry(1, 1, 4);
   readonly prism = createPrismGeometry();
   readonly sphere = new SphereGeometry(1, 10, 6);
+  readonly ring = new RingGeometry(1, 1.02, 96);
+  readonly disc = new CircleGeometry(1, 48);
 
   readonly disposables: Array<{ dispose(): void }> = [];
-  private readonly geometries: BufferGeometry[] = [this.box, this.plane, this.cylinder, this.cone4, this.prism, this.sphere];
+  private readonly geometries: BufferGeometry[] = [this.box, this.plane, this.cylinder, this.cone4, this.prism, this.sphere, this.ring, this.disc];
   private readonly materials = new Map<string, MeshStandardMaterial>();
 
   sign(spec: SignSpec): MeshBasicMaterial {
@@ -298,6 +309,46 @@ class CityKit {
     return mesh;
   }
 
+  addFlatRing(
+    parent: Object3D,
+    mat: Material,
+    inner: number,
+    outer: number,
+    x: number,
+    y: number,
+    z: number,
+  ): Mesh {
+    // Unit ring has inner radius 1 and outer radius 1.02; scale to the requested radii.
+    const geometry = new RingGeometry(inner, outer, 128);
+    geometry.rotateX(-Math.PI / 2);
+    const ringMesh = new Mesh(geometry, mat);
+    this.geometries.push(geometry);
+    ringMesh.position.set(x, y, z);
+    ringMesh.receiveShadow = true;
+    parent.add(ringMesh);
+    return ringMesh;
+  }
+
+  addFlatDisc(
+    parent: Object3D,
+    mat: Material,
+    radius: number,
+    x: number,
+    y: number,
+    z: number,
+    segments = 40,
+  ): Mesh {
+    const geometry = new CircleGeometry(radius, segments);
+    geometry.rotateX(-Math.PI / 2);
+    this.geometries.push(geometry);
+    const mesh = new Mesh(geometry, mat);
+    mesh.position.set(x, y, z);
+    mesh.receiveShadow = true;
+    mesh.castShadow = false;
+    parent.add(mesh);
+    return mesh;
+  }
+
   dispose(): void {
     for (const geometry of this.geometries) geometry.dispose();
     for (const material of this.materials.values()) material.dispose();
@@ -329,6 +380,8 @@ export interface ReservedBox {
 export class CityDistrict {
   readonly group = new Group();
   readonly colliders: BoxCollider[] = [];
+  /** Subset of colliders high enough to block the chase camera ray. */
+  readonly cameraColliders: BoxCollider[] = [];
   readonly reservedBoxes: ReservedBox[] = [];
   readonly reservedCircles: Array<{ x: number; z: number; r: number }> = [];
   readonly geometries: BufferGeometry[] = [];
@@ -352,6 +405,8 @@ export class CityDistrict {
     this.buildSchool();
     this.buildAcademy();
     this.buildRinyPark();
+    this.buildWaterworks();
+    this.buildWarehouseDistrict();
     this.buildOuterCityBlocks();
 
     this.geometries.push(...mergeStaticGroup(this.group));
@@ -362,6 +417,7 @@ export class CityDistrict {
     this.geometries.length = 0;
     this.kit.dispose();
     this.colliders.length = 0;
+    this.cameraColliders.length = 0;
     this.reservedBoxes.length = 0;
     this.reservedCircles.length = 0;
     this.group.removeFromParent();
@@ -378,6 +434,7 @@ export class CityDistrict {
     baseY: number,
     topY: number,
     reserve = true,
+    blocksCamera = true,
   ): void {
     this.colliderSerial += 1;
     const collider = makeBoxCollider(
@@ -391,6 +448,7 @@ export class CityDistrict {
       topY,
     );
     this.colliders.push(collider);
+    if (blocksCamera) this.cameraColliders.push(collider);
     if (reserve) this.reservedBoxes.push({ x, z, halfWidth, halfDepth, rotation });
   }
 
@@ -1188,6 +1246,486 @@ export class CityDistrict {
     this.reservedCircles.push({ x, z, r: 10.5 });
   }
 
+  // ---- Ring canal, embankments & ponds ------------------------------------
+
+  private inBridgeFootprint(x: number, z: number, pad = 0): boolean {
+    for (const bridge of BRIDGES) {
+      const dx = x - bridge.x;
+      const dz = z - bridge.z;
+      const along = bridge.axis === 'x' ? dx : dz;
+      const lateral = bridge.axis === 'x' ? dz : dx;
+      if (
+        Math.abs(along) <= bridge.halfLength + pad &&
+        Math.abs(lateral) <= bridgeDeckHalf(bridge) + pad + 0.9
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private buildWaterworks(): void {
+    const kit = this.kit;
+    const groundY = this.track.groundY;
+    const waterMat = kit.material(0x3f88a2, 0.1, 0.3, 0x1f5a70, 0.18);
+    const stone = kit.material(0x9b9487, 0.92);
+    const stoneCap = kit.material(0xc3bbab, 0.9);
+    const rockMat = kit.material(0x7f7a70, 0.94);
+    const wood = kit.material(0x7a5638, 0.86);
+    const steel = kit.material(0x2d3338, 0.55, 0.35);
+
+    // Ring canal water follows the terrain depression engineered in World.
+    const waterY = groundY + CANAL.waterOffset;
+    kit.addFlatRing(
+      this.group,
+      waterMat,
+      CANAL.waterInner,
+      CANAL.waterOuter,
+      CANAL.cx,
+      waterY,
+      CANAL.cz,
+    );
+
+    // Stone embankment walls with coping (visual segments + low barrier colliders).
+    for (const radius of [CANAL.wallInner, CANAL.wallOuter]) {
+      const visualSegments = 132;
+      const segLen = (Math.PI * 2 * radius) / visualSegments + 0.35;
+      for (let i = 0; i < visualSegments; i++) {
+        const angle = ((i + 0.5) / visualSegments) * Math.PI * 2;
+        const x = Math.cos(angle) * radius;
+        const z = Math.sin(angle) * radius;
+        if (this.inBridgeFootprint(x, z, 1.2)) continue;
+        const rot = -(angle + Math.PI / 2);
+        kit.addBox(this.group, stone, segLen, 2.35, CANAL.wallThickness, x, groundY - 0.15, z, rot);
+        kit.addBox(this.group, stoneCap, segLen + 0.18, 0.24, CANAL.wallThickness + 0.28, x, groundY + 1.14, z, rot);
+      }
+      const barrierSegments = 56;
+      const barrierLen = (Math.PI * 2 * radius) / barrierSegments;
+      for (let i = 0; i < barrierSegments; i++) {
+        const angle = ((i + 0.5) / barrierSegments) * Math.PI * 2;
+        const x = Math.cos(angle) * radius;
+        const z = Math.sin(angle) * radius;
+        if (this.inBridgeFootprint(x, z, 1.6)) continue;
+        this.addCollider(
+          'canal-wall',
+          x,
+          z,
+          barrierLen / 2 + 0.2,
+          CANAL.wallThickness / 2 + 0.25,
+          -(angle + Math.PI / 2),
+          groundY - 1.2,
+          groundY + 1.3,
+          false,
+          false,
+        );
+      }
+    }
+
+    // Ponds in the new outer parks, with natural banks from terrain depressions.
+    for (const pond of PONDS) {
+      kit.addFlatDisc(this.group, waterMat, pond.r + 1.9, pond.x, waterY, pond.z, 40);
+      this.reservedCircles.push({ x: pond.x, z: pond.z, r: pond.r + 4 });
+      // Rocks around the bank.
+      for (let i = 0; i < 12; i++) {
+        const angle = (i / 12) * Math.PI * 2 + pond.x * 0.01;
+        const rr = pond.r + 1.2 + (i % 3) * 0.8;
+        const rx = pond.x + Math.cos(angle) * rr;
+        const rz = pond.z + Math.sin(angle) * rr;
+        const rock = kit.addSphere(
+          this.group,
+          rockMat,
+          0.55 + (i % 3) * 0.28,
+          rx,
+          groundY - 0.02 + (i % 2) * 0.12,
+          rz,
+        );
+        rock.scale.y *= 0.6;
+      }
+      // Wooden jetty reaching into the pond.
+      const jettyAngle = 0.7 + pond.x * 0.003;
+      const dirX = Math.cos(jettyAngle);
+      const dirZ = Math.sin(jettyAngle);
+      const jettyStart = pond.r - 0.6;
+      const jettyCenter = jettyStart + 2.4;
+      const jx = pond.x + dirX * jettyCenter;
+      const jz = pond.z + dirZ * jettyCenter;
+      const yaw = Math.atan2(dirX, dirZ);
+      kit.addBox(this.group, wood, 1.9, 0.14, 5.2, jx, groundY + 0.2, jz, yaw);
+      for (const side of [-0.8, 0.8]) {
+        const px = pond.x + dirX * (jettyStart + 4.6) - dirZ * side;
+        const pz = pond.z + dirZ * (jettyStart + 4.6) + dirX * side;
+        kit.addCylinder(this.group, wood, 0.13, 1.1, px, groundY + 0.1, pz);
+      }
+      // Park sign board facing south.
+      const signX = pond.x;
+      const signZ = pond.z + pond.r + 7.5;
+      const signMat = kit.sign({
+        text: `RINY LAND ${pond.parkName}`,
+        sub: `${pond.name.toUpperCase()} · WALKS · PICNICS · WILDLIFE`,
+        background: '#143328',
+        foreground: '#fff3d8',
+        border: '#d8b45c',
+      });
+      const signBoard = new Group();
+      signBoard.position.set(signX, groundY, signZ);
+      this.group.add(signBoard);
+      for (const sx of [-2.3, 2.3]) {
+        kit.addBox(signBoard, steel, 0.22, 3.3, 0.22, sx, 1.65, 0);
+      }
+      kit.addBox(signBoard, steel, 5.6, 1.5, 0.18, 0, 3.1, 0);
+      kit.addPlane(signBoard, signMat, 5.35, 1.3, 0, 3.1, 0.11);
+      this.addCollider('pond-sign', signX, signZ, 2.8, 0.28, 0, groundY, groundY + 4.2, true, false);
+      // Flower beds and a bench near the jetty.
+      const flowerMats = [
+        kit.material(0xd65d5d, 0.85),
+        kit.material(0xf0c95a, 0.85),
+        kit.material(0xb787d6, 0.85),
+      ];
+      for (let i = 0; i < 5; i++) {
+        const a = -0.9 + i * 0.55;
+        const bx = pond.x + Math.cos(a) * (pond.r + 7);
+        const bz = pond.z + Math.sin(a) * (pond.r + 7) + 2;
+        kit.addBox(this.group, wood, 3.2, 0.24, 1.3, bx, groundY + 0.12, bz, -a + Math.PI / 2);
+        kit.addBox(
+          this.group,
+          flowerMats[i % flowerMats.length]!,
+          2.9,
+          0.18,
+          1.05,
+          bx,
+          groundY + 0.33,
+          bz,
+          -a + Math.PI / 2,
+          0,
+          0,
+          false,
+        );
+      }
+      // Barrier ring keeps the Hilux on the bank instead of driving into the pond.
+      const barriers = 12;
+      const ringR = pond.r + 0.5;
+      const tangentLen = (Math.PI * 2 * ringR) / barriers;
+      for (let i = 0; i < barriers; i++) {
+        const angle = ((i + 0.5) / barriers) * Math.PI * 2;
+        const bx = pond.x + Math.cos(angle) * ringR;
+        const bz = pond.z + Math.sin(angle) * ringR;
+        this.addCollider(
+          'pond-bank',
+          bx,
+          bz,
+          tangentLen / 2 + 0.15,
+          0.4,
+          -(angle + Math.PI / 2),
+          groundY - 1.2,
+          groundY + 1.0,
+          false,
+          false,
+        );
+      }
+    }
+  }
+
+  // ---- Industrial warehouse district --------------------------------------
+
+  private buildWarehouseDistrict(): void {
+    const baseY = this.track.groundY + 0.02;
+    const corridor = WAREHOUSE_WAY.halfWidth + 0.22 + 2.0;
+    const facadeGap = 0.7;
+    const signs: SignSpec[] = [
+      { text: 'RINY LAND FREIGHT DEPOT', sub: 'LOADING BAYS 1-6 · HEAVY HAULAGE', background: '#1b3a2d', foreground: '#fff3d8', border: '#d8b45c' },
+      { text: 'RINY LAND STORAGE', sub: 'PALLETS · BULK · COLD STORE', background: '#2d3a4a', foreground: '#f2edda', border: '#d8b45c' },
+      { text: 'RINY LAND BREWERY', sub: 'ALES · STOUT · EST. 1897', background: '#4a2b1f', foreground: '#fff0cf', border: '#d8a34c' },
+      { text: 'RINY LAND MILL', sub: 'FLOUR · FEED · GRAIN', background: '#3f3324', foreground: '#f7e8c7', border: '#d8b45c' },
+      { text: 'RINY LAND LOGISTICS', sub: 'DOCKSIDE DISTRIBUTION', background: '#223c48', foreground: '#eef5f4', border: '#b9d9e0' },
+    ];
+    interface WarehouseSite {
+      id: string;
+      x: number;
+      z: number;
+      width: number;
+      depth: number;
+      rotation: number;
+      brick: boolean;
+      height: number;
+      signIndex: number;
+      silo: boolean;
+      chimney: boolean;
+    }
+    const wwZ = WAREHOUSE_WAY.z;
+    const frX = FOUNDRY_ROAD.x;
+    const depthMain = 22;
+    const depthFoundry = 20;
+    const wwNorthZ = wwZ - (corridor + facadeGap) - depthMain / 2;
+    const wwSouthZ = wwZ + (corridor + facadeGap) + depthMain / 2;
+    const frWestX = frX - (corridor + facadeGap) - depthFoundry / 2;
+    const frEastX = frX + (corridor + facadeGap) + depthFoundry / 2;
+    const sites: WarehouseSite[] = [
+      { id: 'wh-ww-n1', x: 55, z: wwNorthZ, width: 44, depth: depthMain, rotation: 0, brick: true, height: 11.5, signIndex: 0, silo: true, chimney: false },
+      { id: 'wh-ww-n2', x: 112, z: wwNorthZ, width: 44, depth: depthMain, rotation: 0, brick: false, height: 10.8, signIndex: 1, silo: false, chimney: false },
+      { id: 'wh-ww-n3', x: 170, z: wwNorthZ, width: 44, depth: depthMain, rotation: 0, brick: true, height: 12.2, signIndex: 2, silo: false, chimney: false },
+      { id: 'wh-ww-n4', x: 294, z: wwNorthZ, width: 40, depth: depthMain, rotation: 0, brick: false, height: 11.2, signIndex: 4, silo: true, chimney: false },
+      { id: 'wh-ww-s1', x: 55, z: wwSouthZ, width: 44, depth: depthMain, rotation: Math.PI, brick: false, height: 11.0, signIndex: 3, silo: false, chimney: false },
+      { id: 'wh-ww-s2', x: 112, z: wwSouthZ, width: 44, depth: depthMain, rotation: Math.PI, brick: true, height: 12.0, signIndex: 2, silo: false, chimney: true },
+      { id: 'wh-ww-s3', x: 294, z: wwSouthZ, width: 40, depth: depthMain, rotation: Math.PI, brick: true, height: 11.8, signIndex: 0, silo: false, chimney: false },
+      { id: 'wh-fr-w1', x: frWestX, z: 332, width: 32, depth: depthFoundry, rotation: Math.PI / 2, brick: true, height: 11.4, signIndex: 4, silo: false, chimney: false },
+      { id: 'wh-fr-w2', x: frWestX, z: 368, width: 32, depth: depthFoundry, rotation: Math.PI / 2, brick: false, height: 10.6, signIndex: 1, silo: true, chimney: false },
+      { id: 'wh-fr-e1', x: frEastX, z: 332, width: 32, depth: depthFoundry, rotation: -Math.PI / 2, brick: false, height: 11.8, signIndex: 0, silo: false, chimney: true },
+    ];
+    for (let i = 0; i < sites.length; i++) {
+      this.buildWarehouse(sites[i]!, signs[sites[i]!.signIndex]!, baseY, i);
+    }
+  }
+
+  private buildWarehouse(
+    site: {
+      id: string;
+      x: number;
+      z: number;
+      width: number;
+      depth: number;
+      rotation: number;
+      brick: boolean;
+      height: number;
+      signIndex: number;
+      silo: boolean;
+      chimney: boolean;
+    },
+    sign: SignSpec,
+    baseY: number,
+    serial: number,
+  ): void {
+    const kit = this.kit;
+    const g = new Group();
+    g.position.set(site.x, baseY, site.z);
+    g.rotation.y = site.rotation;
+    g.name = site.id;
+    this.group.add(g);
+    const W = site.width;
+    const D = site.depth;
+    const H = site.height;
+    const rot = site.rotation;
+    const l2w = (lx: number, lz: number): { x: number; z: number } => ({
+      x: site.x + lx * Math.cos(rot) + lz * Math.sin(rot),
+      z: site.z - lx * Math.sin(rot) + lz * Math.cos(rot),
+    });
+
+    const brick = kit.material(serial % 2 === 0 ? 0x9c5a45 : 0x8c4f3c, 0.92);
+    const brickAlt = kit.material(0x774335, 0.93);
+    const metal = kit.material(serial % 2 === 0 ? 0x7e8d91 : 0x6f8086, 0.55, 0.35);
+    const metalDark = kit.material(0x49555b, 0.58, 0.4);
+    const concrete = kit.material(0xa7a39a, 0.94);
+    const concreteDark = kit.material(0x807c73, 0.94);
+    const roof = kit.material(0x434a51, 0.82);
+    const glass = kit.material(0x35566a, 0.16, 0.35);
+    const door = kit.material(0x525c62, 0.5, 0.35);
+    const yellow = kit.material(0xdfb63d, 0.6, 0.1);
+    const steel = kit.material(0x2c3236, 0.55, 0.35);
+    const wood = kit.material(0x7a5a3c, 0.88);
+    const wall = site.brick ? brick : metal;
+
+    // Yard slab and main hall.
+    kit.addBox(g, concrete, W + 14, 0.14, D + 13, 0, 0.04, 0.8);
+    kit.addBox(g, wall, W, H, D, 0, H / 2, 0);
+    kit.addBox(g, concreteDark, W + 0.5, 0.9, D + 0.5, 0, 0.45, 0);
+    kit.addBox(g, concrete, W + 0.35, 0.34, D + 0.35, 0, H + 0.1, 0);
+    // Corner pilasters / quoins.
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        kit.addBox(g, site.brick ? brickAlt : metalDark, 0.85, H + 0.1, 0.85, sx * (W / 2 - 0.15), H / 2, sz * (D / 2 - 0.15));
+      }
+    }
+    if (site.brick) {
+      // Brick pilasters and concrete string course.
+      const pilasters = 4;
+      for (let i = 0; i <= pilasters; i++) {
+        const px = -W / 2 + (W * i) / pilasters;
+        kit.addBox(g, brickAlt, 0.7, H, 0.35, px, H / 2, D / 2 + 0.15);
+      }
+      kit.addBox(g, concrete, W + 0.25, 0.35, 0.42, 0, 6.2, D / 2 + 0.18);
+      // Gabled roof (ridge along the building width).
+      kit.addPrism(g, roof, D + 1.2, 3.3, W + 1.1, 0, H + 0.25, 0, Math.PI / 2);
+      // Skylights on the front roof slope.
+      for (const sx of [-W * 0.28, 0, W * 0.28]) {
+        kit.addBox(g, glass, 2.4, 0.12, 2.0, sx, H + 2.05, D * 0.24);
+      }
+    } else {
+      // Corrugated metal cladding ribs + low flat roof with monitor vents.
+      for (let i = 0; i <= 14; i++) {
+        const px = -W / 2 + 0.6 + ((W - 1.2) * i) / 14;
+        kit.addBox(g, metalDark, 0.16, H - 1.2, 0.16, px, H / 2 + 0.2, D / 2 + 0.08);
+      }
+      for (const side of [-1, 1]) {
+        for (let i = 0; i <= 5; i++) {
+          const pz = -D / 2 + 0.6 + ((D - 1.2) * i) / 5;
+          kit.addBox(g, metalDark, 0.16, H - 1.2, 0.16, side * (W / 2 + 0.08), H / 2 + 0.2, pz);
+        }
+      }
+      kit.addBox(g, roof, W - 1.6, 0.35, D - 1.6, 0, H + 0.45, 0);
+      for (const sx of [-W * 0.28, 0, W * 0.28]) {
+        kit.addBox(g, metalDark, 4.6, 0.75, 4.0, sx, H + 0.95, 0);
+        kit.addPrism(g, metalDark, 4.0, 0.55, 4.8, sx, H + 1.32, 0, 0);
+        kit.addBox(g, glass, 4.0, 0.12, 3.3, sx, H + 1.6, 0);
+      }
+    }
+
+    // Loading dock + three roller doors + canopy on the facade (local +Z).
+    const frontZ = D / 2 + 0.05;
+    const dockH = 0.9;
+    kit.addBox(g, concrete, W * 0.82, dockH, 2.9, 0, dockH / 2, D / 2 + 1.45);
+    kit.addBox(g, concreteDark, W * 0.82 + 0.2, 0.16, 0.28, 0, dockH + 0.02, D / 2 + 2.9);
+    // Ramp down at the side of the dock.
+    kit.addBox(g, concrete, 2.6, 0.25, 2.9, W * 0.41 + 1.3, 0.45, D / 2 + 1.45, 0, 0, 0.28);
+    const doorCount = 3;
+    for (let d = 0; d < doorCount; d++) {
+      const dx = (d - (doorCount - 1) / 2) * (W * 0.24);
+      kit.addBox(g, door, W * 0.19, 4.3, 0.22, dx, dockH + 2.2, frontZ + 0.06);
+      for (let slat = 0; slat < 5; slat++) {
+        kit.addBox(g, concreteDark, W * 0.18, 0.09, 0.25, dx, dockH + 0.5 + slat * 0.86, frontZ + 0.08);
+      }
+      // Yellow hazard bollards either side of each bay.
+      for (const side of [-1, 1]) {
+        kit.addCylinder(g, yellow, 0.14, 1.2, dx + side * (W * 0.105 + 0.25), dockH + 0.6, D / 2 + 2.75);
+      }
+    }
+    // Canopy over the loading bays.
+    kit.addBox(g, metalDark, W * 0.92, 0.3, 3.4, 0, 6.35, D / 2 + 1.8);
+    for (const sx of [-W * 0.42, 0, W * 0.42]) {
+      kit.addCylinder(g, steel, 0.13, 5.45, sx, 3.7, D / 2 + 3.2);
+    }
+    // High strip windows along the facade.
+    for (let i = -2; i <= 2; i++) {
+      kit.addBox(g, glass, W * 0.1, 1.0, 0.14, i * (W * 0.17), H - 1.5, frontZ + 0.04);
+      kit.addBox(g, concrete, W * 0.11, 0.15, 0.22, i * (W * 0.17), H - 2.1, frontZ + 0.06);
+    }
+    // Warehouse sign board above the canopy.
+    const signMat = kit.sign(sign);
+    const signW = Math.min(11.5, W * 0.5);
+    kit.addBox(g, steel, signW + 0.5, 1.75, 0.22, 0, H - 0.65, frontZ + 0.2);
+    kit.addPlane(g, signMat, signW, 1.42, 0, H - 0.65, frontZ + 0.33);
+
+    // Side office annex (brick warehouses only).
+    if (site.brick) {
+      kit.addBox(g, brickAlt, 4.2, 3.8, D * 0.45, -W / 2 - 2.1, 1.9, -D * 0.16);
+      kit.addBox(g, roof, 4.8, 0.25, D * 0.47, -W / 2 - 2.1, 3.92, -D * 0.16);
+      kit.addBox(g, glass, 1.1, 1.4, 0.12, -W / 2 - 2.1, 2.2, -D * 0.16 + D * 0.225 + 0.06);
+      kit.addBox(g, door, 0.95, 2.0, 0.12, -W / 2 - 2.1, 1.05, -D * 0.16 + D * 0.225 + 0.065);
+    }
+
+    // World-space main collider (includes dock).
+    const mainLocalZ = 1.15;
+    const mainCenter = l2w(0, mainLocalZ);
+    this.addCollider(
+      'warehouse',
+      mainCenter.x,
+      mainCenter.z,
+      W / 2 + 0.35,
+      (D + 2.6) / 2 + 0.3,
+      rot,
+      baseY - 0.8,
+      baseY + H + 4.6,
+      true,
+      true,
+    );
+
+    // Silos / chimney at the rear.
+    if (site.silo) {
+      for (const sx of [-W * 0.25, W * 0.1]) {
+        const localZ = -D / 2 - 4.2;
+        const world = l2w(sx, localZ);
+        kit.addCylinder(g, metal, 2.3, 13.5, sx, 6.75, localZ);
+        kit.addCone(g, metalDark, 2.45, 2.2, sx, 14.55, localZ, 0);
+        for (const ringY of [3.2, 7.2, 11.2]) {
+          kit.addCylinder(g, metalDark, 2.38, 0.22, sx, ringY, localZ);
+        }
+        this.addCollider(
+          'warehouse-silo',
+          world.x,
+          world.z,
+          2.45,
+          2.45,
+          0,
+          0 + baseY - 0.8,
+          baseY + 16,
+          true,
+          true,
+        );
+      }
+    }
+    if (site.chimney) {
+      const localX = W * 0.33;
+      const localZ = -D / 2 - 4.4;
+      const world = l2w(localX, localZ);
+      kit.addCylinder(g, brickAlt, 1.35, 20, localX, 10, localZ, 0);
+      kit.addCylinder(g, concreteDark, 1.5, 0.5, localX, 20.1, localZ);
+      kit.addCylinder(g, concreteDark, 1.42, 0.35, localX, 12.5, localZ);
+      kit.addCylinder(g, metalDark, 0.9, 0.8, localX, 20.65, localZ);
+      this.addCollider(
+        'warehouse-chimney',
+        world.x,
+        world.z,
+        1.5,
+        1.5,
+        0,
+        baseY - 0.8,
+        baseY + 22,
+        true,
+        true,
+      );
+    }
+
+    // Stacked shipping containers in the rear yard.
+    const containerMats = [
+      kit.material(0xb55a3a, 0.72, 0.2),
+      kit.material(0x33617e, 0.65, 0.3),
+      kit.material(0x3e7a62, 0.68, 0.25),
+      kit.material(0xc59b3b, 0.7, 0.2),
+    ];
+    for (let c = 0; c < 2; c++) {
+      const lx = (c === 0 ? -1 : 1) * W * 0.24;
+      const lz = -D / 2 - 2.4;
+      const blocks = 1 + ((serial + c) % 2);
+      for (let b = 0; b < blocks; b++) {
+        kit.addBox(
+          g,
+          containerMats[(serial + c + b) % containerMats.length]!,
+          6.1,
+          2.6,
+          2.5,
+          lx,
+          1.32 + b * 2.62,
+          lz,
+        );
+        // Ribbed edges.
+        for (const ex of [-2.85, 2.85]) {
+          kit.addBox(
+            g,
+            metalDark,
+            0.16,
+            2.65,
+            2.56,
+            lx + ex,
+            1.32 + b * 2.62,
+            lz,
+          );
+        }
+      }
+      const world = l2w(lx, lz);
+      this.addCollider(
+        'warehouse-container',
+        world.x,
+        world.z,
+        3.2,
+        1.35,
+        rot,
+        baseY - 0.5,
+        baseY + 1 + blocks * 2.62,
+        true,
+        false,
+      );
+    }
+    void wood;
+  }
+
   // ---- Generic city block --------------------------------------------------
 
   private addCityBlock(options: BlockOptions): void {
@@ -1802,6 +2340,81 @@ export class CityDistrict {
       const cz = OUTER_RING.cz + Math.sin(angle) * radius;
       const rotation = Math.atan2(-Math.cos(angle), -Math.sin(angle));
       add(cx, cz, 13.5, 8.5, 4 + ((i * 2 + 1) % 4), rotation, i % 2 === 0, i % 2 === 1, 'ring');
+    }
+
+    // Extended avenues beyond the canal & parkway: extra residential blocks.
+    for (const sideZ of [-1, 1] as const) {
+      // East & West avenue blocks inside/outside the parkway.
+      for (const x of [282, 333, 405, 436]) {
+        for (const sign of [-1, 1] as const) {
+          if (Math.abs(x) > 400 && sideZ < 0) continue;
+          const z = 55 + (sideZ < 0 ? -1 : 1) * (avenueHalf + 0.5 + 4.25);
+          add(
+            sign * x,
+            z,
+            12.5,
+            8.5,
+            4 + ((Math.abs(x) + (sideZ > 0 ? 1 : 2)) % 4),
+            sideZ < 0 ? 0 : Math.PI,
+            false,
+            (Math.abs(x) + (sideZ > 0 ? 0 : 1)) % 2 === 0,
+            sideZ < 0 ? 'east-west-north' : 'east-west-south',
+          );
+        }
+      }
+    }
+    // North & South avenue blocks beyond the canal.
+    for (const signX of [-1, 1] as const) {
+      for (const z of [-292, -336, -408, -438]) {
+        add(
+          signX * nsCenter,
+          z,
+          12.5,
+          8.5,
+          4 + ((Math.abs(z) + (signX > 0 ? 1 : 2)) % 4),
+          signX < 0 ? nsRotWest : nsRotEast,
+          false,
+          (Math.abs(z) + (signX > 0 ? 1 : 0)) % 2 === 0,
+          'north-south-ave',
+        );
+      }
+      for (const z of [292, 336, 408, 438]) {
+        if (signX < 0 && z > 400) continue;
+        add(
+          signX * nsCenter,
+          z,
+          12.5,
+          8.5,
+          4 + ((Math.abs(z) + (signX > 0 ? 2 : 1)) % 4),
+          signX < 0 ? nsRotWest : nsRotEast,
+          false,
+          (Math.abs(z) + (signX > 0 ? 1 : 0)) % 2 === 1,
+          'north-south-ave',
+        );
+      }
+    }
+    // Outer parkway ring blocks: inside and outside the big curved boulevard.
+    const ringCorridor = PARKWAY.halfWidth + PARKWAY.kerbWidth + PARKWAY.sidewalkWidth;
+    const innerBlockRadius = PARKWAY.radius - ringCorridor - 0.9 - 4.25;
+    const outerBlockRadius = PARKWAY.radius + ringCorridor + 0.9 + 4.25;
+    const outerAngles = [
+      -2.6, -2.15, -1.8, -1.1, -0.55, -0.1, 0.48, 1.95, 2.55, 3.38, 3.85, 4.18, 5.25, 5.68,
+    ];
+    for (let i = 0; i < outerAngles.length; i++) {
+      const angle = outerAngles[i]!;
+      const cx = Math.cos(angle) * outerBlockRadius;
+      const cz = Math.sin(angle) * outerBlockRadius;
+      const rotation = Math.atan2(-Math.cos(angle), -Math.sin(angle));
+      add(cx, cz, 13.5, 8.5, 4 + ((i * 2 + 1) % 4), rotation, i % 3 === 0, i % 2 === 0, 'parkway-outer');
+    }
+    const innerAngles = [-2.45, -1.3, -0.65, 0.45, 2.72, 3.6, 5.3];
+    for (let i = 0; i < innerAngles.length; i++) {
+      const angle = innerAngles[i]!;
+      const cx = Math.cos(angle) * innerBlockRadius;
+      const cz = Math.sin(angle) * innerBlockRadius;
+      // Inside blocks face outward toward the parkway.
+      const rotation = Math.atan2(Math.cos(angle), Math.sin(angle));
+      add(cx, cz, 13.5, 8.5, 4 + ((i * 2) % 4), rotation, false, i % 2 === 1, 'parkway-inner');
     }
   }
 }

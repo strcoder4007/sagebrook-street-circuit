@@ -15,7 +15,7 @@ import type { BoxCollider } from '../physics/CollisionWorld';
 import { makeBoxCollider } from '../physics/carCollision';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../config';
-import { CRESCENT, EXTRA_STRAIGHTS, OUTER_RING, inTownSquare } from './Layout';
+import { CRESCENT, EXTRA_STRAIGHTS, OUTER_RING, PARKWAY, PONDS, inTownSquare } from './Layout';
 import { createSurfaceInfo, type Track } from './Track';
 
 interface LampState {
@@ -282,6 +282,8 @@ export class BreakableLamps {
       track.surfaceInfoAt(x, z, info);
       if (info.surface === 'road') return;
       if (inTownSquare(x, z)) return;
+      // Skip water basins / canal bed (deeply depressed grass heights).
+      if (info.surface === 'grass' && info.height < track.groundY - 0.16) return;
       for (const site of sites) {
         if ((site.x - x) * (site.x - x) + (site.z - z) * (site.z - z) < 2.2 * 2.2) return;
       }
@@ -344,12 +346,29 @@ export class BreakableLamps {
         }
       }
     }
-    const ringOuter = OUTER_RING.radius + OUTER_RING.halfWidth + OUTER_RING.kerbWidth + 0.42;
-    const ringInner = OUTER_RING.radius - OUTER_RING.halfWidth - OUTER_RING.kerbWidth - 0.42;
-    const ringSteps = 44;
-    for (let i = 0; i < ringSteps; i++) {
-      const angle = (i / ringSteps) * Math.PI * 2;
-      tryAdd(Math.cos(angle) * (i % 2 === 0 ? ringOuter : ringInner), Math.sin(angle) * (i % 2 === 0 ? ringOuter : ringInner));
+    for (const ring of [OUTER_RING, PARKWAY]) {
+      const ringOuter = ring.radius + ring.halfWidth + ring.kerbWidth + 0.42;
+      const ringInner = ring.radius - ring.halfWidth - ring.kerbWidth - 0.42;
+      const ringSteps = ring.radius > 300 ? 96 : 44;
+      for (let i = 0; i < ringSteps; i++) {
+        const angle = (i / ringSteps) * Math.PI * 2;
+        const r = i % 2 === 0 ? ringOuter : ringInner;
+        tryAdd(Math.cos(angle) * r, Math.sin(angle) * r);
+      }
+    }
+    // Pond park lamps.
+    for (const pond of PONDS) {
+      for (const [angle, extra] of [
+        [0.5, 10],
+        [2.1, 11],
+        [3.8, 10],
+        [5.2, 11],
+      ] as const) {
+        tryAdd(
+          pond.x + Math.cos(angle) * (pond.r + extra),
+          pond.z + Math.sin(angle) * (pond.r + extra),
+        );
+      }
     }
 
     // Landmark forecourts and Riny Park.

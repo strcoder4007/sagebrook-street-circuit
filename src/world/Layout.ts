@@ -161,6 +161,89 @@ export const OUTER_RING = {
   sidewalkWidth: 3.0,
 } as const;
 
+/** Second, larger ring boulevard serving the expanded outer districts. */
+export const PARKWAY = {
+  cx: 0,
+  cz: 0,
+  radius: 375,
+  halfWidth: 6.4,
+  kerbWidth: 0.22,
+  sidewalkWidth: 3.0,
+} as const;
+
+/** Ring canal (Riny Waterway) wrapping the old town, crossed by four bridges. */
+export const CANAL = {
+  cx: 0,
+  cz: 0,
+  radius: 250,
+  waterInner: 230,
+  waterOuter: 270,
+  padRadius: 18,
+  padBlend: 8,
+  pads: 48,
+  padDepth: 1.8,
+  wallInner: 224,
+  wallOuter: 276,
+  wallHeight: 1.25,
+  wallThickness: 0.65,
+  waterOffset: -0.35,
+} as const;
+
+export interface PondDef {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  r: number;
+  /** Park label placed near the pond. */
+  parkName: string;
+}
+
+/** Ponds across the expanded parks (plus the walled pond in Riny Park). */
+export const PONDS: readonly PondDef[] = [
+  { id: 'east-lake', name: 'East Lake', x: 300, z: -120, r: 18, parkName: 'EAST LAKE PARK' },
+  { id: 'northwood-pond', name: 'Northwood Pond', x: -105, z: -315, r: 20, parkName: 'NORTHWOOD PARK' },
+  { id: 'meadow-pond', name: 'Meadow Pond', x: -270, z: 195, r: 17, parkName: 'MEADOW PARK' },
+];
+
+export const POND_PAD_DEPTH = 1.8;
+export const POND_WATER_OFFSET = -0.35;
+
+export interface BridgeDef {
+  id: string;
+  x: number;
+  z: number;
+  axis: 'x' | 'z';
+  halfLength: number;
+  roadHalfWidth: number;
+  sidewalkWidth: number;
+  archHeight: number;
+}
+
+/** Four stone-arch bridges carrying the radial avenues over the ring canal. */
+export const BRIDGE_HALF_LENGTH = 34;
+export const BRIDGE_ARCH_HEIGHT = 2.3;
+export const BRIDGES: readonly BridgeDef[] = [
+  { id: 'bridge-east', x: 243.87, z: 55, axis: 'x', halfLength: BRIDGE_HALF_LENGTH, roadHalfWidth: 5.6, sidewalkWidth: 1.9, archHeight: BRIDGE_ARCH_HEIGHT },
+  { id: 'bridge-west', x: -243.87, z: 55, axis: 'x', halfLength: BRIDGE_HALF_LENGTH, roadHalfWidth: 5.6, sidewalkWidth: 1.9, archHeight: BRIDGE_ARCH_HEIGHT },
+  { id: 'bridge-north', x: 0, z: -250, axis: 'z', halfLength: BRIDGE_HALF_LENGTH, roadHalfWidth: 5.6, sidewalkWidth: 1.9, archHeight: BRIDGE_ARCH_HEIGHT },
+  { id: 'bridge-south', x: 0, z: 250, axis: 'z', halfLength: BRIDGE_HALF_LENGTH, roadHalfWidth: 5.6, sidewalkWidth: 1.9, archHeight: BRIDGE_ARCH_HEIGHT },
+];
+
+export function bridgeDeckHalf(bridge: BridgeDef): number {
+  return bridge.roadHalfWidth + bridge.sidewalkWidth;
+}
+
+/** Arch height in metres at a distance `along` from the bridge centre. */
+export function bridgeElevation(bridge: BridgeDef, along: number): number {
+  const t = Math.max(-1, Math.min(1, along / bridge.halfLength));
+  return bridge.archHeight * Math.pow(Math.max(0, 1 - t * t), 1.35);
+}
+
+/** Warehouse district road definitions (also referenced by layout/minimap/tests). */
+export const WAREHOUSE_WAY = { z: 300, xMin: 25, xMax: 310, halfWidth: 5.0 } as const;
+export const FOUNDRY_ROAD = { x: 260, zMin: 300, zMax: 386, halfWidth: 5.0 } as const;
+
 export interface StraightRoadDef {
   id: string;
   ax: number;
@@ -174,14 +257,16 @@ export interface StraightRoadDef {
 
 /** Straight extra roads: 4 radial avenues + hospital / school / academy / park drives. */
 export const EXTRA_STRAIGHTS: readonly StraightRoadDef[] = [
-  { id: 'avenue-east', ax: 75.8, az: 55, bx: 216, bz: 55, halfWidth: 5.6, kerbWidth: 0.22, sidewalkWidth: 2.6 },
-  { id: 'avenue-west', ax: -75.8, az: 55, bx: -216, bz: 55, halfWidth: 5.6, kerbWidth: 0.22, sidewalkWidth: 2.6 },
-  { id: 'avenue-north', ax: 0, az: -75.8, bx: 0, bz: -216, halfWidth: 5.6, kerbWidth: 0.22, sidewalkWidth: 2.6 },
-  { id: 'avenue-south', ax: 0, az: 97, bx: 0, bz: 216, halfWidth: 5.6, kerbWidth: 0.22, sidewalkWidth: 2.6 },
+  { id: 'avenue-east', ax: 75.8, az: 55, bx: 448, bz: 55, halfWidth: 5.6, kerbWidth: 0.22, sidewalkWidth: 2.6 },
+  { id: 'avenue-west', ax: -75.8, az: 55, bx: -448, bz: 55, halfWidth: 5.6, kerbWidth: 0.22, sidewalkWidth: 2.6 },
+  { id: 'avenue-north', ax: 0, az: -75.8, bx: 0, bz: -448, halfWidth: 5.6, kerbWidth: 0.22, sidewalkWidth: 2.6 },
+  { id: 'avenue-south', ax: 0, az: 97, bx: 0, bz: 448, halfWidth: 5.6, kerbWidth: 0.22, sidewalkWidth: 2.6 },
   { id: 'drive-hospital', ax: 125, az: 55, bx: 125, bz: 19, halfWidth: 4.2, kerbWidth: 0.2, sidewalkWidth: 2.2 },
   { id: 'drive-school', ax: -118, az: 55, bx: -118, bz: 19, halfWidth: 4.2, kerbWidth: 0.2, sidewalkWidth: 2.2 },
   { id: 'drive-academy', ax: 0, az: -144, bx: -32, bz: -144, halfWidth: 3.8, kerbWidth: 0.2, sidewalkWidth: 2.0 },
   { id: 'drive-park', ax: 0, az: -112, bx: 22, bz: -112, halfWidth: 3.4, kerbWidth: 0.2, sidewalkWidth: 2.0 },
+  { id: 'warehouse-way', ax: WAREHOUSE_WAY.xMin, az: WAREHOUSE_WAY.z, bx: WAREHOUSE_WAY.xMax, bz: WAREHOUSE_WAY.z, halfWidth: WAREHOUSE_WAY.halfWidth, kerbWidth: 0.22, sidewalkWidth: 2.0 },
+  { id: 'foundry-road', ax: FOUNDRY_ROAD.x, az: FOUNDRY_ROAD.zMin, bx: FOUNDRY_ROAD.x, bz: FOUNDRY_ROAD.zMax, halfWidth: FOUNDRY_ROAD.halfWidth, kerbWidth: 0.22, sidewalkWidth: 2.0 },
 ];
 
 export interface ArcRoadDef {
@@ -209,6 +294,18 @@ export const EXTRA_ARCS: readonly ArcRoadDef[] = [
     halfWidth: OUTER_RING.halfWidth,
     kerbWidth: OUTER_RING.kerbWidth,
     sidewalkWidth: OUTER_RING.sidewalkWidth,
+    fullCircle: true,
+  },
+  {
+    id: 'outer-parkway',
+    cx: PARKWAY.cx,
+    cz: PARKWAY.cz,
+    radius: PARKWAY.radius,
+    startAngle: 0,
+    endAngle: Math.PI * 2,
+    halfWidth: PARKWAY.halfWidth,
+    kerbWidth: PARKWAY.kerbWidth,
+    sidewalkWidth: PARKWAY.sidewalkWidth,
     fullCircle: true,
   },
 ];
