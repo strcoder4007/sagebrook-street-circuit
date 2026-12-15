@@ -6,19 +6,29 @@
 | --- | --- |
 | Game | **Riny Land** — third-person open-world city driving; no racing, laps or rivals |
 | Stack | Three.js 0.187, TypeScript 7, Vite 8, Playwright (dev only) |
-| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name `riny-land` v0.12.0 |
+| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name `riny-land` v0.13.0 |
 | Map | **Traced real-city layout (1,732 × 2,015 m)**: bounds x -1032..700, z -830..1185; west boundary is a north-south lake (`LAKE_SHORE`, water mesh, stone embankment + 56 `lake-bank-*` colliders) extending from the north-west map to the southern Sahara Estate map; 482 road segments (~22.2 km) across the main city, north-west extension and south-west/southern Sahara Estate extension; West Roundabout (11.22 m centreline radius); 11 fenced named parks; 13 signposted landmarks; 761 placed traced buildings (718 main+north-west + 43 south-west+southern) in Indian-house style, 110 five-storey blocks right of Malhar Park road |
 | Nature | **900 trees** across 5 species, **420 flowering bushes**, **320 flower clusters** |
 | People | **8 NPC types**; 512-colour HSL palette; ~403 walkers in 16 instanced draw calls |
-| Lamps | **1,188 breakable cast-iron lamps** (2 instanced draw calls); hit → collider removed, lamp topples |
-| HUD | Minimal counters, speedometer, **zoomed local minimap** (280 × 163 m window around the car), **borderless full-map modal on M/Esc**, PAUSED overlay |
-| Controls | Shift **or X** nitrous, M full map, Esc close map, **N** mute (mute moved off M) |
+| Lamps | **119 breakable cast-iron lamps** (90% reduced, 2 instanced draw calls); hit → collider removed, lamp topples |
+| HUD | Minimal counters, 0–280 km/h speedometer, **zoomed local minimap** (280 × 163 m window around the car), **borderless full-map modal on M/Esc**, PAUSED overlay |
+| Controls | Shift **or X** nitrous, M full map, Esc close map, **N** mute; R resets to spawn in front of Bharat Mata Mandir |
 | Build | `npm run build` passes (Vite advisory chunk-size warning only) |
 | Unit tests | `npm run test:unit` — **12/12 passed** |
 | Browser tests | `npm run test:e2e` — **17/17 passed** in Google Chrome, no console errors/warnings |
 | Screenshots | 48 verification PNGs in git-ignored `screenshots/` |
 
-## Latest pass — HP Children's Academy, north-west & southern extensions, Indian house style, 5-storey Malhar-right zone
+## Latest pass — 90% fewer lamps, Mandir spawn, +40% speed, paved-only boundary, raised lake road
+
+- **Lamps** — `BreakableLamps.collectSites` now keeps every 10th site (90% reduction): 1,188 → **119 lamps**, same 2 instanced draw calls; vehicle colliders 3,065 → **1,996**.
+- **Spawn** — `CONFIG.car` spawn/reset moved to `(-661.419, 316.1)` yaw `π` (north) on Sahara Estate Club Road directly in front of **Bharat Mata Mandir** (`-661.4, 255.3`); load screenshot now shows the temple straight ahead.
+- **40% faster car** — all speed/accel tuning ×1.4: `maxSpeed` 43 → 60.2 m/s (≈217 km/h), `nitroMaxSpeed` 55 → 77, `reverseMaxSpeed` 9 → 12.6, `engineAcceleration` 3.0 → 4.2 (~7.2 s 0–100), `nitroAcceleration` 5.8 → 8.12, `reverseAcceleration` 2.6 → 3.64. HUD gauge rescaled 0–200 → 0–280.
+- **Paved-only driving + low height boundary** — `Track` builds `BoundaryWalls` (0.34 m high × 0.24 m wide stone kerb) along both outer pavement edges of every road, chunked ~4 m and skipped inside other road/roundabout corridors and near city bounds. `Track.closestPavedPoint` returns the nearest paved boundary point + inward normal. `Car.constrainToPavement` checks the four car corners while driving, pulls grass corners back inside the paved corridor (road/pavement/roundabout disc) and cancels outward velocity; stationarily debug-teleported cars still show grass surfaces for park/landmark inspection.
+- **Raised Riny Lake road** — all `Ramgarh Taal Road` segments (`sw-north-coast`, `nw-lake-loop`, `sw-ramgarh`) sit on a **2.4 m causeway** via `Track.lakeElevationAt` (smoothstep 0..1 over 24 m ramps based on clearance to non-lake roads, roundabouts and city bounds). Road/pavement/kerb/marking strips subdivide (~5 m) and use per-vertex elevation; stone retaining walls (`COLOR_RETAINING`) run along both outer edges down to ground. `surfaceInfoAt` adds the same elevation so car ride height, lamps and NPCs follow the raised deck. Entrance is via the north U-loop connection to West Edge Road; the southern lake stretch dead-ends near the map edge.
+- **Tests** — `driveMath.test.ts` updated for 40% faster 0–100 (7.16 s) and speed thresholds; `surface.test.ts` asserts flat non-lake roads, raised `sw-north-coast-2` height (`roadY + 2.4`), and `closestPavedPoint` behavior. E2E rewrites: load/Mandir spawn + 119 lamps, low boundary blocks driving onto grass while pavement stays drivable (`05-boundary-stop.png`), faster pedal thresholds/empty-nitro, collision test drives square/oblique into the roundabout planter + pavement boundary, lamp test approaches along road tangent, school test asserts boundary stops car before lawn, lake test asserts raised causeway height + car kept on it (`35-riny-lake.png`). Build, unit 12/12, E2E 17/17 clean console.
+- **Counts** — 418 draw calls, 3.83M triangles, 1,996 vehicle colliders, 771 camera colliders, 119 lamps, 403 NPCs, 761 buildings, 482 road segments.
+
+## Previous pass — HP Children's Academy, north-west & southern extensions, Indian house style, 5-storey Malhar-right zone
 
 - **School rename** — `landmark-school` → `landmark-hp-academy`; name "HP Children's Academy", sub "Gorakhpur"; sign and minimap label updated; screenshot renamed `24-hp-childrens-academy.png`; test prefixes updated.
 - **North-west extension (Image 1)** — the 1064×1188 map is the same Google-Maps area as the main map at 0.57143 scale (matched against Singh/Atharav/Durga park rectangles): transform `oldX=(ix-292.3)/0.57143`, `oldY=(iy-425.7)/0.57143`. Added old-pixel traces with negative coordinates: `nw-lake-loop` (Ramgarh Taal Rd U-loop joining R1 coastal road and R2 extended west spine), extended `north-stub-1/2/3`, `nw-janta-ext`, `nw-top-lane`, `nw-curve-stub`, `nw-tr-stub1`, `nw-tr-stub2`; expanded `CITY_BOUNDS.minZ` to -830. Added landmarks **F.F.P. Play School** (`landmark-ffp-school`, -491.3, -530.1) and **Lake View Studio** (`landmark-lake-view-studio`, -388.2, -788.3); 39 filtered traced buildings appended to `mapBuildings.ts` (now 718 rects). Lake shoreline north part updated to image1's coast (`-832,-830` → `-791,-407`).

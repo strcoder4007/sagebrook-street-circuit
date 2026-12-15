@@ -10,7 +10,9 @@ import {
 import type { BoxCollider } from '../physics/CollisionWorld';
 import type { CityBounds } from '../world/Layout';
 import {
+  createPavedPoint,
   createSurfaceInfo,
+  type PavedPoint,
   type SurfaceInfo,
   type SurfaceKind,
   type Track,
@@ -56,7 +58,8 @@ function createVisualState(): CarVisualState {
  * - realistic collision response against buildings, props, parked cars and
  *   the circular map boundary (SAT push-out, bounce, friction and speed/angle
  *   dependent yaw kick),
- * - ride height follows asphalt, pavement or grass, with extra drag off-road.
+ * - ride height follows asphalt or raised pavement; the low boundary kerb keeps
+ *   the car on the paved network (grass is only reachable via debug teleport).
  * Visual wheel/steer/lean state is stored per step and interpolated in syncModel.
  */
 export class Car {
@@ -103,6 +106,8 @@ export class Car {
   private readonly currentVisual: CarVisualState = createVisualState();
   private readonly renderVisual: CarVisualState = createVisualState();
   private readonly surfaceInfo: SurfaceInfo = createSurfaceInfo();
+  private readonly cornerInfo: SurfaceInfo = createSurfaceInfo();
+  private readonly pavedPoint: PavedPoint = createPavedPoint();
   private readonly kinematics: CarKinematics = { x: 0, z: 0, yaw: 0, vx: 0, vz: 0 };
   private readonly collisionResponse: CarCollisionResponse = createCollisionResponse();
   private readonly collisionTuning: CarCollisionTuning;
@@ -339,6 +344,15 @@ export class Car {
     this.velocityX = k.vx;
     this.velocityZ = k.vz;
 
+    // Low pavement boundary: while driving, keep the whole car on road/pavement.
+    if (
+      Math.abs(this.speed) > 0.001 ||
+      this.throttleAmount > 0.001 ||
+      this.brakeAmount > 0.001
+    ) {
+      this.constrainToPavement(track);
+    }
+
     if (this.collisionResponse.hit) {
       this.collisions += this.collisionResponse.hits;
       this.collisionImpact = this.collisionResponse.impactSpeed;
@@ -384,6 +398,52 @@ export class Car {
     this.wheelSpin += (this.speed / cfg.wheelRadius) * dt;
     this.time += dt;
     this.captureVisual();
+  }
+
+  /** Push grass corners back inside the paved corridor and cancel outward velocity. */
+  private constrainToPavement(track: Track): void {
+    const cfg = CONFIG.car;
+    const cosY = Math.cos(this.yaw);
+    const sinY = Math.sin(this.yaw);
+    const hw = cfg.halfWidth - 0.25;
+    const hl = cfg.halfLength - 0.2;
+    let touched = false;
+    for (let pass = 0; pass < 4; pass++) {
+      let moved = false;
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const cx = this.position.x + cosY * sx * hw + sinY * sz * hl;
+          const cz = this.position.z - sinY * sx * hw + cosY * sz * hl;
+          track.surfaceInfoAt(cx, cz, this.cornerInfo);
+          if (this.cornerInfo.surface !== 'grass') continue;
+          track.closestPavedPoint(cx, cz, this.pavedPoint);
+          const margin = 0.06;
+          const tx = this.pavedPoint.x + this.pavedPoint.nx * margin;
+          const tz = this.pavedPoint.z + this.pavedPoint.nz * margin;
+          this.position.x += tx - cx;
+          this.position.z += tz - cz;
+          const vn = this.velocityX * this.pavedPoint.nx + this.velocityZ * this.pavedPoint.nz;
+          if (vn < 0) {
+            this.velocityX -= vn * this.pavedPoint.nx;
+            this.velocityZ -= vn * this.pavedPoint.nz;
+            this.impact = Math.max(this.impact, clamp(-vn / 14, 0.06, 0.25));
+          }
+          touched = true;
+          moved = true;
+          break;
+        }
+        if (moved) break;
+      }
+      if (!moved) break;
+    }
+    if (touched) {
+      const fx = Math.sin(this.yaw);
+      const fz = Math.cos(this.yaw);
+      const rx = -Math.cos(this.yaw);
+      const rz = Math.sin(this.yaw);
+      this.speed = this.velocityX * fx + this.velocityZ * fz;
+      this.lateralSpeed = this.velocityX * rx + this.velocityZ * rz;
+    }
   }
 
   getInterpolatedPosition(alpha: number, out: Vector3): Vector3 {

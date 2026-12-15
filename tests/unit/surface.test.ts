@@ -15,7 +15,7 @@ import {
   mapX,
   mapZ,
 } from '../../src/world/Layout.ts';
-import { createSurfaceInfo, Track } from '../../src/world/Track.ts';
+import { createPavedPoint, createSurfaceInfo, Track } from '../../src/world/Track.ts';
 
 function makeTrack(): Track {
   const height = baseTerrainHeight(0, 0);
@@ -63,14 +63,21 @@ test('surfaceInfoAt classifies road, pavement and grass with matching heights', 
   const track = makeTrack();
   const info = createSurfaceInfo();
 
-  // Every straight road segment midpoint is asphalt.
+  // Every straight road segment midpoint is asphalt; the lakeside road is raised.
   for (const road of ROADS) {
     const mx = (road.ax + road.bx) / 2;
     const mz = (road.az + road.bz) / 2;
     track.surfaceInfoAt(mx, mz, info);
     assert.equal(info.surface, 'road', `road midpoint of ${road.id}`);
-    assert.equal(info.height, track.roadY);
+    if (road.name === 'Ramgarh Taal Road') {
+      assert.ok(info.height >= track.roadY - 1e-6, `raised lake road ${road.id}`);
+    } else {
+      assert.equal(info.height, track.roadY, `flat road ${road.id}`);
+    }
   }
+  const lakeRoad = ROADS.find((r) => r.id === 'sw-north-coast-2')!;
+  track.surfaceInfoAt((lakeRoad.ax + lakeRoad.bx) / 2, (lakeRoad.az + lakeRoad.bz) / 2, info);
+  assert.ok(Math.abs(info.height - (track.roadY + CONFIG.track.lakeRoadHeight)) < 0.01, 'lake road on height');
 
   // Pavement alongside a local street, grass beyond it.
   const road = ROADS.find((r) => r.id.startsWith('colony-h835'))!;
@@ -132,6 +139,15 @@ test('surfaceInfoAt classifies road, pavement and grass with matching heights', 
   // Paved clearance is negative on asphalt/pavement and positive in open grass.
   assert.ok(track.pavedClearance(mx, mz) < 0);
   assert.ok(track.pavedClearance(park.cx, park.cz) > 0);
+
+  // Nearest paved point pulls an off-road corner back onto the pavement network.
+  const paved = createPavedPoint();
+  track.closestPavedPoint(park.cx, park.cz, paved);
+  track.surfaceInfoAt(paved.x, paved.z, info);
+  assert.notEqual(info.surface, 'grass', 'closest paved point is on road or pavement');
+  assert.ok(Math.hypot(paved.nx, paved.nz) > 0.99, 'inward normal is unit length');
+  track.closestPavedPoint((lakeRoad.ax + lakeRoad.bx) / 2, (lakeRoad.az + lakeRoad.bz) / 2, paved);
+  assert.equal(paved.x, (lakeRoad.ax + lakeRoad.bx) / 2, 'paved point is unchanged on pavement');
 
   // Distance helper sanity.
   assert.equal(distanceToSegment(0, 5, 0, 0, 10, 0).distance, 5);

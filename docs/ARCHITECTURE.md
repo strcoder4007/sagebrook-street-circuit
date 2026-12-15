@@ -42,17 +42,20 @@ main.ts ──► Game
 
 `src/config.ts`:
 - `world`: terrainSize 3500, terrainSegments 400, townPadRadius 1650, townPadBlend 60, fog 200–1200 m.
-- `track`: halfWidth 5.2 (debug/reference), sidewalkWidth 1.4, kerbWidth 0.22, road/sidewalk lift 0.13, markingLift 0.008.
-- `car`: spawn (-357.9, -382.1, yaw π/2), handling, nitrous, drift, collision tuning; `camera.far 2800`.
+- `track`: halfWidth 5.2 (debug/reference), sidewalkWidth 1.4, kerbWidth 0.22, road/sidewalk lift 0.13, markingLift 0.008, boundaryHeight 0.34, boundaryWidth 0.24, lakeRoadHeight 2.4, lakeRoadRamp 24.
+- `car`: spawn (-661.419, 316.1, yaw π) in front of Bharat Mata Mandir; handling 40% faster (maxSpeed 60.2 m/s ≈ 217 km/h, nitroMaxSpeed 77, reverseMaxSpeed 12.6, engineAcceleration 4.2, nitroAcceleration 8.12, reverseAcceleration 3.64, 0–100 ≈ 7.2 s), nitrous, drift, collision tuning; `camera.far 2800`.
 
 `Terrain` builds one vertex-coloured low-poly height field; `World` passes one flat pad covering the expanded rectangle. Ground/road heights are flat inside the city, rolling hills outside the pad.
 
 ## Track
 
 - Builds `edges: StreetEdge[]` from `ROADS` (482) and concatenated segments for `closestPoint`/`frameAt`.
-- `buildSurfaceMeshes()`: per road full-width pavement slab + kerb strips at `roadY - 0.006` (+tiny lifts), four asphalt shading bands at `roadY + (index % 5) * 0.00022`, dashed centre lines (yellow for arterials/Boulevard, white for locals) at `roadY + markingLift`.
+- `buildSurfaceMeshes()`: per road full-width pavement slab + kerb strips at `roadY - 0.006` (+tiny lifts), four asphalt shading bands at `roadY + (index % 5) * 0.00022`, dashed centre lines (yellow for arterials/Boulevard, white for locals) at `roadY + markingLift`. Strip quads accept per-vertex elevation and are subdivided (~5 m) along lake-road ramps.
+- **Raised Riny Lake causeway:** all `Ramgarh Taal Road` edges use `lakeElevationAt(x, z)` (smoothstep of 0..2.4 m driven by clearance to non-lake roads/roundabouts and city bounds, 24 m ramp) for road/pavement/kerb/marking heights; stone retaining walls are emitted along both outer edges down to ground. `surfaceInfoAt` adds the same elevation so car, lamps and NPCs follow it.
+- **Low pavement boundary:** `BoundaryWalls` mesh (separate `DoubleSide` vertex-coloured material, 1 draw call) adds a 0.34 m high × 0.24 m wide kerb on both outer pavement edges, chunked ~4 m and skipped wherever another road/roundabout corridor is within 0.4 m or near city bounds. `boundaryAllowed` enforces that.
 - Roundabout: ring pavement/apron, kerb, two asphalt bands, dashed centre circle, grass island ring + sand centre disc; triangle winding face-up (fixed so ring/island/markings render from above).
-- `surfaceInfoAt(x, z, out)`: checks all roads (road wins over pavement) then roundabout (ring = road, island and outer apron = pavement), else grass at `terrain.getHeightAt`.
+- `surfaceInfoAt(x, z, out)`: checks all roads (road wins over pavement, plus Ramgarh lake elevation) then roundabout (ring = road, island and outer apron = pavement), else grass at `terrain.getHeightAt`.
+- `closestPavedPoint(x, z, out)`: nearest point on the road/pavement/roundabout boundary union plus inward unit normal, used by Car to keep grass corners off the grass.
 - `pavedClearance(x, z)`: minimum signed distance to any road corridor/roundabout outer ring.
 
 ## CityDistrict
@@ -73,7 +76,7 @@ Merged by material: 900 trees (park grids, alternating-side street trees, open-p
 
 ## BreakableLamps
 
-Two `InstancedMesh` (iron body + glass lantern). Sites: both kerbs of every road segment (38 m spacing, edges ≥20 m), 6 around the roundabout, 5 per park; skips roads shorter than 20 m and any site inside the lake (+1 m). Each lamp creates a `lamp-<n>` collider. `World.onCarCollisions` calls `breakFromCollider`, removes the collider, and `fixedUpdate` integrates the toppling animation. Current count 1,188 → 2 draw calls.
+Two `InstancedMesh` (iron body + glass lantern). Sites: both kerbs of every road segment (38 m spacing, edges ≥20 m), 6 around the roundabout, 5 per park; skips roads shorter than 20 m and any site inside the lake (+1 m). Each lamp creates a `lamp-<n>` collider. `World.onCarCollisions` calls `breakFromCollider`, removes the collider, and `fixedUpdate` integrates the toppling animation. Sites are thinned to every 10th site (90% reduction) → current count 119 → 2 draw calls.
 
 ## NPCs
 
@@ -96,10 +99,10 @@ Two `InstancedMesh` (iron body + glass lantern). Sites: both kerbs of every road
 
 ## Debug API (`window.__game`, DEV only)
 
-`getState()` exposes car, camera, input, `paused`, `mapOpen`, `audioMuted`, world counts (`bounds` -1032..700 / -830..1185, `edgeCount` 482, `roadHalfWidth` 5.2, tree/bush/flower counts, species, parkedCarCount 7, lampCount 1188, brokenLamps, npcCount 403, npcTypes 8, clothingPaletteSize 512, uniqueClothingColors (~293), cameraColliderCount 771, vehicleColliderCount 3065, terrain heights, spawn), renderer stats (~413 calls, ~4.16M triangles at 1440×900). Methods: `teleportCar`, `resetCar`, `getColliders`, `setCamera`, `getCarScreenPosition`.
+`getState()` exposes car, camera, input, `paused`, `mapOpen`, `audioMuted`, world counts (`bounds` -1032..700 / -830..1185, `edgeCount` 482, `roadHalfWidth` 5.2, tree/bush/flower counts, species, parkedCarCount 7, lampCount 119, brokenLamps, npcCount 403, npcTypes 8, clothingPaletteSize 512, uniqueClothingColors (~293), cameraColliderCount 771, vehicleColliderCount 1996, terrain heights, spawn), renderer stats (~418 calls, ~3.83M triangles at 1440×900). Methods: `teleportCar`, `resetCar`, `getColliders`, `setCamera`, `getCarScreenPosition`.
 
 ## Testing & performance
 
-- Unit (`tests/unit/*.test.ts`, native TS stripping, explicit `.ts` imports in Node-tested files): driveMath 5, carCollision 5, surface 2 (network/bounds/lake/parks + every road midpoint road + pavement/grass/park/roundabout classification). Track/Terrain run headless.
-- E2E (`tests/game.spec.ts`, Playwright/Chrome 1440×900, one worker): 17 tests covering HUD/local minimap, free roam, pedals/brakes, nitrous on Shift & X, drift, collisions + city bounds, pause/reset/mute (`N`) + map modal (`M`/`Esc`, borderless, pauses sim), camera suite + pointer lock + obstruction, stall, resize, traced street map/roundabout/Singh Park/landmarks, lamp break, traced city tour (11 parks + fences, landmarks, buildings, road surfaces, minimap + modal pixels + modal screenshot, views), full road-network surface sampling + roundabout drive + school collision + lake boundary stop + SW landmarks + screenshots, quality low, WebGL fallback. 48 screenshots in git-ignored `screenshots/`.
-- Typical scene: ~413 draw calls, ~4.16M triangles at 1440×900, 60 FPS in test Chrome; load ~3 s.
+- Unit (`tests/unit/*.test.ts`, native TS stripping, explicit `.ts` imports in Node-tested files): driveMath 5 (faster 0–100 curve), carCollision 5, surface 2 (network/bounds/lake/parks + every road midpoint road incl. raised lake road + pavement/grass/park/roundabout classification + `closestPavedPoint`). Track/Terrain run headless.
+- E2E (`tests/game.spec.ts`, Playwright/Chrome 1440×900, one worker): 17 tests covering HUD/local minimap + Mandir spawn, low pavement boundary (blocks grass, allows pavement), pedals/brakes, nitrous on Shift & X, drift, collisions into roundabout planter + pavement boundary, pause/reset/mute (`N`) + map modal (`M`/`Esc`, borderless, pauses sim), camera suite + pointer lock + obstruction, stall, resize, traced street map/roundabout/Singh Park/landmarks, lamp break (119), traced city tour (11 parks + fences, landmarks, buildings, road surfaces, minimap + modal pixels + modal screenshot, views), full road-network surface sampling + roundabout drive + pavement boundary before school + raised lake road test + SW landmarks + screenshots, quality low, WebGL fallback. 48 screenshots in git-ignored `screenshots/`.
+- Typical scene: ~418 draw calls, ~3.83M triangles at 1440×900, 60 FPS in test Chrome; load ~3 s.

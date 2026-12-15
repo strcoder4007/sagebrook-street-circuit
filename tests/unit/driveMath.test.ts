@@ -10,7 +10,7 @@ import {
   reverseAccelAtSpeed,
 } from '../../src/car/driveMath.ts';
 
-test('0-100 km/h with the natural engine curve takes over 10 seconds', () => {
+test('0-100 km/h with the 40% faster engine curve takes under 9 seconds', () => {
   const target = 100 / 3.6;
   let speed = 0;
   let time = 0;
@@ -20,11 +20,11 @@ test('0-100 km/h with the natural engine curve takes over 10 seconds', () => {
     time += dt;
   }
   assert.ok(speed >= target, 'car eventually reaches 100 km/h');
-  assert.ok(time > 10, `expected >10 s, got ${time.toFixed(2)} s`);
-  assert.ok(time < 13, `expected realistic pickup time, got ${time.toFixed(2)} s`);
+  assert.ok(time > 7, `expected >7 s, got ${time.toFixed(2)} s`);
+  assert.ok(time < 9, `expected faster pickup time, got ${time.toFixed(2)} s`);
   assert.equal(engineAccelAtSpeed(0), CONFIG.car.engineAcceleration);
   assert.ok(engineAccelAtSpeed(CONFIG.car.maxSpeed) < 1e-9);
-  assert.ok(engineAccelAtSpeed(35) < engineAccelAtSpeed(10));
+  assert.ok(engineAccelAtSpeed(50) < engineAccelAtSpeed(10));
 });
 
 test('braking at ~0.97 g stops a 100 km/h Hilux in roughly 40 metres', () => {
@@ -64,7 +64,7 @@ test('nitrous adds thrust beyond the engine ceiling; reverse and coast curves be
   assert.ok(nitroAccelAtSpeed(0) > CONFIG.car.engineAcceleration);
   assert.equal(nitroAccelAtSpeed(CONFIG.car.nitroMaxSpeed), 0);
   assert.ok(nitroAccelAtSpeed(40) > 0, 'nitrous still pulls above the natural top speed');
-  assert.ok(engineAccelAtSpeed(40) < 1);
+  assert.ok(engineAccelAtSpeed(55) < 1);
   assert.ok(nitroAccelAtSpeed(40) + engineAccelAtSpeed(40) > engineAccelAtSpeed(40) * 2);
 
   assert.equal(reverseAccelAtSpeed(0), CONFIG.car.reverseAcceleration);

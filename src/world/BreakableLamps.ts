@@ -320,6 +320,7 @@ export class BreakableLamps {
       tryAdd(cx, park.minZ + 4.5);
     }
 
-    return sites;
+    // Keep only 10% of lamp posts (every 10th site) for a much sparser streetscape.
+    return sites.filter((_, index) => index % 10 === 0);
   }
 }

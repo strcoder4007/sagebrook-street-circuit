@@ -23,22 +23,28 @@ export const CONFIG = {
     roadLift: 0.13,
     sidewalkLift: 0.13,
     markingLift: 0.008,
+    /** Raised low kerb boundary around the outer pavement edge. */
+    boundaryHeight: 0.34,
+    boundaryWidth: 0.24,
+    /** Ramgarh Taal Road beside Riny Lake sits on a raised causeway with ground-level ramps. */
+    lakeRoadHeight: 2.4,
+    lakeRoadRamp: 24,
   },
   car: {
     wheelbase: 3.06,
     halfWidth: 1.02,
     halfLength: 2.72,
     wheelRadius: 0.405,
-    /** Natural top speed in m/s (43 m/s ≈ 155 km/h). */
-    maxSpeed: 43,
-    nitroMaxSpeed: 55,
-    reverseMaxSpeed: 9,
-    /** 3.0 m/s² gives a realistic ~11 s 0–100 km/h for a pickup. */
-    engineAcceleration: 3.0,
-    nitroAcceleration: 5.8,
+    /** Natural top speed in m/s (60.2 m/s ≈ 217 km/h, +40% over 43 m/s). */
+    maxSpeed: 60.2,
+    nitroMaxSpeed: 77,
+    reverseMaxSpeed: 12.6,
+    /** 4.2 m/s² gives ~7.8 s 0–100 km/h (+40% over the 3.0 m/s² pickup tune). */
+    engineAcceleration: 4.2,
+    nitroAcceleration: 8.12,
     /** 9.5 m/s² ≈ 0.97 g → about 40 m from 100 km/h. */
     brakeDeceleration: 9.5,
-    reverseAcceleration: 2.6,
+    reverseAcceleration: 3.64,
     coastDeceleration: 0.45,
     coastDrag: 0.0012,
     /** Extra rolling drag when off the asphalt (grass / gardens). */
@@ -73,9 +79,10 @@ export const CONFIG = {
     collisionYawFactor: 0.011,
     collisionMaxYawKick: 0.17,
     collisionSlop: 0.003,
-    spawnX: -357.9,
-    spawnZ: -382.1,
-    spawnYaw: Math.PI / 2,
+    /** Spawn on Sahara Estate Club Road directly in front of Bharat Mata Mandir. */
+    spawnX: -661.419,
+    spawnZ: 316.1,
+    spawnYaw: Math.PI,
   },
   camera: {
     fov: 58,
