@@ -14,8 +14,7 @@ import {
 import type { BoxCollider } from '../physics/CollisionWorld';
 import { makeBoxCollider } from '../physics/carCollision';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CONFIG } from '../config';
-import { CRESCENT, EXTRA_STRAIGHTS, OUTER_RING, PONDS, insideCity, inTownSquare } from './Layout';
+import { PARKS, ROUNDABOUTS, insideCity } from './Layout';
 import { createSurfaceInfo, type Track } from './Track';
 
 interface LampState {
@@ -281,21 +280,18 @@ export class BreakableLamps {
       if (!insideCity(x, z, 4)) return;
       track.surfaceInfoAt(x, z, info);
       if (info.surface === 'road') return;
-      if (inTownSquare(x, z)) return;
-      // Skip water basins / canal bed (deeply depressed grass heights).
-      if (info.surface === 'grass' && info.height < track.groundY - 0.16) return;
       for (const site of sites) {
         if ((site.x - x) * (site.x - x) + (site.z - z) * (site.z - z) < 2.2 * 2.2) return;
       }
       sites.push({ x, z, y: info.height });
     };
 
-    // Grid streets: both pavements, spaced along every edge.
-    const { halfWidth, kerbWidth } = CONFIG.track;
-    const lateral = halfWidth + kerbWidth + 0.42;
+    // Street lamps along both kerbs of every traced road.
     for (const edge of track.edges) {
+      const lateral = edge.halfWidth + edge.kerbWidth + 0.42;
       for (const side of [-1, 1] as const) {
-        for (let along = 7; along <= edge.length - 7; along += 17.5) {
+        if (edge.length < 20) continue;
+        for (let along = 9; along <= edge.length - 9; along += 38) {
           const x = edge.ax + edge.dirX * along + edge.rightX * side * lateral;
           const z = edge.az + edge.dirZ * along + edge.rightZ * side * lateral;
           tryAdd(x, z);
@@ -303,91 +299,24 @@ export class BreakableLamps {
       }
     }
 
-    // Crescent boulevard: both kerb lines following the curve.
-    const outerR = CRESCENT.radius + CRESCENT.halfWidth + CRESCENT.kerbWidth + 0.42;
-    const innerR = CRESCENT.radius - CRESCENT.halfWidth - CRESCENT.kerbWidth - 0.42;
-    const start = 0.36;
-    const end = Math.PI - 0.36;
-    const steps = 13;
-    for (let i = 0; i <= steps; i++) {
-      const angle = start + ((end - start) * i) / steps;
-      for (const r of [outerR, innerR]) {
-        tryAdd(
-          CRESCENT.cx + Math.cos(angle) * r,
-          CRESCENT.cz + Math.sin(angle) * r,
-        );
+    // Roundabout perimeter lamps.
+    for (const rb of ROUNDABOUTS) {
+      const r = rb.radius + rb.halfWidth + rb.kerbWidth + 0.5;
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 + 0.3;
+        tryAdd(rb.x + Math.cos(a) * r, rb.z + Math.sin(a) * r);
       }
     }
 
-    // Town square perimeter.
-    for (const x of [-16.6, 16.6]) {
-      for (const z of [11.5, 23.5, 36]) {
-        tryAdd(x, z);
-      }
-    }
-
-    // Outer avenues, drives and the ring boulevard.
-    for (const def of EXTRA_STRAIGHTS) {
-      const dx = def.bx - def.ax;
-      const dz = def.bz - def.az;
-      const len = Math.hypot(dx, dz);
-      const dirX = dx / len;
-      const dirZ = dz / len;
-      const rightX = -dirZ;
-      const rightZ = dirX;
-      const lateral = def.halfWidth + def.kerbWidth + 0.42;
-      const step = def.id.startsWith('avenue-') ? 20 : 15;
-      for (let along = 8; along <= len - 6; along += step) {
-        for (const side of [-1, 1] as const) {
-          tryAdd(
-            def.ax + dirX * along + rightX * side * lateral,
-            def.az + dirZ * along + rightZ * side * lateral,
-          );
-        }
-      }
-    }
-    const ring2 = OUTER_RING;
-    const ringOuter = ring2.radius + ring2.halfWidth + ring2.kerbWidth + 0.42;
-    const ringInner = ring2.radius - ring2.halfWidth - ring2.kerbWidth - 0.42;
-    for (let i = 0; i < 44; i++) {
-      const angle = (i / 44) * Math.PI * 2;
-      const r = i % 2 === 0 ? ringOuter : ringInner;
-      tryAdd(Math.cos(angle) * r, Math.sin(angle) * r);
-    }
-    // Pond park lamps.
-    for (const pond of PONDS) {
-      for (const [angle, extra] of [
-        [0.5, 10],
-        [2.1, 11],
-        [3.8, 10],
-        [5.2, 11],
-      ] as const) {
-        tryAdd(
-          pond.x + Math.cos(angle) * (pond.r + extra),
-          pond.z + Math.sin(angle) * (pond.r + extra),
-        );
-      }
-    }
-
-    // Landmark forecourts and Riny Park.
-    for (const [x, z] of [
-      [116, 18], [134, 18], // hospital forecourt
-      [-128, 18], [-110, 18], // school forecourt
-      [-24, -104], [-24, -120], // academy forecourt
-      [25, -108], [25, -116], // park entrance
-      [62, -116], [52, -148], // Riny Park
-    ] as const) {
-      tryAdd(x, z);
-    }
-
-    // Central park behind the Town Hall.
-    for (const [x, z] of [
-      [-6.2, -11],
-      [6.2, -11],
-      [-6.2, -24],
-      [6.2, -24],
-    ] as const) {
-      tryAdd(x, z);
+    // Park path lamps.
+    for (const park of PARKS) {
+      const cx = (park.minX + park.maxX) / 2;
+      const cz = (park.minZ + park.maxZ) / 2;
+      tryAdd(cx - 3.2, cz - 3.2);
+      tryAdd(cx + 3.2, cz - 3.2);
+      tryAdd(cx - 3.2, cz + 3.2);
+      tryAdd(cx + 3.2, cz + 3.2);
+      tryAdd(cx, park.minZ + 4.5);
     }
 
     return sites;

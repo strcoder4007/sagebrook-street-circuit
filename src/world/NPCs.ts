@@ -14,17 +14,7 @@ import {
   Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CONFIG } from '../config';
-import {
-  CENTRAL_PARK,
-  CRESCENT,
-  EXTRA_ARCS,
-  EXTRA_STRAIGHTS,
-  PONDS,
-  RINY_PARK,
-  TOWN_SQUARE,
-  crescentPoint,
-} from './Layout';
+import { PARKS, ROUNDABOUTS } from './Layout';
 import { createSurfaceInfo, type SurfaceInfo, type Track } from './Track';
 
 export type NpcType =
@@ -410,7 +400,7 @@ export class NPCManager {
     const counts = new Array<number>(NPC_TYPES.length).fill(0);
     const planned: Array<Omit<NpcState, 'x' | 'z' | 'y' | 'yaw'>> = [];
     for (let r = 0; r < this.routes.length; r++) {
-      const peopleHere = 2 + (r % 2);
+      const peopleHere = 1;
       for (let p = 0; p < peopleHere; p++) {
         const typeIndex = (r * 3 + p * 5) % NPC_TYPES.length;
         const instanceIndex = counts[typeIndex]!;
@@ -611,168 +601,57 @@ export class NPCManager {
       { x: bx, z: bz },
     ];
     const sw = track.sidewalkY;
-    const { halfWidth, kerbWidth, sidewalkWidth } = CONFIG.track;
-
-    // Grid streets: sidewalk centre both sides.
-    const lateral = halfWidth + kerbWidth + sidewalkWidth * 0.5;
-    for (const edge of track.edges) {
-      for (const side of [-1, 1] as const) {
-        const off = side * lateral;
-        addRoute(
-          line(
-            edge.ax + edge.rightX * off + edge.dirX * 10,
-            edge.az + edge.rightZ * off + edge.dirZ * 10,
-            edge.bx + edge.rightX * off - edge.dirX * 10,
-            edge.bz + edge.rightZ * off - edge.dirZ * 10,
-          ),
-          false,
-          sw,
-        );
-      }
-    }
-    // Crescent pavements.
-    for (const side of [-1, 1] as const) {
-      const offset = side * (CRESCENT.halfWidth + CRESCENT.kerbWidth + CRESCENT.sidewalkWidth * 0.5);
-      const pts: Array<{ x: number; z: number }> = [];
-      for (let i = 0; i <= 14; i++) {
-        const a = 0.3 + ((Math.PI - 0.6) * i) / 14;
-        pts.push(crescentPoint(a, offset));
-      }
-      addRoute(pts, false, sw);
-    }
-    // Town square perimeter walks.
-    addRoute(
-      [
-        { x: -15.2, z: 11.5 },
-        { x: 15.2, z: 11.5 },
-        { x: 15.2, z: 36.5 },
-        { x: -15.2, z: 36.5 },
-      ],
-      true,
-      sw,
-    );
-    addRoute(
-      [
-        { x: -5.5, z: 41 },
-        { x: 5.5, z: 41 },
-        { x: 5.5, z: 47.5 },
-        { x: -5.5, z: 47.5 },
-      ],
-      true,
-      sw,
-    );
-    // Inner plaza loop and cross walk around the fountain.
-    addRoute(
-      [
-        { x: -10, z: 14.5 },
-        { x: 10, z: 14.5 },
-        { x: 10, z: 34 },
-        { x: -10, z: 34 },
-      ],
-      true,
-      sw,
-    );
-    addRoute(line(-12, 30.5, 12, 30.5), false, sw);
-    addRoute(line(-12, 12.2, 12, 12.2), false, sw);
-    // Central park promenade around the Town Hall.
-    addRoute(
-      [
-        { x: -16.5, z: -5.5 },
-        { x: -16.5, z: -36 },
-        { x: 16.5, z: -36 },
-        { x: 16.5, z: -5.5 },
-      ],
-      true,
-      sw,
-    );
-    // Avenues & drives.
-    for (const def of EXTRA_STRAIGHTS) {
-      const dx = def.bx - def.ax;
-      const dz = def.bz - def.az;
-      const len = Math.hypot(dx, dz);
-      const dirX = dx / len;
-      const dirZ = dz / len;
-      const rightX = -dirZ;
-      const rightZ = dirX;
-      const off = def.halfWidth + def.kerbWidth + def.sidewalkWidth * 0.5;
-      for (const side of [-1, 1] as const) {
-        addRoute(
-          line(
-            def.ax + dirX * 8 + rightX * side * off,
-            def.az + dirZ * 8 + rightZ * side * off,
-            def.ax + dirX * (len - 8) + rightX * side * off,
-            def.az + dirZ * (len - 8) + rightZ * side * off,
-          ),
-          false,
-          sw,
-        );
-      }
-    }
     const parkY = track.groundY + 0.04;
-    // Ring & parkway boulevard sidewalks (loops split into arcs for variety).
-    for (const arcDef of EXTRA_ARCS) {
-      const ringOff = arcDef.halfWidth + arcDef.kerbWidth + arcDef.sidewalkWidth * 0.5;
-      const arcs = arcDef.radius > 300 ? 6 : 4;
-      const stepCount = arcDef.radius > 300 ? 14 : 10;
-      for (const side of [-1, 1] as const) {
-        for (let q = 0; q < arcs; q++) {
-          const pts: Array<{ x: number; z: number }> = [];
-          const start = (q / arcs) * Math.PI * 2 + 0.12;
-          const end = ((q + 1) / arcs) * Math.PI * 2 - 0.12;
-          for (let i = 0; i <= stepCount; i++) {
-            const a = start + ((end - start) * i) / stepCount;
-            const r = arcDef.radius + side * ringOff;
-            pts.push({ x: arcDef.cx + Math.cos(a) * r, z: arcDef.cz + Math.sin(a) * r });
-          }
-          addRoute(pts, false, sw);
-        }
-      }
+
+    // Every traced street: walkers on both pavements (when the segment is long enough).
+    for (const edge of track.edges) {
+      if (edge.length < 14) continue;
+      const lateral = edge.halfWidth + edge.kerbWidth + edge.sidewalkWidth * 0.5;
+      const trim = Math.min(6, edge.length * 0.18);
+      const side = edge.index % 2 === 0 ? 1 : -1;
+      const off = side * lateral;
+      addRoute(
+        line(
+          edge.ax + edge.rightX * off + edge.dirX * trim,
+          edge.az + edge.rightZ * off + edge.dirZ * trim,
+          edge.bx + edge.rightX * off - edge.dirX * trim,
+          edge.bz + edge.rightZ * off - edge.dirZ * trim,
+        ),
+        false,
+        sw,
+      );
     }
-    // Walking loops around the outer ponds.
-    for (const pond of PONDS) {
+
+    // Roundabout perimeter walk.
+    for (const rb of ROUNDABOUTS) {
+      const r = rb.radius + rb.halfWidth + rb.kerbWidth + rb.sidewalkWidth * 0.5;
       const pts: Array<{ x: number; z: number }> = [];
-      for (let i = 0; i < 18; i++) {
-        const a = (i / 18) * Math.PI * 2;
-        const r = pond.r + 5.2;
-        pts.push({ x: pond.x + Math.cos(a) * r, z: pond.z + Math.sin(a) * r });
+      for (let i = 0; i < 20; i++) {
+        const a = (i / 20) * Math.PI * 2;
+        pts.push({ x: rb.x + Math.cos(a) * r, z: rb.z + Math.sin(a) * r });
       }
-      addRoute(pts, true, parkY);
-      addRoute(line(pond.x - pond.r - 8, pond.z + pond.r + 8, pond.x + pond.r + 8, pond.z + pond.r + 8), false, sw);
+      addRoute(pts, true, sw);
     }
-    // Riny Park paths & central green.
-    addRoute(
-      [
-        { x: RINY_PARK.minX + 2, z: RINY_PARK.centroidZ },
-        { x: RINY_PARK.maxX - 4, z: RINY_PARK.centroidZ },
-      ],
-      false,
-      parkY,
-    );
-    addRoute(
-      [
-        { x: 34, z: RINY_PARK.minZ + 4 },
-        { x: 34, z: RINY_PARK.maxZ - 4 },
-      ],
-      false,
-      parkY,
-    );
-    addRoute(
-      [
-        { x: RINY_PARK.minX + 4, z: RINY_PARK.pondZ - 12 },
-        { x: RINY_PARK.pondX - 12, z: RINY_PARK.pondZ - 12 },
-        { x: RINY_PARK.pondX - 12, z: RINY_PARK.pondZ + 12 },
-        { x: RINY_PARK.minX + 4, z: RINY_PARK.pondZ + 12 },
-      ],
-      false,
-      parkY,
-    );
-    // Landmark forecourts.
-    addRoute(line(112, 21, 140, 21), false, sw);
-    addRoute(line(-132, 21, -104, 21), false, sw);
-    addRoute(line(-22, -104, -22, -120), false, sw);
-    addRoute(line(26, -108, 26, -117), false, sw);
-    void CENTRAL_PARK;
-    void TOWN_SQUARE;
-    void createSurfaceInfo;
+
+    // Named park paths: perimeter loop along the internal cross paths + inner loop.
+    for (const park of PARKS) {
+      const cx = (park.minX + park.maxX) / 2;
+      const cz = (park.minZ + park.maxZ) / 2;
+      const halfW = Math.min(18, (park.maxX - park.minX) * 0.28);
+      const halfD = Math.min(26, (park.maxZ - park.minZ) * 0.28);
+      addRoute(
+        [
+          { x: cx - halfW, z: cz - halfD },
+          { x: cx + halfW, z: cz - halfD },
+          { x: cx + halfW, z: cz + halfD },
+          { x: cx - halfW, z: cz + halfD },
+        ],
+        true,
+        parkY,
+      );
+      addRoute(line(cx - halfW, cz, cx + halfW, cz), false, parkY);
+      addRoute(line(cx, cz - halfD, cx, cz + halfD), false, parkY);
+      addRoute(line(park.minX + 3, park.maxZ - 5.5, park.maxX - 3, park.maxZ - 5.5), false, sw);
+    }
   }
 }

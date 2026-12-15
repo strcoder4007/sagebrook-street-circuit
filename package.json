@@ -1,8 +1,8 @@
 {
   "name": "riny-land",
   "private": true,
-  "version": "0.9.1",
-  "description": "Riny Land: third-person open-world city driving game on a rectangular real-city map with river, stone bridges, ponds, warehouse district, NPCs, minimap, drift and collisions. Built with Three.js and TypeScript.",
+  "version": "0.10.0",
+  "description": "Riny Land: third-person open-world city driving game on a pixel-traced real-city map (1400 x 814 m) with 66 named streets, roundabout, 10 parks, landmarks, traced buildings, NPCs, wide minimap, drift and collisions. Built with Three.js and TypeScript.",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",

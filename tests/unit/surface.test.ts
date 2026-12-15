@@ -2,8 +2,17 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CONFIG } from '../../src/config.ts';
 import { baseTerrainHeight, Terrain } from '../../src/world/Terrain.ts';
-import { BRIDGES, CITY_BOUNDS, riverZAt } from '../../src/world/Layout.ts';
-import { createSurfaceInfo, START_LINE, STREET_CORNERS, Track } from '../../src/world/Track.ts';
+import {
+  CITY_BOUNDS,
+  PARKS,
+  ROADS,
+  ROUNDABOUTS,
+  distanceToSegment,
+  insideCity,
+  mapX,
+  mapZ,
+} from '../../src/world/Layout.ts';
+import { createSurfaceInfo, Track } from '../../src/world/Track.ts';
 
 function makeTrack(): Track {
   const height = baseTerrainHeight(0, 0);
@@ -20,111 +29,95 @@ function makeTrack(): Track {
   return new Track(terrain);
 }
 
-test('Riny Land grid keeps 12 axis-aligned streets and 12 corners', () => {
+test('traced city has a dense real-city street network and rectangular limits', () => {
   const track = makeTrack();
-  assert.equal(STREET_CORNERS.length, 12);
-  assert.equal(track.edges.length, 12);
+  assert.ok(ROADS.length > 150, `expected a dense road network, got ${ROADS.length}`);
+  assert.equal(track.edges.length, ROADS.length);
   let total = 0;
   for (const edge of track.edges) {
-    const horizontal = edge.dirZ === 0 && Math.abs(edge.dirX) === 1;
-    const vertical = edge.dirX === 0 && Math.abs(edge.dirZ) === 1;
-    assert.ok(horizontal || vertical, `edge ${edge.index} is not axis aligned`);
+    assert.ok(edge.length > 0.5, `short degenerate edge ${edge.id}`);
     total += edge.length;
   }
-  assert.equal(total, 710);
+  assert.ok(total > 8000, `expected a large city road network, got ${total.toFixed(0)} m`);
+  assert.deepEqual(CITY_BOUNDS, { minX: -700, maxX: 700, minZ: -407, maxZ: 407 });
+  assert.equal(insideCity(699, 406), true);
+  assert.equal(insideCity(701, 0), false);
+  assert.equal(insideCity(0, -410), false);
 });
 
 test('surfaceInfoAt classifies road, pavement and grass with matching heights', () => {
   const track = makeTrack();
   const info = createSurfaceInfo();
 
-  // South street centerline (z = 55) and its north pavement.
-  track.surfaceInfoAt(0, START_LINE.z, info);
-  assert.equal(info.surface, 'road');
-  assert.equal(info.height, track.roadY);
+  // Every straight road segment midpoint is asphalt.
+  for (const road of ROADS) {
+    const mx = (road.ax + road.bx) / 2;
+    const mz = (road.az + road.bz) / 2;
+    track.surfaceInfoAt(mx, mz, info);
+    assert.equal(info.surface, 'road', `road midpoint of ${road.id}`);
+    assert.equal(info.height, track.roadY);
+  }
 
-  track.surfaceInfoAt(0, START_LINE.z - (CONFIG.track.halfWidth + 1.2), info);
+  // Pavement alongside a local street, grass beyond it.
+  const road = ROADS.find((r) => r.id.startsWith('colony-h835'))!;
+  assert.ok(road);
+  const mx = (road.ax + road.bx) / 2;
+  const mz = (road.az + road.bz) / 2;
+  const dx = road.bx - road.ax;
+  const dz = road.bz - road.az;
+  const len = Math.hypot(dx, dz);
+  const rightX = -dz / len;
+  const rightZ = dx / len;
+  const paveOffset = road.halfWidth + road.kerbWidth + road.sidewalkWidth * 0.5;
+  track.surfaceInfoAt(mx + rightX * paveOffset, mz + rightZ * paveOffset, info);
   assert.equal(info.surface, 'pavement');
   assert.equal(info.height, track.sidewalkY);
+  track.surfaceInfoAt(mx + rightX * 30, mz + rightZ * 30, info);
+  assert.ok(info.surface !== 'road');
 
-  track.surfaceInfoAt(0, -10, info);
+  // Named park interiors are grass; the open corner inside the pad is grass at ground level.
+  const park = PARKS.find((p) => p.id === 'atharav')!;
+  track.surfaceInfoAt(park.cx, park.cz, info);
+  assert.equal(info.surface, 'grass');
+  assert.equal(info.height, track.groundY);
+  track.surfaceInfoAt(CITY_BOUNDS.maxX - 20, CITY_BOUNDS.maxZ - 20, info);
   assert.equal(info.surface, 'grass');
   assert.equal(info.height, track.groundY);
 
-  // The curved Crescent boulevard is asphalt with pavements on both sides.
-  track.surfaceInfoAt(0, 55 + 42, info);
+  // Roundabout: ring road, paved island and outer pavement.
+  const rb = ROUNDABOUTS[0]!;
+  track.surfaceInfoAt(rb.x + rb.radius, rb.z, info);
   assert.equal(info.surface, 'road');
   assert.equal(info.height, track.roadY);
-  const paveX = Math.cos(0.5) * (42 + 6.0);
-  const paveZ = 55 + Math.sin(0.5) * (42 + 6.0);
-  track.surfaceInfoAt(paveX, paveZ, info);
+  track.surfaceInfoAt(rb.x, rb.z, info);
+  assert.equal(info.surface, 'pavement');
+  track.surfaceInfoAt(rb.x - (rb.radius + rb.halfWidth + rb.kerbWidth + rb.sidewalkWidth * 0.5), rb.z, info);
   assert.equal(info.surface, 'pavement');
   assert.equal(info.height, track.sidewalkY);
-  track.surfaceInfoAt(0, 55 + 15, info);
-  assert.equal(info.surface, 'grass');
 
-  // The town square and its entrance promenade are paved.
-  track.surfaceInfoAt(-10, 25, info);
-  assert.equal(info.surface, 'pavement');
-  track.surfaceInfoAt(0, 44, info);
-  assert.equal(info.surface, 'pavement');
-
-  // Inner ring boulevard, radial avenues, outer grid roads and warehouse roads.
-  track.surfaceInfoAt(170, 0, info);
-  assert.equal(info.surface, 'road');
-  assert.equal(info.height, track.roadY);
-  track.surfaceInfoAt(170 + 6.2 + 0.22 + 1.3, 0, info);
-  assert.equal(info.surface, 'pavement');
-  track.surfaceInfoAt(130, 55, info);
-  assert.equal(info.surface, 'road');
-  track.surfaceInfoAt(130, 55 - 5.0, info);
-  assert.equal(info.surface, 'road');
-  track.surfaceInfoAt(130, 55 - 8.0, info);
-  assert.equal(info.surface, 'pavement');
-  track.surfaceInfoAt(0, -130, info);
-  assert.equal(info.surface, 'road');
-  track.surfaceInfoAt(0, 150, info);
-  assert.equal(info.surface, 'road');
-  track.surfaceInfoAt(150, 300, info);
-  assert.equal(info.surface, 'road');
-  track.surfaceInfoAt(260, 340, info);
-  assert.equal(info.surface, 'road');
-  for (const [x, z] of [
-    [-300, -230],
-    [230, -300],
-    [-230, -300],
-    [300, -70],
+  // Representative map coordinates on traced streets are asphalt.
+  for (const [px, py] of [
+    [700, 43],
+    [900, 49],
+    [1725, 300],
+    [122, 600],
+    [1068, 400],
+    [800, 744],
+    [1600, 1306],
+    [2100, 605],
+    [2000, 707],
+    [1900, 1183],
+    [1140, 572],
+    [1500, 583],
   ] as const) {
-    track.surfaceInfoAt(x, z, info);
-    assert.equal(info.surface, 'road', `outer grid road at ${x},${z}`);
+    track.surfaceInfoAt(mapX(px), mapZ(py), info);
+    assert.equal(info.surface, 'road', `traced road at px ${px},${py}`);
   }
-  // City limits are rectangular, not circular.
-  assert.equal(CITY_BOUNDS.minX, -480);
-  assert.equal(CITY_BOUNDS.maxZ, 470);
-  track.surfaceInfoAt(460, 460, info);
-  assert.equal(info.surface, 'grass');
 
-  // Stone-arch bridges over the Riny River: road deck at mid-span is raised by
-  // the arch height, sidewalks stay pavement, and approaches return to road level.
-  assert.equal(BRIDGES.length, 3);
-  for (const bridge of BRIDGES) {
-    const z = riverZAt(bridge.x);
-    track.surfaceInfoAt(bridge.x, z, info);
-    assert.equal(info.surface, 'road');
-    assert.ok(info.height > track.roadY + 1.8, `bridge ${bridge.id} mid height ${info.height}`);
-    track.surfaceInfoAt(bridge.x + bridge.roadHalfWidth + 1.0, z, info);
-    assert.equal(info.surface, 'pavement');
-    assert.ok(info.height > track.roadY + 1.8);
-    track.surfaceInfoAt(bridge.x, z - bridge.halfLength - 6, info);
-    assert.ok(Math.abs(info.height - track.roadY) < 0.24, `approach near flat ${info.height}`);
-  }
-  // Old canal coordinates are now ordinary avenue asphalt.
-  track.surfaceInfoAt(244, 55, info);
-  assert.equal(info.surface, 'road');
-  assert.equal(info.height, track.roadY);
+  // Paved clearance is negative on asphalt/pavement and positive in open grass.
+  assert.ok(track.pavedClearance(mx, mz) < 0);
+  assert.ok(track.pavedClearance(park.cx, park.cz) > 0);
 
-  // A corner junction pad counts as road in both directions.
-  const [cx, cz] = STREET_CORNERS[0]!;
-  track.surfaceInfoAt(cx, cz, info);
-  assert.equal(info.surface, 'road');
+  // Distance helper sanity.
+  assert.equal(distanceToSegment(0, 5, 0, 0, 10, 0).distance, 5);
 });

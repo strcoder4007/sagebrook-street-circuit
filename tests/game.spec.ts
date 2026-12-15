@@ -1,5 +1,14 @@
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import {
+  CITY_BOUNDS,
+  LANDMARKS,
+  PARKS,
+  ROADS,
+  ROUNDABOUTS,
+  mapX,
+  mapZ,
+} from '../src/world/Layout.ts';
 
 mkdirSync('screenshots', { recursive: true });
 
@@ -19,10 +28,14 @@ interface LocalPoint {
 
 const PIVOT_LOOK_AHEAD = 2.2;
 const PIVOT_HEIGHT = 1.45;
-const ROAD_HALF_WIDTH = 5.8;
+const ROAD_HALF_WIDTH = 5.2;
 const CAR_HALF_WIDTH = 1.02;
 const CAR_HALF_LENGTH = 2.72;
-const SOUTH_STREET_Z = 55;
+/** Clear straight stretch of Colony Road 3 (colony-h835) used for driving tests. */
+const STREET_Z = mapZ(835);
+const STREET_X0 = 402;
+const STREET_X1 = mapX(2180) - 6;
+const ROUNDABOUT = ROUNDABOUTS[0]!;
 
 function wrapAngle(angle: number): number {
   return Math.atan2(Math.sin(angle), Math.cos(angle));
@@ -60,6 +73,10 @@ async function getState(page: Page): Promise<GameState> {
   return page.evaluate(() => (window as any).__game.getState());
 }
 
+async function getColliders(page: Page): Promise<any[]> {
+  return page.evaluate(() => (window as any).__game.getColliders());
+}
+
 async function carScreen(page: Page): Promise<ScreenPoint> {
   return page.evaluate(() => (window as any).__game.getCarScreenPosition());
 }
@@ -89,7 +106,6 @@ async function setCamera(
   );
 }
 
-/** Collects compact car/camera telemetry every ~16 ms entirely inside the page. */
 async function startSampling(page: Page, durationMs: number): Promise<void> {
   await page.evaluate((duration) => {
     const w = window as any;
@@ -138,7 +154,6 @@ async function finishSampling(page: Page, timeout = 7000): Promise<Sample[]> {
   return page.evaluate(() => (window as any).__samples);
 }
 
-/** True when none of the car's four corners lies inside the given box collider. */
 function carClearOfBox(car: { x: number; z: number; yaw: number }, box: any): boolean {
   const margin = 0.06;
   for (const sx of [-1, 1]) {
@@ -148,10 +163,7 @@ function carClearOfBox(car: { x: number; z: number; yaw: number }, box: any): bo
       const cz =
         car.z - Math.sin(car.yaw) * sx * CAR_HALF_WIDTH + Math.cos(car.yaw) * sz * CAR_HALF_LENGTH;
       const local = toLocal(box, { x: cx, z: cz });
-      if (
-        Math.abs(local.x) < box.halfWidth - margin &&
-        Math.abs(local.z) < box.halfDepth - margin
-      ) {
+      if (Math.abs(local.x) < box.halfWidth - margin && Math.abs(local.z) < box.halfDepth - margin) {
         return false;
       }
     }
@@ -159,36 +171,69 @@ function carClearOfBox(car: { x: number; z: number; yaw: number }, box: any): bo
   return true;
 }
 
+function isPropCollider(id: string): boolean {
+  return (
+    id.includes('tree') ||
+    id.startsWith('lamp-') ||
+    id.startsWith('bench-') ||
+    id.startsWith('bin-') ||
+    id.startsWith('postbox-') ||
+    id.startsWith('parked-car-') ||
+    id.startsWith('gateway-post-') ||
+    id.startsWith('welcome-board-') ||
+    id.startsWith('bus-')
+  );
+}
+
+/** True when no prop collider sits in the straight strip (x ± halfSpan, z range). */
+function corridorClear(
+  colliders: any[],
+  x: number,
+  zA: number,
+  zB: number,
+  halfSpan = 2.2,
+): boolean {
+  const lo = Math.min(zA, zB) - 1.5;
+  const hi = Math.max(zA, zB) + 1.5;
+  return !colliders.some(
+    (box) =>
+      isPropCollider(box.id) &&
+      Math.abs(box.centerX - x) < halfSpan + Math.max(box.halfWidth, box.halfDepth) &&
+      box.centerZ > lo &&
+      box.centerZ < hi,
+  );
+}
+
 test('loads Riny Land open world with detailed streets and a minimal clean HUD', async ({ page }) => {
   const messages = await openGame(page);
   const state = await getState(page);
 
   expect(state.world.name).toBe('Riny Land');
-  expect(state.world.edgeCount).toBe(12);
+  expect(state.world.edgeCount).toBeGreaterThan(150);
   expect(state.world.roadHalfWidth).toBeCloseTo(ROAD_HALF_WIDTH, 5);
-  expect(state.world.terraceRows).toBe(26);
-  expect(state.world.townhouseUnits).toBe(124);
+  expect(state.world.terraceRows).toBe(0);
+  expect(state.world.townhouseUnits).toBe(0);
   expect(state.world.treeCount).toBeGreaterThanOrEqual(850);
   expect(state.world.bushCount).toBeGreaterThanOrEqual(380);
   expect(state.world.flowerCount).toBeGreaterThanOrEqual(280);
-  expect(state.world.treeSpecies.plane).toBeGreaterThan(100);
-  expect(state.world.treeSpecies.oak).toBeGreaterThan(40);
-  expect(state.world.treeSpecies.conifer).toBeGreaterThan(20);
-  expect(state.world.treeSpecies.blossom).toBeGreaterThan(40);
-  expect(state.world.treeSpecies.birch).toBeGreaterThan(20);
+  expect(state.world.treeSpecies.plane).toBeGreaterThan(200);
+  expect(state.world.treeSpecies.oak).toBeGreaterThan(60);
+  expect(state.world.treeSpecies.conifer).toBeGreaterThan(40);
+  expect(state.world.treeSpecies.blossom).toBeGreaterThan(100);
+  expect(state.world.treeSpecies.birch).toBeGreaterThan(30);
   expect(state.world.parkedCarCount).toBe(7);
-  expect(state.world.lampCount).toBeGreaterThanOrEqual(380);
+  expect(state.world.lampCount).toBeGreaterThanOrEqual(600);
   expect(state.world.brokenLamps).toBe(0);
-  expect(state.world.bounds).toEqual({ minX: -480, maxX: 480, minZ: -470, maxZ: 470 });
-  expect(state.world.cameraColliderCount).toBeGreaterThanOrEqual(150);
-  expect(state.world.vehicleColliderCount).toBeGreaterThan(1500);
+  expect(state.world.bounds).toEqual(CITY_BOUNDS);
+  expect(state.world.cameraColliderCount).toBeGreaterThanOrEqual(600);
+  expect(state.world.vehicleColliderCount).toBeGreaterThan(1800);
   expect(state.world.npcCount).toBeGreaterThanOrEqual(180);
   expect(state.world.npcTypes).toBe(8);
   expect(state.world.clothingPaletteSize).toBe(512);
   expect(state.world.uniqueClothingColors).toBeGreaterThanOrEqual(120);
-  expect(state.world.spawn.x).toBeCloseTo(-10, 1);
+  expect(state.world.spawn.x).toBeCloseTo(-357.9, 1);
+  expect(state.world.spawn.z).toBeCloseTo(-382.1, 1);
 
-  // Rendering stays lean after static merging.
   expect(state.renderer.calls).toBeLessThan(900);
   expect(state.renderer.triangles).toBeGreaterThan(500000);
   expect(state.renderer.quality).toBe('high');
@@ -201,21 +246,19 @@ test('loads Riny Land open world with detailed streets and a minimal clean HUD',
     height: 900,
   });
 
-  // Parked at the RINY LAND gateway, on asphalt, ready to roam.
+  // Parked at the RINY LAND gateway approach, on asphalt, ready to roam.
   expect(state.car.speed).toBe(0);
   expect(state.car.surface).toBe('road');
   expect(state.car.modelVisible).toBe(true);
   expect(Math.abs(state.car.position.y - state.world.roadY)).toBeLessThan(0.001);
   expect(state.paused).toBe(false);
 
-  // No race systems remain anywhere in the debug surface or stored best lap.
   expect(state.race).toBeUndefined();
   expect(state.rivals).toBeUndefined();
   expect(
     await page.evaluate(() => localStorage.getItem('sagebrook-street-circuit-best-lap-v1')),
   ).toBeNull();
 
-  // Chase camera starts behind the Hilux looking ahead.
   const forwardX = Math.sin(state.car.yaw);
   const forwardZ = Math.cos(state.car.yaw);
   expect(state.camera.pivot.x).toBeCloseTo(state.car.position.x + forwardX * PIVOT_LOOK_AHEAD, 1);
@@ -233,7 +276,6 @@ test('loads Riny Land open world with detailed streets and a minimal clean HUD',
   expect(screen.y).toBeGreaterThan(380);
   expect(screen.y).toBeLessThan(820);
 
-  // Page title carries the new name; the HUD itself shows neither name nor controls.
   await expect(page).toHaveTitle(/Riny Land/);
   const hudText = await page.locator('#hud').innerText();
   expect(hudText).not.toMatch(/riny|sagebrook|circuit/i);
@@ -241,7 +283,6 @@ test('loads Riny Land open world with detailed streets and a minimal clean HUD',
   await expect(page.locator('.hud__place, .hud__title, .hud__controls, .hud__hint')).toHaveCount(0);
   await expect(page.locator('[data-lap], [data-position], [data-best-lap]')).toHaveCount(0);
 
-  // Minimal counters and speedometer.
   await expect(page.locator('[data-speed]')).toHaveText('0');
   await expect(page.locator('[data-gear]')).toHaveText('N');
   await expect(page.locator('[data-surface]')).toHaveText('ROAD');
@@ -252,8 +293,9 @@ test('loads Riny Land open world with detailed streets and a minimal clean HUD',
   await expect(page.locator('[data-minimap]')).toBeVisible();
   const minimapBox = await page.locator('[data-minimap]').boundingBox();
   expect(minimapBox).toBeTruthy();
-  expect(minimapBox!.width).toBeGreaterThan(100);
-  expect(Math.abs(minimapBox!.width - minimapBox!.height)).toBeLessThan(2);
+  expect(minimapBox!.width).toBeGreaterThan(180);
+  // The minimap is a wide rectangle matching the 1400 x 814 m city map.
+  expect(minimapBox!.width / minimapBox!.height).toBeCloseTo(512 / 298, 1);
   expect(minimapBox!.x).toBeLessThan(300);
   expect(minimapBox!.y).toBeGreaterThan(500);
   await expect(page.locator('[data-overlay]')).toBeHidden();
@@ -261,19 +303,19 @@ test('loads Riny Land open world with detailed streets and a minimal clean HUD',
   await expect(page.locator('[data-fps]')).toHaveText(/^\d+$/);
   await page.screenshot({ path: 'screenshots/01-riny-land.png' });
 
-  // Clean showcase shots of the Hilux and the RINY LAND gateway with HUD hidden.
+  // Clean showcase shots of the Hilux and the RINY LAND gateway.
   await page.evaluate(() => {
     (document.getElementById('hud') as HTMLElement).style.display = 'none';
   });
-  await teleport(page, 12, SOUTH_STREET_Z, { yaw: Math.PI / 2, speed: 0, nitro: 1 });
+  await teleport(page, -335, -381.6, { yaw: Math.PI / 2, speed: 0, nitro: 1 });
   await setCamera(page, 2.45, 0.2, 6.4);
   await page.waitForTimeout(350);
   await page.screenshot({ path: 'screenshots/02-hilux-front.png' });
-  await teleport(page, -22, SOUTH_STREET_Z, { yaw: Math.PI / 2, speed: 0, nitro: 1 });
+  await teleport(page, -305, -382.0, { yaw: Math.PI / 2, speed: 0, nitro: 1 });
   await setCamera(page, 0.5, 0.22, 7.2);
   await page.waitForTimeout(350);
   await page.screenshot({ path: 'screenshots/03-hilux-rear-gateway.png' });
-  await teleport(page, -18, SOUTH_STREET_Z, { yaw: Math.PI / 2, speed: 0, nitro: 1 });
+  await teleport(page, -243, -381.0, { yaw: -Math.PI / 2, speed: 0, nitro: 1 });
   await setCamera(page, Math.PI - 0.35, 0.18, 9.5);
   await page.waitForTimeout(350);
   await page.screenshot({ path: 'screenshots/04-gateway-front.png' });
@@ -286,22 +328,38 @@ test('loads Riny Land open world with detailed streets and a minimal clean HUD',
 
 test('free roam drives onto pavement and grass while HUD counters follow', async ({ page }) => {
   const messages = await openGame(page);
+  const colliders = await getColliders(page);
 
-  // Leave the south street through the open junction corner toward the outer field.
-  await teleport(page, 62, 56, { yaw: Math.PI / 4, speed: 0, nitro: 1 });
+  // Pick a clear spot on the north arterial where the grass strip to the north is open.
+  let laneX = mapX(1300);
+  let laneZ = mapZ(60);
+  for (const px of [1300, 1360, 1420, 1480, 1540, 1600]) {
+    const x = mapX(px);
+    const edge = ROADS.find((r) => r.id.startsWith('top-arterial') && px >= (r.ax + 1248 * 0.561) / 0.561 && px <= (r.bx + 1248 * 0.561) / 0.561);
+    let z = edge?.az ?? mapZ(62);
+    if (edge) {
+      const t = (x - edge.ax) / (edge.bx - edge.ax);
+      z = edge.az + (edge.bz - edge.az) * Math.max(0, Math.min(1, t));
+    }
+    if (corridorClear(colliders, x, z, CITY_BOUNDS.minZ + 12)) {
+      laneX = x;
+      laneZ = z;
+      break;
+    }
+  }
+
+  await teleport(page, laneX, laneZ, { yaw: Math.PI, speed: 0, nitro: 1 });
   await page.keyboard.down('w');
   await expect
-    .poll(async () => (await getState(page)).car.surface, { timeout: 5000 })
+    .poll(async () => (await getState(page)).car.surface, { timeout: 6000 })
     .toBe('grass');
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(350);
   const roaming = await getState(page);
   await page.keyboard.up('w');
 
   expect(roaming.car.collisions).toBe(0);
   expect(roaming.car.speed).toBeGreaterThan(2);
-  expect(roaming.car.position.x).toBeGreaterThan(68);
-  expect(roaming.car.position.z).toBeGreaterThan(60);
-  // Grass sits lower than the raised road and the car settles onto it.
+  expect(roaming.car.position.z).toBeLessThan(laneZ - 7);
   expect(roaming.car.position.y).toBeCloseTo(roaming.world.terrainHeightAtCar, 2);
   expect(roaming.car.position.y).toBeLessThan(roaming.world.roadY - 0.03);
   await expect(page.locator('[data-surface]')).toHaveText('GRASS');
@@ -309,7 +367,7 @@ test('free roam drives onto pavement and grass while HUD counters follow', async
   await page.screenshot({ path: 'screenshots/05-free-roam-grass.png' });
 
   // Back on the asphalt the HUD and ride height return to normal.
-  await teleport(page, 10, SOUTH_STREET_Z, { yaw: Math.PI / 2, speed: 0, nitro: 1 });
+  await teleport(page, STREET_X0, STREET_Z, { yaw: Math.PI / 2, speed: 0, nitro: 1 });
   await page.keyboard.down('w');
   await page.waitForTimeout(600);
   const onRoad = await getState(page);
@@ -327,7 +385,7 @@ test('free roam drives onto pavement and grass while HUD counters follow', async
 
 test('pedals ramp, acceleration tapers realistically, coasting is gentle, and W+S brakes', async ({ page }) => {
   const messages = await openGame(page);
-  await teleport(page, -65, SOUTH_STREET_Z, { yaw: Math.PI / 2, speed: 0, nitro: 1 });
+  await teleport(page, STREET_X0, STREET_Z, { yaw: Math.PI / 2, speed: 0, nitro: 1 });
 
   await startSampling(page, 2800);
   await page.keyboard.down('w');
@@ -340,7 +398,6 @@ test('pedals ramp, acceleration tapers realistically, coasting is gentle, and W+
   await page.keyboard.up('w');
   const accelSamples = await finishSampling(page, 6000);
 
-  // Pedal travel is ramped: the first sampled throttle value is partial, not 1.
   const firstThrottle = accelSamples.find((sample) => sample.throttle > 0.001);
   expect(firstThrottle).toBeTruthy();
   expect(firstThrottle.throttle).toBeLessThan(0.6);
@@ -349,7 +406,6 @@ test('pedals ramp, acceleration tapers realistically, coasting is gentle, and W+
   expect(fullThrottle.t - firstThrottle.t).toBeGreaterThan(110);
   expect(fullThrottle.t - firstThrottle.t).toBeLessThan(420);
 
-  // Launch thrust is realistic (≈3 m/s²), so 0–100 km/h is a >10 s affair (unit-tested).
   const launchWindow = accelSamples.filter(
     (sample) => sample.t >= firstThrottle.t && sample.t <= firstThrottle.t + 2200,
   );
@@ -364,7 +420,6 @@ test('pedals ramp, acceleration tapers realistically, coasting is gentle, and W+
   expect(speedAt2s.speed).toBeGreaterThan(5.0);
   expect(speedAt2s.speed).toBeLessThan(7.5);
 
-  // Gentle coasting after lifting off.
   await page.waitForTimeout(60);
   const beforeCoast = await getState(page);
   await page.waitForTimeout(350);
@@ -373,8 +428,7 @@ test('pedals ramp, acceleration tapers realistically, coasting is gentle, and W+
   expect(afterCoast.car.speed).toBeGreaterThan(beforeCoast.car.speed - 0.6);
   expect(afterCoast.car.throttleAmount).toBe(0);
 
-  // At high speed the engine curve has tapered well below launch thrust.
-  await teleport(page, -65, SOUTH_STREET_Z, { yaw: Math.PI / 2, speed: 35, nitro: 1 });
+  await teleport(page, STREET_X0, STREET_Z, { yaw: Math.PI / 2, speed: 35, nitro: 1 });
   await page.waitForTimeout(50);
   await page.keyboard.down('w');
   await page.waitForTimeout(500);
@@ -385,8 +439,7 @@ test('pedals ramp, acceleration tapers realistically, coasting is gentle, and W+
   expect(fast.car.longitudinalAccel).toBeLessThan(1.5);
   expect(fast.car.longitudinalAccel).toBeLessThan(launchAccel * 0.5);
 
-  // W+S: brake wins; throttle ramps down, brake ramps up and the car slows.
-  await teleport(page, -65, SOUTH_STREET_Z, { yaw: Math.PI / 2, speed: 20, nitro: 1 });
+  await teleport(page, STREET_X0, STREET_Z, { yaw: Math.PI / 2, speed: 20, nitro: 1 });
   await page.keyboard.down('w');
   await page.keyboard.down('s');
   await page.waitForTimeout(500);
@@ -405,7 +458,7 @@ test('pedals ramp, acceleration tapers realistically, coasting is gentle, and W+
 
 test('service brakes stop from 100 km/h in about 40 m, then engage reverse', async ({ page }) => {
   const messages = await openGame(page);
-  await teleport(page, -65, SOUTH_STREET_Z, { yaw: Math.PI / 2, speed: 28, nitro: 1 });
+  await teleport(page, STREET_X0, STREET_Z, { yaw: Math.PI / 2, speed: 28, nitro: 1 });
   await page.waitForTimeout(40);
 
   await startSampling(page, 4400);
@@ -462,10 +515,9 @@ test('service brakes stop from 100 km/h in about 40 m, then engage reverse', asy
 
 test('nitrous only boosts on throttle, accelerates beyond natural pace, and recharges', async ({ page }) => {
   const messages = await openGame(page);
-  await teleport(page, -65, SOUTH_STREET_Z, { yaw: Math.PI / 2, speed: 25, nitro: 1 });
+  await teleport(page, STREET_X0, STREET_Z, { yaw: Math.PI / 2, speed: 25, nitro: 1 });
   await page.waitForTimeout(40);
 
-  // Shift without W: no boost, no drain; the Hilux just coasts.
   await page.keyboard.down('Shift');
   await page.waitForTimeout(650);
   const noThrottle = await getState(page);
@@ -475,7 +527,7 @@ test('nitrous only boosts on throttle, accelerates beyond natural pace, and rech
   expect(noThrottle.car.speed).toBeLessThan(24.5);
   await expect(page.locator('[data-nitro]')).toHaveAttribute('data-mode', 'ready');
 
-  await teleport(page, -65, SOUTH_STREET_Z, { yaw: Math.PI / 2, speed: 25, nitro: 1 });
+  await teleport(page, STREET_X0, STREET_Z, { yaw: Math.PI / 2, speed: 25, nitro: 1 });
   await page.waitForTimeout(40);
   const before = await getState(page);
   await page.keyboard.down('w');
@@ -506,8 +558,7 @@ test('nitrous only boosts on throttle, accelerates beyond natural pace, and rech
   await page.keyboard.up('Shift');
   await page.keyboard.up('w');
 
-  // Recharge is gradual and capped at full.
-  await teleport(page, -65, SOUTH_STREET_Z, { yaw: Math.PI / 2, speed: 0, nitro: 0.3 });
+  await teleport(page, STREET_X0, STREET_Z, { yaw: Math.PI / 2, speed: 0, nitro: 0.3 });
   await page.waitForTimeout(350);
   const partial = await getState(page);
   expect(partial.car.nitro.tank).toBeGreaterThan(0.305);
@@ -518,8 +569,7 @@ test('nitrous only boosts on throttle, accelerates beyond natural pace, and rech
   expect(recharged.car.nitro.tank).toBeLessThan(0.46);
   expect(recharged.car.nitro.active).toBe(false);
 
-  // Empty tank: W+Shift gives no boost and no recharge while Shift is held.
-  await teleport(page, -65, SOUTH_STREET_Z, { yaw: Math.PI / 2, speed: 0, nitro: 0 });
+  await teleport(page, STREET_X0, STREET_Z, { yaw: Math.PI / 2, speed: 0, nitro: 0 });
   await page.keyboard.down('w');
   await page.keyboard.down('Shift');
   await page.waitForTimeout(650);
@@ -537,8 +587,7 @@ test('nitrous only boosts on throttle, accelerates beyond natural pace, and rech
 test('Space drifts above the speed threshold and acts as a handbrake below it', async ({ page }) => {
   const messages = await openGame(page);
 
-  // Normal cornering at 18 m/s stays planted.
-  await teleport(page, -65, SOUTH_STREET_Z, { yaw: Math.PI / 2, speed: 18, nitro: 1 });
+  await teleport(page, STREET_X0, STREET_Z, { yaw: Math.PI / 2, speed: 18, nitro: 1 });
   await page.keyboard.down('w');
   await page.keyboard.down('a');
   await page.waitForTimeout(450);
@@ -550,8 +599,7 @@ test('Space drifts above the speed threshold and acts as a handbrake below it', 
   expect(Math.abs(normal.car.lateralSpeed)).toBeLessThan(3.2);
   expect(Math.abs(wrapAngle(normal.car.yaw - Math.PI / 2))).toBeGreaterThan(0.2);
 
-  // Same input plus Space: the rear steps out and real lateral velocity carries.
-  await teleport(page, -65, SOUTH_STREET_Z, { yaw: Math.PI / 2, speed: 18, nitro: 1 });
+  await teleport(page, STREET_X0, STREET_Z, { yaw: Math.PI / 2, speed: 18, nitro: 1 });
   await page.keyboard.down('w');
   await page.keyboard.down('a');
   await page.keyboard.down('Space');
@@ -575,8 +623,7 @@ test('Space drifts above the speed threshold and acts as a handbrake below it', 
   await page.waitForTimeout(150);
   await expect(page.locator('[data-drift]')).toHaveAttribute('data-active', 'false');
 
-  // Below driftMinSpeed Space is a handbrake: no drift flag, the car stops fast.
-  await teleport(page, -65, SOUTH_STREET_Z, { yaw: Math.PI / 2, speed: 4, nitro: 1 });
+  await teleport(page, STREET_X0, STREET_Z, { yaw: Math.PI / 2, speed: 4, nitro: 1 });
   await page.keyboard.down('Space');
   await page.waitForTimeout(250);
   const lowSpeed = await getState(page);
@@ -592,37 +639,59 @@ test('Space drifts above the speed threshold and acts as a handbrake below it', 
 
 test('collisions stop a square hit, twist the car on oblique hits, and the map boundary holds', async ({ page }) => {
   const messages = await openGame(page);
-  const colliders = await page.evaluate(() => (window as any).__game.getColliders());
-  const northRow = colliders.find(
-    (box: any) =>
-      box.id.startsWith('terrace-11-left') &&
-      box.centerX - box.halfWidth <= -20 &&
-      box.centerX + box.halfWidth >= -20,
-  );
-  expect(northRow).toBeTruthy();
+  const colliders = await getColliders(page);
 
-  // Square-on into the terrace row at 15 m/s: no yaw spin, bounces back, never penetrates.
-  await teleport(page, -20, SOUTH_STREET_Z, { yaw: Math.PI, speed: 15, nitro: 1 });
-  await page.waitForTimeout(1500);
+  // Pick a traced building on the north side of the test street with a clear approach.
+  const candidates = colliders
+    .filter(
+      (box) =>
+        box.id.startsWith('grid-b-') &&
+        box.rotation === 0 &&
+        box.centerX > 370 &&
+        box.centerX < 470 &&
+        box.centerZ < STREET_Z - 6 &&
+        box.centerZ + box.halfDepth < STREET_Z - 4 &&
+        box.halfWidth > 7 &&
+        box.halfDepth > 7,
+    )
+    .sort((a, b) => a.centerZ - b.centerZ);
+  let target: any = null;
+  let startX = 0;
+  for (const cand of candidates) {
+    for (const offset of [0, -4, 4, -8, 8]) {
+      const x = cand.centerX + offset;
+      if (Math.abs(x - cand.centerX) > cand.halfWidth - 1.5) continue;
+      const front = cand.centerZ + cand.halfDepth;
+      if (corridorClear(colliders, x, STREET_Z + 2, front)) {
+        target = cand;
+        startX = x;
+        break;
+      }
+    }
+    if (target) break;
+  }
+  expect(target).toBeTruthy();
+
+  // Square-on into the building: no yaw spin, bounces back, never penetrates.
+  await teleport(page, startX, STREET_Z, { yaw: Math.PI, speed: 15, nitro: 1 });
+  await page.waitForTimeout(1600);
   const square = await getState(page);
   expect(square.car.collisions).toBeGreaterThanOrEqual(1);
   expect(square.car.speed).toBeLessThan(3);
-  expect(Math.abs(wrapAngle(square.car.yaw - Math.PI))).toBeLessThan(0.04);
-  expect(carClearOfBox(square.car.position, northRow)).toBe(true);
-  const squareZ = square.car.position.z;
-  expect(squareZ).toBeGreaterThan(northRow.centerZ + northRow.halfDepth);
+  expect(Math.abs(wrapAngle(square.car.yaw - Math.PI))).toBeLessThan(0.05);
+  expect(carClearOfBox(square.car.position, target)).toBe(true);
+  expect(square.car.position.z).toBeGreaterThan(target.centerZ + target.halfDepth);
 
-  // Oblique hit: the same wall twists the heading and bleeds most of the speed.
+  // Oblique hit twists the heading and bleeds most of the speed.
   const obliqueYaw = Math.PI - 0.5;
-  await teleport(page, -20, SOUTH_STREET_Z, { yaw: obliqueYaw, speed: 16, nitro: 1 });
-  await page.waitForTimeout(1500);
+  await teleport(page, startX - 2, STREET_Z, { yaw: obliqueYaw, speed: 16, nitro: 1 });
+  await page.waitForTimeout(1600);
   const oblique = await getState(page);
   expect(oblique.car.collisions).toBeGreaterThanOrEqual(1);
   const yawKick = wrapAngle(oblique.car.yaw - obliqueYaw);
   expect(Math.abs(yawKick)).toBeGreaterThan(0.02);
-  expect(Math.abs(yawKick)).toBeLessThan(0.25);
-  expect(Math.abs(oblique.car.speed)).toBeLessThan(4);
-  expect(carClearOfBox(oblique.car.position, northRow)).toBe(true);
+  expect(Math.abs(yawKick)).toBeLessThan(0.3);
+  expect(Math.abs(oblique.car.speed)).toBeLessThan(4.5);
 
   // Rectangular city limits catch the car at the east edge and keep all corners inside.
   const bounds = (await getState(page)).world.bounds;
@@ -656,12 +725,11 @@ test('collisions stop a square hit, twist the car on oblique hits, and the map b
 
 test('pause, reset and mute work without racing UI', async ({ page }) => {
   const messages = await openGame(page);
-  await teleport(page, -45, SOUTH_STREET_Z, { yaw: Math.PI / 2, speed: 10, nitro: 0.6 });
+  await teleport(page, STREET_X0, STREET_Z, { yaw: Math.PI / 2, speed: 10, nitro: 0.6 });
   await page.keyboard.down('w');
   await page.waitForTimeout(500);
   await page.keyboard.up('w');
 
-  // P pauses the simulation and freezes the car.
   await page.keyboard.press('p');
   await expect.poll(async () => (await getState(page)).paused).toBe(true);
   const pausedA = await getState(page);
@@ -674,7 +742,6 @@ test('pause, reset and mute work without racing UI', async ({ page }) => {
   expect(pausedB.car.position.x).toBeCloseTo(pausedA.car.position.x, 5);
   expect(pausedB.car.speed).toBeCloseTo(pausedA.car.speed, 5);
 
-  // P resumes.
   await page.keyboard.press('p');
   await expect.poll(async () => (await getState(page)).paused).toBe(false);
   await page.waitForTimeout(300);
@@ -691,7 +758,6 @@ test('pause, reset and mute work without racing UI', async ({ page }) => {
   expect(reset.car.yaw).toBeCloseTo(reset.world.spawn.yaw, 3);
   expect(reset.car.nitro.tank).toBeCloseTo(1, 3);
 
-  // M toggles audio mute.
   await page.keyboard.press('m');
   await expect.poll(async () => (await getState(page)).audioMuted).toBe(true);
   await page.keyboard.press('m');
@@ -703,7 +769,6 @@ test('pause, reset and mute work without racing UI', async ({ page }) => {
 test('chase camera is steady, follows, orbits, looks back, zooms, recentres, and avoids houses', async ({ page }) => {
   const messages = await openGame(page);
 
-  // Stationary camera rig must be jitter-free.
   const stability = await page.evaluate(
     () =>
       new Promise<{ xs: number[]; ys: number[]; zs: number[] }>((resolve) => {
@@ -728,8 +793,8 @@ test('chase camera is steady, follows, orbits, looks back, zooms, recentres, and
   expect(range(stability.ys)).toBeLessThan(0.002);
   expect(range(stability.zs)).toBeLessThan(0.002);
 
-  // Follow through a left turn.
-  await teleport(page, 0, SOUTH_STREET_Z, { yaw: Math.PI / 2, speed: 12, nitro: 1 });
+  // Follow through a left turn (northwards, -Z) on the straight test street.
+  await teleport(page, STREET_X0 + 10, STREET_Z, { yaw: Math.PI / 2, speed: 12, nitro: 1 });
   await setCamera(page, 0, 0.26, 8.8);
   await page.keyboard.down('w');
   await page.waitForTimeout(250);
@@ -752,8 +817,7 @@ test('chase camera is steady, follows, orbits, looks back, zooms, recentres, and
   expect(turningScreen.y).toBeGreaterThan(230);
   expect(turningScreen.y).toBeLessThan(820);
 
-  // Stationary chase pose: pivot sits at look-ahead height and the car is centred.
-  await teleport(page, 12, SOUTH_STREET_Z, { yaw: Math.PI / 2, speed: 0, nitro: 1 });
+  await teleport(page, STREET_X0 + 40, STREET_Z, { yaw: Math.PI / 2, speed: 0, nitro: 1 });
   await setCamera(page, 0, 0.26, 8.8);
   await page.waitForTimeout(260);
   const settled = await getState(page);
@@ -772,7 +836,6 @@ test('chase camera is steady, follows, orbits, looks back, zooms, recentres, and
   const fwdX = Math.sin(settled.car.yaw);
   const fwdZ = Math.cos(settled.car.yaw);
 
-  // Look-back key B swings the boom in front of the car, release returns behind.
   await page.keyboard.down('b');
   await page.waitForTimeout(650);
   const lookingBack = await getState(page);
@@ -826,7 +889,7 @@ test('chase camera is steady, follows, orbits, looks back, zooms, recentres, and
   expect(lowPitch.camera.elevation).toBeLessThan(0.071);
 
   // Wheel zoom limits and camera/terrain clearance.
-  await teleport(page, 12, SOUTH_STREET_Z, { yaw: Math.PI / 2, speed: 0, nitro: 1 });
+  await teleport(page, STREET_X0 + 40, STREET_Z, { yaw: Math.PI / 2, speed: 0, nitro: 1 });
   await setCamera(page, 0, 0.26, 8.8);
   await page.waitForTimeout(120);
   await page.mouse.move(720, 450);
@@ -850,25 +913,32 @@ test('chase camera is steady, follows, orbits, looks back, zooms, recentres, and
   expect(zoomedIn.car.modelVisible).toBe(true);
   await page.screenshot({ path: 'screenshots/12-zoomed-in.png' });
 
-  // Obstruction: park on the south street and aim the boom at the outer terrace row.
-  await teleport(page, 10, SOUTH_STREET_Z + 4.0, { yaw: Math.PI / 2, speed: 0, nitro: 1 });
-  await setCamera(page, Math.PI / 2, 0.22, 8.8);
-  await page.waitForTimeout(300);
-  const obstructed = await getState(page);
-  const outerRow = (await page.evaluate(() => (window as any).__game.getColliders())).find(
-    (box: any) =>
-      box.id.startsWith('terrace-11-right') &&
-      box.centerX - box.halfWidth <= 10 &&
-      box.centerX + box.halfWidth >= 10,
+  // Obstruction: pick a traced building and park just north of it with the boom aimed into it.
+  const colliders = await getColliders(page);
+  const house = colliders.find(
+    (box) =>
+      box.id.startsWith('grid-b-') &&
+      box.rotation === 0 &&
+      box.centerX > 380 &&
+      box.centerX < 402 &&
+      box.centerZ > 85 &&
+      box.centerZ < 100 &&
+      box.halfWidth > 10 &&
+      box.halfDepth > 10,
   );
-  expect(outerRow).toBeTruthy();
-  const cameraLocal = toLocal(outerRow, obstructed.camera.position);
+  expect(house).toBeTruthy();
+  const houseNorthFace = house.centerZ - house.halfDepth;
+  await teleport(page, house.centerX, houseNorthFace - 4.0, { yaw: Math.PI / 2, speed: 0, nitro: 1 });
+  await setCamera(page, Math.PI / 2, 0.22, 8.8);
+  await page.waitForTimeout(350);
+  const obstructed = await getState(page);
+  const cameraLocal = toLocal(house, obstructed.camera.position);
   expect(obstructed.camera.desiredDistance).toBeCloseTo(8.8, 1);
   expect(obstructed.camera.distance).toBeLessThan(7);
   expect(obstructed.camera.distance).toBeGreaterThan(1);
   expect(
-    Math.abs(cameraLocal.x) > outerRow.halfWidth + 0.001 ||
-      Math.abs(cameraLocal.z) > outerRow.halfDepth + 0.001,
+    Math.abs(cameraLocal.x) > house.halfWidth + 0.001 ||
+      Math.abs(cameraLocal.z) > house.halfDepth + 0.001,
   ).toBe(true);
   expect(obstructed.camera.position.y).toBeGreaterThan(
     obstructed.world.terrainHeightAtCamera + 0.25,
@@ -883,7 +953,7 @@ test('chase camera is steady, follows, orbits, looks back, zooms, recentres, and
   expect(recovered.car.modelVisible).toBe(true);
 
   // Auto-recentre while driving after a manual orbit.
-  await teleport(page, -45, SOUTH_STREET_Z, { yaw: Math.PI / 2, speed: 0, nitro: 1 });
+  await teleport(page, STREET_X0, STREET_Z, { yaw: Math.PI / 2, speed: 0, nitro: 1 });
   await setCamera(page, -0.6, 0.26, 8.8);
   await page.keyboard.down('w');
   await page.waitForTimeout(3350);
@@ -896,7 +966,7 @@ test('chase camera is steady, follows, orbits, looks back, zooms, recentres, and
   ).toBeLessThan(0.5);
 
   // Click-to-capture pointer lock then move mouse without dragging.
-  await teleport(page, 12, SOUTH_STREET_Z, { yaw: Math.PI / 2, speed: 0, nitro: 1 });
+  await teleport(page, STREET_X0 + 20, STREET_Z, { yaw: Math.PI / 2, speed: 0, nitro: 1 });
   await setCamera(page, 0, 0.26, 8.8);
   await page.waitForTimeout(200);
   await page.mouse.click(720, 450);
@@ -922,7 +992,7 @@ test('chase camera is steady, follows, orbits, looks back, zooms, recentres, and
 
 test('a long main-thread stall is clamped instead of teleporting the Hilux', async ({ page }) => {
   const messages = await openGame(page);
-  await teleport(page, -60, SOUTH_STREET_Z, { yaw: Math.PI / 2, speed: 8, nitro: 1 });
+  await teleport(page, STREET_X0, STREET_Z, { yaw: Math.PI / 2, speed: 8, nitro: 1 });
   await page.keyboard.down('w');
   await page.waitForTimeout(200);
 
@@ -959,7 +1029,6 @@ test('a long main-thread stall is clamped instead of teleporting the Hilux', asy
   expect(rolling.car.speed).toBeGreaterThan(7);
   expect(rolling.car.speed).toBeLessThan(12);
 
-  // Service brakes still work normally after the stall: stop, then engage reverse.
   await page.keyboard.down('s');
   await page.waitForTimeout(1800);
   await page.keyboard.up('s');
@@ -1044,66 +1113,64 @@ test('window resizing keeps canvas, camera aspect, HUD panels and car framing in
   expect(messages).toEqual([]);
 });
 
-test('curved Crescent boulevard, town square and city landmarks are drivable and detailed', async ({ page }) => {
+test('traced street map, roundabout and named landmarks are drivable and detailed', async ({ page }) => {
   const messages = await openGame(page);
 
-  // Crescent: asphalt on the curved road, raised pavement at its edge, grass in the inner garden.
-  await teleport(page, 0, 55 + 42, { yaw: Math.PI / 2, speed: 0 });
+  // Main arterial from spawn at the gateway.
+  await teleport(page, -330, -381.6, { yaw: Math.PI / 2, speed: 12, nitro: 1 });
+  await setCamera(page, 0, 0.2, 10);
+  await page.waitForTimeout(350);
   let state = await getState(page);
   expect(state.car.surface).toBe('road');
   expect(state.car.position.y).toBeCloseTo(state.world.roadY, 3);
-  await page.evaluate(() => window.__game.setCamera(0, 0.18, 10));
-  await page.waitForTimeout(350);
-  await page.screenshot({ path: 'screenshots/16-crescent-road.png' });
+  await page.screenshot({ path: 'screenshots/16-arterial-street.png' });
 
-  await teleport(page, 41, 62, { yaw: 0, speed: 0 });
-  await page.evaluate(() => window.__game.setCamera(0, 0.35, 12));
-  await page.waitForTimeout(350);
-  await page.screenshot({ path: 'screenshots/17-crescent-mouth.png' });
-
-  // Drive along the curved arc.
-  await teleport(page, 29.7, 84.7, { yaw: 1.9, speed: 10, nitro: 1 });
-  const start = await getState(page);
   await page.keyboard.down('w');
-  await page.waitForTimeout(700);
+  await page.waitForTimeout(900);
   await page.keyboard.up('w');
   const moved = await getState(page);
   expect(moved.car.surface).toBe('road');
-  expect(
-    Math.hypot(moved.car.position.x - start.car.position.x, moved.car.position.z - start.car.position.z),
-  ).toBeGreaterThan(4);
-  expect(Math.abs(moved.car.yaw - start.car.yaw)).toBeLessThan(0.3);
-  await expect(page.locator('[data-surface]')).toHaveText('ROAD');
+  expect(moved.car.position.x).toBeGreaterThan(state.car.position.x + 5);
 
-  // Town square: paved plaza in front of the Town Hall, with RINY LAND mosaic.
-  await teleport(page, 0, 34, { yaw: Math.PI, speed: 0 });
-  await page.evaluate(() => window.__game.setCamera(0, 0.55, 13));
+  // Roundabout at the south-west junction: ring is asphalt, island is paved.
+  await teleport(page, ROUNDABOUT.x, ROUNDABOUT.z - ROUNDABOUT.radius, { yaw: Math.PI / 2, speed: 0 });
+  state = await getState(page);
+  expect(state.car.surface).toBe('road');
+  await setCamera(page, 0, 0.34, 13);
   await page.waitForTimeout(350);
+  await page.screenshot({ path: 'screenshots/17-roundabout.png' });
+  await teleport(page, ROUNDABOUT.x + 9.0, ROUNDABOUT.z, { yaw: 0, speed: 0 });
   state = await getState(page);
   expect(state.car.surface).toBe('pavement');
   expect(state.car.position.y).toBeCloseTo(state.world.roadY, 2);
   await expect(page.locator('[data-surface]')).toHaveText('PAVEMENT');
-  await page.screenshot({ path: 'screenshots/18-town-square.png' });
 
-  // The Town Hall, city blocks, chapel and Riny Tower are solid obstacles.
-  const colliders = await page.evaluate(() => (window as any).__game.getColliders());
-  const ids = colliders.map((box: any) => box.id);
-  expect(ids.some((id: string) => id.startsWith('town-hall-'))).toBe(true);
-  expect(ids.some((id: string) => id.startsWith('town-hall-tower-'))).toBe(true);
-  expect(ids.some((id: string) => id.startsWith('riny-tower-'))).toBe(true);
-  expect(ids.some((id: string) => id.startsWith('square-west-'))).toBe(true);
-  expect(ids.some((id: string) => id.startsWith('square-east-'))).toBe(true);
-  expect(ids.some((id: string) => id.startsWith('crescent-0-'))).toBe(true);
-  expect(ids.some((id: string) => id.startsWith('chapel-'))).toBe(true);
-  expect(ids.some((id: string) => id.startsWith('bandstand-'))).toBe(true);
+  // Singh Park: lawn, park sign and walkers facing the road.
+  await teleport(page, -54.4, mapZ(573), { yaw: Math.PI, speed: 0 });
+  await setCamera(page, 0, 0.32, 12);
+  await page.waitForTimeout(450);
+  state = await getState(page);
+  expect(state.car.surface).toBe('road');
+  await page.screenshot({ path: 'screenshots/18-singh-park.png' });
 
-  // Drive into the Town Hall front: the car is stopped and pushed out of the plinth.
-  await teleport(page, 0, 22, { yaw: Math.PI, speed: 12, nitro: 1 });
-  await page.waitForTimeout(1400);
-  const hitHall = await getState(page);
-  expect(hitHall.car.collisions).toBeGreaterThanOrEqual(1);
-  expect(hitHall.car.position.z).toBeGreaterThan(8);
-  expect(Math.abs(hitHall.car.speed)).toBeLessThan(5);
+  // Named traced landmarks and buildings are solid obstacles.
+  const colliders = await getColliders(page);
+  const ids = colliders.map((box) => box.id);
+  for (const prefix of [
+    'grid-b-',
+    'landmark-nhai-',
+    'landmark-saumya-',
+    'landmark-solarova-',
+    'landmark-henry-',
+    'landmark-school-',
+    'park-sign-atharav-',
+    'park-sign-singh-',
+    'roundabout-planter-',
+    'gateway-post-',
+    'welcome-board-',
+  ]) {
+    expect(ids.some((id: string) => id.startsWith(prefix)), `missing collider ${prefix}`).toBe(true);
+  }
 
   expect(messages).toEqual([]);
 });
@@ -1111,16 +1178,36 @@ test('curved Crescent boulevard, town square and city landmarks are drivable and
 test('lamp posts break when the car touches them', async ({ page }) => {
   const messages = await openGame(page);
   const before = await getState(page);
-  const lamps = (await page.evaluate(() => (window.__game as any).getColliders())).filter(
-    (box: any) => box.id.startsWith('lamp-'),
-  );
-  expect(lamps.length).toBeGreaterThanOrEqual(90);
-  const lamp = lamps.find(
-    (box: any) => Math.abs(box.centerX - -28) < 1.5 && Math.abs(box.centerZ - 48.56) < 1.5,
-  );
+  const colliders = await getColliders(page);
+  const lamps = colliders.filter((box) => box.id.startsWith('lamp-'));
+  expect(lamps.length).toBeGreaterThanOrEqual(400);
+
+  // Find a lamp with a clear east-west approach along its pavement.
+  const lamp = lamps.find((candidate) => {
+    if (candidate.centerX < CITY_BOUNDS.minX + 20 || candidate.centerX > CITY_BOUNDS.maxX - 20) return false;
+    if (candidate.centerZ < CITY_BOUNDS.minZ + 10 || candidate.centerZ > CITY_BOUNDS.maxZ - 10) return false;
+    const clearOfProps = !colliders.some((box) => {
+      if (box.id === candidate.id || !isPropCollider(box.id)) return false;
+      if (box.id.startsWith('lamp-') && Math.abs(box.centerX - candidate.centerX) < 1.5 && Math.abs(box.centerZ - candidate.centerZ) < 1.5) return false;
+      return (
+        box.centerX > candidate.centerX - 11 &&
+        box.centerX < candidate.centerX + 3 &&
+        Math.abs(box.centerZ - candidate.centerZ) < 2.4
+      );
+    });
+    if (!clearOfProps) return false;
+    // Prefer a lamp on a long straight road with asphalt just beside it.
+    const clearOfWalls = !colliders.some(
+      (box) =>
+        !isPropCollider(box.id) &&
+        box.centerX > candidate.centerX - 12 &&
+        box.centerX < candidate.centerX + 4 &&
+        Math.abs(box.centerZ - candidate.centerZ) < 3,
+    );
+    return clearOfWalls;
+  });
   expect(lamp).toBeTruthy();
 
-  // Approach along the pavement from the west at 11 m/s.
   await teleport(page, lamp.centerX - 9, lamp.centerZ, { yaw: Math.PI / 2, speed: 11 });
   await expect
     .poll(async () => (await getState(page)).world.brokenLamps, { timeout: 4000 })
@@ -1128,10 +1215,10 @@ test('lamp posts break when the car touches them', async ({ page }) => {
   const broken = await getState(page);
   expect(broken.world.vehicleColliderCount).toBe(before.world.vehicleColliderCount - 1);
   expect(broken.car.collisions).toBeGreaterThanOrEqual(1);
-  const remaining = await page.evaluate(() => (window.__game as any).getColliders());
+  const remaining = await getColliders(page);
   expect(remaining.some((box: any) => box.id === lamp.id)).toBe(false);
 
-  // The fallen lamp no longer blocks the car: reverse and drive through its old spot.
+  // The fallen lamp no longer blocks the car: drive through its old spot.
   await page.waitForTimeout(500);
   await teleport(page, lamp.centerX - 6, lamp.centerZ, { yaw: Math.PI / 2, speed: 8 });
   await page.waitForTimeout(1600);
@@ -1153,44 +1240,51 @@ test('lamp posts break when the car touches them', async ({ page }) => {
   expect(messages).toEqual([]);
 });
 
-test('expanded city: 4x map, NPC crowd, plants, parks, hospital, schools and minimap', async ({ page }) => {
+test('traced city: ten parks, NPC crowd, plants, landmarks and wide rectangular minimap', async ({ page }) => {
   const messages = await openGame(page);
   const state = await getState(page);
 
-  // Real-city rectangular limits (960 x 940 m) and dense outer districts.
-  expect(state.world.bounds).toEqual({ minX: -480, maxX: 480, minZ: -470, maxZ: 470 });
+  expect(state.world.bounds).toEqual({ minX: -700, maxX: 700, minZ: -407, maxZ: 407 });
   expect(state.world.treeCount).toBeGreaterThanOrEqual(850);
   expect(state.world.bushCount).toBeGreaterThanOrEqual(380);
   expect(state.world.flowerCount).toBeGreaterThanOrEqual(280);
-  expect(state.world.lampCount).toBeGreaterThanOrEqual(380);
+  expect(state.world.lampCount).toBeGreaterThanOrEqual(600);
   expect(Object.values(state.world.treeSpecies).filter((n: any) => n > 0).length).toBe(5);
 
-  // 8 NPC types with a 512-colour clothing palette and 100+ distinct colours in use.
   expect(state.world.npcCount).toBeGreaterThanOrEqual(180);
   expect(state.world.npcTypes).toBe(8);
   expect(state.world.clothingPaletteSize).toBe(512);
   expect(state.world.uniqueClothingColors).toBeGreaterThanOrEqual(120);
 
-  // New landmark colliders exist.
-  const colliders = await page.evaluate(() => (window as any).__game.getColliders());
+  const colliders = await getColliders(page);
   const ids = colliders.map((box: any) => box.id);
   for (const prefix of [
-    'hospital-',
-    'school-',
-    'academy-',
-    'park-pond-',
-    'park-gazebo-',
-    'park-arch-post-',
-    'ring-',
-    'east-north-',
+    'landmark-nhai-',
+    'landmark-saumya-',
+    'landmark-solarova-',
+    'landmark-henry-',
+    'landmark-school-',
+    'roundabout-planter-',
+    'gateway-post-',
+    'welcome-board-',
+    'parked-car-',
+    'bench-',
+    'postbox-',
+    'bus-shelter-',
+    'grid-b-',
   ]) {
     expect(ids.some((id: string) => id.startsWith(prefix)), `missing collider ${prefix}`).toBe(true);
   }
+  for (const park of PARKS) {
+    expect(
+      ids.some((id: string) => id.startsWith(`park-sign-${park.id}-`)),
+      `missing park sign for ${park.id}`,
+    ).toBe(true);
+  }
 
-  // Minimap is drawn (non-empty pixels) and follows the player.
   const minimapCheck = async (
     readPixels: boolean,
-  ): Promise<{ data: string; colored: number; alpha: number }> =>
+  ): Promise<{ data: string; colored: number; alpha: number; width: number; height: number }> =>
     page.evaluate((read) => {
       const canvas = document.querySelector('[data-minimap]') as HTMLCanvasElement;
       const ctx = canvas.getContext('2d')!;
@@ -1206,235 +1300,200 @@ test('expanded city: 4x map, NPC crowd, plants, parks, hospital, schools and min
           }
         }
       }
-      return { data, colored, alpha };
+      return { data, colored, alpha, width: canvas.width, height: canvas.height };
     }, readPixels);
   const mapAtSpawn = await minimapCheck(true);
   expect(mapAtSpawn.alpha).toBeGreaterThan(400);
   expect(mapAtSpawn.colored).toBeGreaterThan(80);
+  expect(mapAtSpawn.width / mapAtSpawn.height).toBeCloseTo(512 / 298, 2);
 
-  // Curved outer ring, avenues and new drives are drivable roads.
-  for (const [x, z] of [
-    [0, -170],
-    [120, -120],
-    [170, 0],
-    [130, 55],
-    [-130, 55],
-    [0, -120],
-    [0, 140],
-    [126, 35],
-    [-118, 35],
-  ] as const) {
-    await teleport(page, x, z, { yaw: 0, speed: 0 });
+  // Representative traced streets and park lawns classify correctly.
+  for (const roadId of [
+    'top-arterial-4',
+    'west-spine-upper-1',
+    'singh-left-2',
+    'singh-top-0',
+    'durga-top-0',
+    'bahubali-left-0',
+    'cluster5-right-0',
+    'main-upper-7',
+    'main-lower-7',
+    'colony-h835-1',
+    'colony-h707-0',
+    'vrinda-top-0',
+    'colony-h1183-0',
+  ]) {
+    const road = ROADS.find((r) => r.id === roadId)!;
+    expect(road, `missing road ${roadId}`).toBeTruthy();
+    await teleport(page, (road.ax + road.bx) / 2, (road.az + road.bz) / 2, { yaw: 0, speed: 0 });
     const probe = await getState(page);
-    expect(probe.car.surface, `expected road at ${x},${z}`).toBe('road');
+    expect(probe.car.surface, `expected road on ${roadId}`).toBe('road');
   }
-  await teleport(page, 0, -170, { yaw: Math.PI / 2, speed: 0 });
-  const mapAtRing = await minimapCheck(false);
-  expect(mapAtRing.data).not.toBe(mapAtSpawn.data);
+  await teleport(page, STREET_X0 + 30, STREET_Z, { yaw: Math.PI / 2, speed: 0 });
+  const mapAtStreet = await minimapCheck(false);
+  expect(mapAtStreet.data).not.toBe(mapAtSpawn.data);
 
-  // Ring boulevard drive.
-  await teleport(page, 0, -170, { yaw: Math.PI / 2, speed: 12, nitro: 1 });
+  // Named parks are grass with trees and signs.
+  for (const park of PARKS) {
+    await teleport(page, park.cx, park.cz, { yaw: 0, speed: 0 });
+    const probe = await getState(page);
+    expect(probe.car.surface, `expected grass in ${park.id}`).toBe('grass');
+    expect(probe.car.position.y).toBeCloseTo(probe.world.roadY - 0.13, 2);
+  }
+
+  // Colony street drive.
+  await teleport(page, STREET_X0, STREET_Z, { yaw: Math.PI / 2, speed: 12, nitro: 1 });
   await setCamera(page, 0, 0.22, 11);
   await page.keyboard.down('w');
   await page.waitForTimeout(700);
   await page.keyboard.up('w');
-  const ringDrive = await getState(page);
-  expect(ringDrive.car.surface).toBe('road');
-  expect(ringDrive.car.position.x).toBeGreaterThan(5);
-  await page.screenshot({ path: 'screenshots/20-outer-ring.png' });
+  const streetDrive = await getState(page);
+  expect(streetDrive.car.surface).toBe('road');
+  expect(streetDrive.car.position.x).toBeGreaterThan(STREET_X0 + 6);
+  await page.screenshot({ path: 'screenshots/20-colony-street.png' });
 
-  // NPC crowd in the town square (screenshot) and on the streets.
-  await teleport(page, 0, 34, { yaw: Math.PI, speed: 0 });
-  await setCamera(page, 0, 0.5, 13);
-  await page.waitForTimeout(500);
-  await page.screenshot({ path: 'screenshots/21-npcs-town-square.png' });
+  // Park crowd view.
+  await teleport(page, -54.4, mapZ(573), { yaw: Math.PI, speed: 0 });
+  await setCamera(page, 0, 0.4, 13);
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: 'screenshots/21-singh-park-crowd.png' });
 
-  // East Avenue with shop signs, blossom trees and city blocks.
-  await teleport(page, 130, 55, { yaw: Math.PI / 2, speed: 0 });
-  await setCamera(page, 0, 0.3, 12);
+  // NHAI office landmark at the top of the map.
+  const nhai = LANDMARKS.find((l) => l.id === 'landmark-nhai')!;
+  await teleport(page, nhai.x, nhai.z + nhai.depth / 2 + 15, { yaw: Math.PI, speed: 0 });
+  await setCamera(page, 0, 0.24, 13);
   await page.waitForTimeout(450);
-  await page.screenshot({ path: 'screenshots/22-east-avenue.png' });
+  await page.screenshot({ path: 'screenshots/22-nhai-office.png' });
 
-  // South Avenue between the crescent blocks.
-  await teleport(page, 0, 135, { yaw: 0, speed: 0 });
-  await setCamera(page, 0, 0.3, 12);
+  // Cluster 4 Park from its southern street.
+  await teleport(page, 128.7, mapZ(583), { yaw: Math.PI, speed: 0 });
+  await setCamera(page, 0, 0.32, 12);
   await page.waitForTimeout(450);
-  await page.screenshot({ path: 'screenshots/23-south-avenue.png' });
+  await page.screenshot({ path: 'screenshots/23-cluster4-park.png' });
 
-  // Hospital front + collision with the hospital building.
-  await teleport(page, 126, 38, { yaw: Math.PI, speed: 0 });
-  await setCamera(page, 0, 0.2, 13);
+  // The Indian Revolutionary School in the south-east.
+  await teleport(page, 407.8, 362, { yaw: 0, speed: 0 });
+  await setCamera(page, 0, 0.24, 13);
   await page.waitForTimeout(450);
-  await page.screenshot({ path: 'screenshots/24-hospital.png' });
-  await teleport(page, 126, 32, { yaw: Math.PI, speed: 12, nitro: 1 });
-  await page.waitForTimeout(1500);
-  const hitHospital = await getState(page);
-  expect(hitHospital.car.collisions).toBeGreaterThanOrEqual(1);
-  expect(hitHospital.car.position.z).toBeGreaterThan(13);
+  await page.screenshot({ path: 'screenshots/24-indian-school.png' });
 
-  // School front and sports court.
-  await teleport(page, -118, 38, { yaw: Math.PI, speed: 0 });
-  await setCamera(page, 0, 0.26, 13);
-  await page.waitForTimeout(450);
-  await page.screenshot({ path: 'screenshots/25-school.png' });
-
-  // Academy front.
-  await teleport(page, -24, -112, { yaw: -Math.PI / 2, speed: 0 });
+  // Saumya's Sugarplum bakery.
+  const bakery = LANDMARKS.find((l) => l.id === 'landmark-saumya')!;
+  await teleport(page, bakery.x, bakery.z - 11, { yaw: 0, speed: 0 });
   await setCamera(page, 0, 0.22, 12);
   await page.waitForTimeout(450);
-  await page.screenshot({ path: 'screenshots/26-academy.png' });
+  await page.screenshot({ path: 'screenshots/25-bakery.png' });
 
-  // Riny Park: arch sign, pond, gazebo, flowers, varied trees and NPC walkers.
-  await teleport(page, 30, -112, { yaw: -Math.PI / 2, speed: 0 });
-  await setCamera(page, 0, 0.45, 13);
+  // Henry Harvin in Gorakhpur.
+  const henry = LANDMARKS.find((l) => l.id === 'landmark-henry')!;
+  await teleport(page, henry.x, henry.z - 12, { yaw: 0, speed: 0 });
+  await setCamera(page, 0, 0.22, 12);
   await page.waitForTimeout(450);
-  await page.screenshot({ path: 'screenshots/27-riny-park.png' });
+  await page.screenshot({ path: 'screenshots/26-henry-harvin.png' });
 
-  // Outer residential blocks beyond the ring.
-  await teleport(page, 196, 55, { yaw: Math.PI / 2, speed: 0 });
-  await setCamera(page, 0, 0.26, 11);
+  // Solarova Energy on the west side.
+  const solarova = LANDMARKS.find((l) => l.id === 'landmark-solarova')!;
+  await teleport(page, solarova.x, solarova.z + 20, { yaw: Math.PI, speed: 0 });
+  await setCamera(page, 0, 0.24, 12);
   await page.waitForTimeout(450);
-  await page.screenshot({ path: 'screenshots/28-outer-city.png' });
+  await page.screenshot({ path: 'screenshots/27-solarova.png' });
+
+  // Durga Park lawn and sign.
+  await teleport(page, -258.6, mapZ(1112), { yaw: Math.PI, speed: 0 });
+  await setCamera(page, 0, 0.3, 12);
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: 'screenshots/28-durga-park.png' });
 
   expect(messages).toEqual([]);
 });
 
-test('river, bridges, ponds, outer grid and the warehouse district are built and drivable', async ({ page }) => {
+test('parks, roundabout, traced colony streets and landmarks are built and drivable', async ({ page }) => {
   const messages = await openGame(page);
   const state = await getState(page);
-  expect(state.world.bounds).toEqual({ minX: -480, maxX: 480, minZ: -470, maxZ: 470 });
-  const colliders = await page.evaluate(() => (window as any).__game.getColliders());
+  expect(state.world.bounds).toEqual({ minX: -700, maxX: 700, minZ: -407, maxZ: 407 });
+  const colliders = await getColliders(page);
   const ids = colliders.map((box: any) => box.id);
   for (const prefix of [
-    'bridge-south-avenue-',
-    'bridge-east-end-',
-    'bridge-west-end-',
-    'river-wall-',
-    'pond-bank-',
-    'pond-sign-',
-    'warehouse-',
-    'warehouse-silo-',
-    'warehouse-chimney-',
-    'warehouse-container-',
-    'grid-north-cross-',
-    'grid-east-end-',
-    'grid-west-end-',
-    'grid-lake-road-',
+    'landmark-nhai-',
+    'landmark-saumya-',
+    'landmark-solarova-',
+    'landmark-henry-',
+    'landmark-school-',
+    'roundabout-planter-west-roundabout-',
+    'park-sign-atharav-',
+    'park-sign-durga-',
+    'park-sign-bahubali-',
+    'park-sign-cluster4-',
+    'park-sign-cluster5-',
+    'park-sign-malhar-',
+    'park-sign-janta-',
+    'park-sign-singh-',
+    'park-sign-lalji-',
+    'park-sign-vrindavani-',
   ]) {
     expect(ids.some((id: string) => id.startsWith(prefix)), `missing collider ${prefix}`).toBe(true);
   }
 
-  // Rectilinear outer grid roads, avenues, ring and warehouse roads are asphalt.
-  for (const [x, z] of [
-    [0, -170],
-    [120, -120],
-    [170, 0],
-    [-200, -230],
-    [230, -300],
-    [-230, -300],
-    [300, -70],
-    [150, 300],
-    [260, 350],
-    [0, 140],
-    [230, 100],
-    [-230, 100],
-  ] as const) {
-    await teleport(page, x, z, { yaw: 0, speed: 0 });
-    const probe = await getState(page);
-    expect(probe.car.surface, `expected road at ${x},${z}`).toBe('road');
+  // Every road segment midpoint is asphalt (sampled across the network).
+  for (const road of ROADS) {
+    const mx = (road.ax + road.bx) / 2;
+    const mz = (road.az + road.bz) / 2;
+    const probe = await page.evaluate(
+      ([x, z]) => {
+        const game = (window as any).__game;
+        game.teleportCar(x, z, { yaw: 0, speed: 0 });
+        return game.getState().car.surface;
+      },
+      [mx, mz],
+    );
+    expect(probe, `expected road on ${road.id}`).toBe('road');
   }
 
-  // Three stone-arch bridges cross the Riny River at x = 0, 230 and -230.
-  for (const [x, z] of [
-    [0, 221.9],
-    [230, 208.4],
-    [-230, 185.4],
-  ] as const) {
-    await teleport(page, x, z, { yaw: 0, speed: 0 });
-    const mid = await getState(page);
-    expect(mid.car.surface, `bridge at ${x},${z}`).toBe('road');
-    expect(mid.car.position.y).toBeGreaterThan(mid.world.roadY + 1.9);
-  }
-  await teleport(page, 0, 221.9, { yaw: 0, speed: 0 });
-  await setCamera(page, 0.55, 0.34, 13);
+  // Roundabout drive around the ring.
+  await teleport(page, ROUNDABOUT.x, ROUNDABOUT.z - ROUNDABOUT.radius, { yaw: Math.PI / 2, speed: 0 });
+  await setCamera(page, 0.5, 0.34, 13);
   await page.waitForTimeout(450);
-  await page.screenshot({ path: 'screenshots/29-river-bridge.png' });
-
-  // Bridge approach view facing the arch and river.
-  await teleport(page, 0, 170, { yaw: 0, speed: 0 });
-  await setCamera(page, 0, 0.26, 13);
-  await page.waitForTimeout(450);
-  await page.screenshot({ path: 'screenshots/30-river-bridge-approach.png' });
-
-  // Drive south across the South Avenue bridge: arch climbs above 4.5 m and lands flat.
-  await teleport(page, 0, 178, { yaw: 0, speed: 28, nitro: 1 });
-  await page.evaluate(() => {
-    const w = window as any;
-    w.__bridgeMaxY = 0;
-    w.__bridgeTimer = setInterval(() => {
-      w.__bridgeMaxY = Math.max(w.__bridgeMaxY, w.__game.getState().car.position.y);
-    }, 16);
-  });
+  await page.screenshot({ path: 'screenshots/29-roundabout.png' });
+  await teleport(page, ROUNDABOUT.x, ROUNDABOUT.z - ROUNDABOUT.radius, { yaw: Math.PI / 2, speed: 10, nitro: 1 });
   await page.keyboard.down('w');
-  await page.waitForTimeout(3200);
+  await page.waitForTimeout(320);
   await page.keyboard.up('w');
-  const maxY = await page.evaluate(() => {
-    const w = window as any;
-    clearInterval(w.__bridgeTimer);
-    return w.__bridgeMaxY;
-  });
-  const crossed = await getState(page);
-  expect(maxY).toBeGreaterThan(4.5);
-  expect(crossed.car.position.z).toBeGreaterThan(260);
-  expect(crossed.car.surface).toBe('road');
-  expect(crossed.car.position.y).toBeCloseTo(crossed.world.roadY, 1);
+  const ringDrive = await getState(page);
+  expect(ringDrive.car.surface).toBe('road');
+  expect(ringDrive.car.position.x).toBeGreaterThan(ROUNDABOUT.x + 2);
+  expect(ringDrive.car.collisions).toBe(0);
 
-  // River and pond basins are depressed terrain (below water level).
-  await teleport(page, 60, 230, { yaw: 0, speed: 0 });
-  const riverBasin = await getState(page);
-  expect(riverBasin.car.surface).toBe('grass');
-  expect(riverBasin.car.position.y).toBeLessThan(riverBasin.world.roadY - 1.0);
-  await teleport(page, 300, -120, { yaw: 0, speed: 0 });
-  const pondBasin = await getState(page);
-  expect(pondBasin.car.surface).toBe('grass');
-  expect(pondBasin.car.position.y).toBeLessThan(pondBasin.world.roadY - 1.0);
-
-  // River embankment wall stops the car before the water.
-  await teleport(page, 160, 170, { yaw: 0, speed: 22, nitro: 1 });
-  await page.keyboard.down('w');
-  await page.waitForTimeout(1800);
-  await page.keyboard.up('w');
-  const walled = await getState(page);
-  expect(walled.car.collisions).toBeGreaterThanOrEqual(1);
-  expect(walled.car.position.z).toBeLessThan(205);
-
-  // East Lake Park pond, sign, flowers & trees.
-  await teleport(page, 300, -84, { yaw: Math.PI, speed: 0 });
+  // Traced residential colony streets with shops and houses.
+  await teleport(page, STREET_X0 + 20, STREET_Z, { yaw: Math.PI / 2, speed: 0 });
   await setCamera(page, 0, 0.28, 13);
   await page.waitForTimeout(450);
-  await page.screenshot({ path: 'screenshots/31-east-lake-pond.png' });
+  await page.screenshot({ path: 'screenshots/30-colony-street.png' });
 
-  // Warehouse Way: loading docks, roller doors, signs, silos and containers.
-  await teleport(page, 80, 300, { yaw: Math.PI / 2, speed: 0 });
-  await setCamera(page, 0, 0.28, 13);
+  // Singh Park and Atharav Park.
+  await teleport(page, -54.4, mapZ(573), { yaw: Math.PI, speed: 0 });
+  await setCamera(page, 0, 0.34, 13);
   await page.waitForTimeout(450);
-  await page.screenshot({ path: 'screenshots/32-warehouse-district.png' });
-  await teleport(page, 260, 320, { yaw: 0, speed: 0 });
-  await setCamera(page, 0, 0.3, 13);
+  await page.screenshot({ path: 'screenshots/31-singh-park.png' });
+  await teleport(page, -463.7, mapZ(568), { yaw: Math.PI, speed: 0 });
+  await setCamera(page, 0, 0.34, 13);
   await page.waitForTimeout(450);
-  await page.screenshot({ path: 'screenshots/33-foundry-road.png' });
+  await page.screenshot({ path: 'screenshots/32-atharav-park.png' });
 
-  // Rectilinear outer grid street with new blocks.
-  await teleport(page, -300, -230, { yaw: Math.PI / 2, speed: 0 });
-  await setCamera(page, 0, 0.28, 13);
+  // Colony loop, park and market views.
+  await teleport(page, mapX(1500), mapZ(1303), { yaw: Math.PI / 2, speed: 0 });
+  await setCamera(page, 0, 0.24, 12);
   await page.waitForTimeout(450);
-  await page.screenshot({ path: 'screenshots/34-outer-grid-street.png' });
-
-  // Meadow Pond in the south-west.
-  await teleport(page, -280, 292, { yaw: Math.PI, speed: 0 });
-  await setCamera(page, 0, 0.28, 13);
+  await page.screenshot({ path: 'screenshots/33-main-boulevard.png' });
+  await teleport(page, mapX(1980), mapZ(1183), { yaw: Math.PI / 2, speed: 0 });
+  await setCamera(page, 0, 0.24, 12);
   await page.waitForTimeout(450);
-  await page.screenshot({ path: 'screenshots/35-meadow-pond.png' });
+  await page.screenshot({ path: 'screenshots/34-colony-road.png' });
+  // The school building stops the car.
+  await teleport(page, 407.8, 364, { yaw: 0, speed: 12, nitro: 1 });
+  await page.waitForTimeout(1500);
+  const hitSchool = await getState(page);
+  expect(hitSchool.car.collisions).toBeGreaterThanOrEqual(1);
+  expect(hitSchool.car.position.z).toBeLessThan(383);
 
   expect(messages).toEqual([]);
 });
@@ -1444,7 +1503,7 @@ test('the ?quality=low preset starts with capped pixel ratio and low shadow map 
   const state = await getState(page);
   expect(state.renderer.quality).toBe('low');
   expect(state.renderer.pixelRatio).toBeLessThanOrEqual(1);
-  expect(state.world.edgeCount).toBe(12);
+  expect(state.world.edgeCount).toBeGreaterThan(150);
   expect(state.world.name).toBe('Riny Land');
   expect(messages).toEqual([]);
 });

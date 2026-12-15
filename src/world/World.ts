@@ -1,53 +1,24 @@
-import { Group, Vector3, type BufferGeometry } from 'three';
+import { Group, Vector3 } from 'three';
 import { CONFIG } from '../config';
 import { CollisionWorld, type BoxCollider } from '../physics/CollisionWorld';
-import { mergeStaticGroup } from '../utils/StaticMerge';
 import { BreakableLamps } from './BreakableLamps';
-import { Bridges } from './Bridges';
 import { CityDistrict } from './CityBuildings';
 import { Environment } from './Environment';
-import { CITY_BOUNDS, POND_PAD_DEPTH, PONDS, RIVER, ROW_GAPS, riverZAt, type CityBounds } from './Layout';
+import { CITY_BOUNDS, type CityBounds } from './Layout';
 import { NPCManager } from './NPCs';
 import type { MinimapBuilding, MinimapData } from '../ui/Minimap';
 import { Streetscape } from './Streetscape';
 import { Terrain, baseTerrainHeight, type TerrainPad } from './Terrain';
 import { Track } from './Track';
-import {
-  TOWNHOUSE_DEPTH,
-  TOWNHOUSE_WIDTH,
-  TerraceRow,
-  TownhouseKit,
-  type TownhouseStyleName,
-} from './Townhouse';
 
 export interface WorldOptions {
   shadowMapSize?: number;
 }
 
-/** Distance from the street centerline to the centre of a terrace row. */
-const ROW_OFFSET =
-  CONFIG.track.halfWidth +
-  CONFIG.track.kerbWidth +
-  CONFIG.track.sidewalkWidth +
-  CONFIG.track.terraceSetback +
-  TOWNHOUSE_DEPTH / 2;
-
-const OUTER_CORNER_CLEARANCE =
-  CONFIG.track.halfWidth + CONFIG.track.kerbWidth + CONFIG.track.sidewalkWidth + 0.28;
-const INNER_CORNER_CLEARANCE = ROW_OFFSET + TOWNHOUSE_DEPTH / 2 + 0.08;
-const ROW_STYLES: readonly TownhouseStyleName[] = ['redbrick', 'cream', 'stock', 'umber'];
-
-interface AlongInterval {
-  from: number;
-  to: number;
-}
-
 /**
- * Riny Land world: terrain, atmosphere, the 12-street town grid, packed
- * terrace rows (with gaps for the Town Square and the curved Crescent), the
- * CityDistrict landmarks/towers/apartments/chapel, detailed streetscape,
- * grove of trees, parked cars, breakable lamp posts, the RINY LAND gateway
- * and the circular stone map boundary.
+ * Riny Land world: terrain, atmosphere, the traced real-city street network,
+ * named parks and landmark buildings, streetscape, breakable lamp posts, the
+ * RINY LAND gateway and the rectangular stone city-limit wall.
  */
 export class World {
   readonly group = new Group();
@@ -58,17 +29,14 @@ export class World {
   readonly city: CityDistrict;
   readonly lamps: BreakableLamps;
   readonly npcs: NPCManager;
-  readonly bridges: Bridges;
-  readonly rows: TerraceRow[];
-  /** Camera-ray obstacles (terrace rows + new city buildings). */
+  /** Camera-ray obstacles (city buildings). */
   readonly collisionWorld: CollisionWorld;
-  /** Live car obstacles: rows, city buildings, props, parked cars and intact lamps. */
+  /** Live car obstacles: buildings, props, parked cars and intact lamps. */
   readonly vehicleColliders: BoxCollider[];
   readonly bounds: CityBounds = { ...CITY_BOUNDS };
   readonly spawn = { x: CONFIG.car.spawnX, z: CONFIG.car.spawnZ, yaw: CONFIG.car.spawnYaw };
-
-  private readonly townhouseKit: TownhouseKit;
-  private readonly terraceGeometries: BufferGeometry[];
+  /** Legacy terrace rows (the traced city uses CityDistrict buildings instead). */
+  readonly rows: readonly unknown[] = [];
 
   constructor(options: WorldOptions = {}) {
     this.group.name = 'RinyLand';
@@ -84,28 +52,6 @@ export class World {
         dirt: false,
       },
     ];
-    // Winding Riny River basin: negative pads following the river centerline.
-    for (let x = RIVER.xMin; x <= RIVER.xMax; x += RIVER.padStep) {
-      pads.push({
-        x,
-        z: riverZAt(x),
-        radius: RIVER.padRadius,
-        blend: RIVER.padBlend,
-        height: baseHeight - RIVER.padDepth,
-        dirt: true,
-      });
-    }
-    // Natural basin beneath each outer-district pond.
-    for (const pond of PONDS) {
-      pads.push({
-        x: pond.x,
-        z: pond.z,
-        radius: pond.r * 0.9,
-        blend: 5,
-        height: baseHeight - POND_PAD_DEPTH,
-        dirt: true,
-      });
-    }
     this.terrain = new Terrain(pads);
     this.group.add(this.terrain.mesh);
 
@@ -117,27 +63,13 @@ export class World {
 
     this.collisionWorld = new CollisionWorld((x, z) => this.terrain.getHeightAt(x, z));
 
-    const terraces = new Group();
-    terraces.name = 'Terraces';
-    this.group.add(terraces);
-    this.townhouseKit = new TownhouseKit();
-    this.rows = this.createTerraceRows();
-    for (const row of this.rows) {
-      terraces.add(row.group);
-      this.collisionWorld.addBox(row.collider);
-    }
-    this.terraceGeometries = mergeStaticGroup(terraces);
-
     this.city = new CityDistrict(this.track);
     this.group.add(this.city.group);
     for (const collider of this.city.cameraColliders) {
       this.collisionWorld.addBox(collider);
     }
 
-    this.bridges = new Bridges(this.track);
-    this.group.add(this.bridges.group);
-
-    this.streetscape = new Streetscape(this.track, this.terrain, this.rows, {
+    this.streetscape = new Streetscape(this.track, this.terrain, {
       reservedBoxes: this.city.reservedBoxes,
       reservedCircles: this.city.reservedCircles,
     });
@@ -149,12 +81,10 @@ export class World {
     this.npcs = new NPCManager(this.track);
     this.group.add(this.npcs.group);
 
-    // The circular safety boundary is solved analytically in resolveCarCollisions;
-    // the visible stone wall stands just outside CONFIG.world.boundaryRadius.
+    // The rectangular city limit is solved analytically in resolveCarCollisions;
+    // the visible stone wall stands just outside CITY_BOUNDS.
     this.vehicleColliders = [
-      ...this.rows.map((row) => ({ ...row.collider })),
       ...this.city.colliders.map((box) => ({ ...box })),
-      ...this.bridges.colliders.map((box) => ({ ...box })),
       ...this.streetscape.vehicleColliders,
       ...this.lamps.colliders,
     ];
@@ -165,9 +95,7 @@ export class World {
   }
 
   get townhouseUnits(): number {
-    let total = 0;
-    for (const row of this.rows) total += row.units;
-    return total;
+    return 0;
   }
 
   get lampCount(): number {
@@ -208,28 +136,8 @@ export class World {
   /** Static geometry snapshot for the HUD minimap. */
   getMinimapData(): MinimapData {
     const buildings: MinimapBuilding[] = [];
-    for (const row of this.rows) {
-      const b = row.collider;
-      buildings.push({
-        id: b.id,
-        x: b.centerX,
-        z: b.centerZ,
-        halfWidth: b.halfWidth,
-        halfDepth: b.halfDepth,
-        rotation: b.rotation,
-      });
-    }
     for (const b of this.city.colliders) {
-      if (
-        b.id.startsWith('town-hall-tower') ||
-        b.id.startsWith('park-arch') ||
-        b.id.startsWith('canal-wall') ||
-        b.id.startsWith('pond-bank') ||
-        b.id.startsWith('pond-sign') ||
-        b.id.startsWith('warehouse-container')
-      ) {
-        continue;
-      }
+      if (b.id.startsWith('park-sign') || b.id.startsWith('roundabout-planter')) continue;
       buildings.push({
         id: b.id,
         x: b.centerX,
@@ -257,14 +165,8 @@ export class World {
   dispose(): void {
     this.npcs.dispose();
     this.lamps.dispose();
-    this.bridges.dispose();
     this.city.dispose();
     this.streetscape.dispose();
-    for (const geometry of this.terraceGeometries) geometry.dispose();
-    this.terraceGeometries.length = 0;
-    for (const row of this.rows) row.dispose();
-    this.rows.length = 0;
-    this.townhouseKit.dispose();
     this.collisionWorld.clear();
     this.vehicleColliders.length = 0;
     this.track.dispose();
@@ -272,87 +174,5 @@ export class World {
     this.environment.dispose();
     this.group.removeFromParent();
     this.group.clear();
-  }
-
-  private createTerraceRows(): TerraceRow[] {
-    const edges = this.track.edges;
-    const count = edges.length;
-    const rows: TerraceRow[] = [];
-
-    for (let i = 0; i < count; i++) {
-      const edge = edges[i]!;
-      const previous = edges[(i - 1 + count) % count]!;
-      const next = edges[(i + 1) % count]!;
-
-      const turnsLeftAtStart = edge.dirX * previous.rightX + edge.dirZ * previous.rightZ < 0;
-      const turnsLeftAtEnd = next.dirX * edge.rightX + next.dirZ * edge.rightZ < 0;
-      const innerSideAtStart = turnsLeftAtStart ? 1 : -1;
-      const innerSideAtEnd = turnsLeftAtEnd ? -1 : 1;
-
-      for (const side of [-1, 1] as const) {
-        const clearanceStart =
-          side === innerSideAtStart ? INNER_CORNER_CLEARANCE : OUTER_CORNER_CLEARANCE;
-        const clearanceEnd =
-          side === innerSideAtEnd ? INNER_CORNER_CLEARANCE : OUTER_CORNER_CLEARANCE;
-        let intervals: AlongInterval[] = [
-          { from: clearanceStart, to: edge.length - clearanceEnd },
-        ];
-        for (const gap of ROW_GAPS) {
-          if (gap.edgeIndex !== edge.index || gap.side !== side) continue;
-          const nextIntervals: AlongInterval[] = [];
-          for (const interval of intervals) {
-            if (gap.to <= interval.from || gap.from >= interval.to) {
-              nextIntervals.push(interval);
-              continue;
-            }
-            if (gap.from > interval.from) nextIntervals.push({ from: interval.from, to: gap.from });
-            if (gap.to < interval.to) nextIntervals.push({ from: gap.to, to: interval.to });
-          }
-          intervals = nextIntervals;
-        }
-
-        const segments: Array<{ from: number; units: number; id: string }> = [];
-        for (const interval of intervals) {
-          const available = interval.to - interval.from;
-          const units = Math.floor(available / TOWNHOUSE_WIDTH);
-          if (units < 1) continue;
-          segments.push({ from: interval.from, units, id: '' });
-        }
-        segments.forEach((segment, segmentIndex) => {
-          const interval = intervals.find(
-            (candidate) => candidate.from === segment.from,
-          )!;
-          const available = interval.to - interval.from;
-          const used = segment.units * TOWNHOUSE_WIDTH;
-          const centerAlong = interval.from + (available - used) / 2 + used / 2;
-          const centerX =
-            edge.ax + edge.dirX * centerAlong + edge.rightX * side * ROW_OFFSET;
-          const centerZ =
-            edge.az + edge.dirZ * centerAlong + edge.rightZ * side * ROW_OFFSET;
-          const rotation =
-            side > 0
-              ? Math.atan2(edge.dirZ, -edge.dirX)
-              : Math.atan2(-edge.dirZ, edge.dirX);
-
-          const style = ROW_STYLES[(i * 2 + (side > 0 ? 0 : 1)) % ROW_STYLES.length]!;
-          const baseId = `terrace-${edge.index}-${side > 0 ? 'right' : 'left'}`;
-          const id = segments.length > 1 ? `${baseId}-${segmentIndex + 1}` : baseId;
-          rows.push(
-            new TerraceRow(this.townhouseKit, {
-              id,
-              x: centerX,
-              y: this.track.sidewalkYForEdge(edge.index),
-              z: centerZ,
-              rotation,
-              units: segment.units,
-              style,
-              variation: i + (side > 0 ? 0 : 2) + segmentIndex,
-            }),
-          );
-        });
-      }
-    }
-
-    return rows;
   }
 }

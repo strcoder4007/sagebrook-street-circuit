@@ -19,10 +19,9 @@ import { CONFIG } from '../config';
 import { makeBoxCollider } from '../physics/carCollision';
 import type { BoxCollider } from '../physics/CollisionWorld';
 import { mergeStaticGroup } from '../utils/StaticMerge';
-import { CITY_BOUNDS, EXTRA_STRAIGHTS, OUTER_RING, PONDS, RINY_PARK, insideCity, riverZAt } from './Layout';
+import { CITY_BOUNDS, GATEWAY, PARKS, insideCity, mapX, mapZ } from './Layout';
 import type { Terrain } from './Terrain';
-import { createSurfaceInfo, createTrackFrame, type StreetEdge, type Track } from './Track';
-import { TOWNHOUSE_DEPTH, TOWNHOUSE_WIDTH, type TerraceRow } from './Townhouse';
+import { createSurfaceInfo, type StreetEdge, type Track } from './Track';
 
 type TreeSpecies = 'plane' | 'oak' | 'conifer' | 'blossom' | 'birch';
 
@@ -53,7 +52,7 @@ const BLOSSOM_COLORS = [0xe8a3b8, 0xf3c7d4, 0xf0d7a8] as const;
 const BIRCH_LEAF_COLORS = [0x9fb84a, 0xb6c85b, 0x8ca84b] as const;
 const BUSH_FLOWER_COLORS = [0xd65d5d, 0xf0c95a, 0xe8a3c8, 0xeee9f5] as const;
 const TREE_TARGET = 900;
-const TREE_MIN_SPACING = 4.5;
+const TREE_MIN_SPACING = 4.6;
 const BUSH_TARGET = 420;
 const FLOWER_TARGET = 320;
 
@@ -124,7 +123,7 @@ function createWelcomeTexture(): CanvasTexture {
   ctx.fillText('RINY LAND', 256, 78);
   ctx.fillStyle = '#e2c57e';
   ctx.font = '600 20px "Avenir Next", "Segoe UI", Arial, sans-serif';
-  ctx.fillText('ROAM FREELY  ·  EXPLORE THE TOWN', 256, 142);
+  ctx.fillText('ROAM FREELY  ·  EXPLORE THE CITY', 256, 142);
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
   texture.anisotropy = 4;
@@ -133,12 +132,11 @@ function createWelcomeTexture(): CanvasTexture {
 }
 
 /**
- * Riny Land street dressing: 270 detailed plane/conifer trees, benches, bins,
- * pillar boxes, bollards, a bus shelter, parked cars, the RINY LAND gateway
- * arch + welcome board, and the circular stone map boundary wall. Lamp posts
- * live in BreakableLamps so they can be knocked over. Every prop registers a
- * box collider for the free-roam car. All static visuals are baked into a
- * handful of merged meshes at the end of construction.
+ * Riny Land street dressing: five tree species in the parks, pavements and
+ * open green plots; flowering bushes; street furniture, parked cars, the
+ * RINY LAND gateway arch + welcome board, and the rectangular stone city-limit
+ * wall. Lamp posts live in BreakableLamps so they can be knocked over. All
+ * static visuals are baked into a handful of merged meshes at construction.
  */
 export class Streetscape {
   readonly group = new Group();
@@ -166,18 +164,11 @@ export class Streetscape {
 
   private readonly track: Track;
   private readonly terrain: Terrain;
-  private readonly rows: readonly TerraceRow[];
 
-  constructor(
-    track: Track,
-    terrain: Terrain,
-    rows: readonly TerraceRow[],
-    options: StreetscapeOptions = {},
-  ) {
+  constructor(track: Track, terrain: Terrain, options: StreetscapeOptions = {}) {
     this.group.name = 'Streetscape';
     this.track = track;
     this.terrain = terrain;
-    this.rows = rows;
     this.reservedBoxes = options.reservedBoxes ?? [];
     this.reservedCircles = options.reservedCircles ?? [];
     this.disposables.push(
@@ -224,9 +215,9 @@ export class Streetscape {
   }
 
   private addCollider(
-    name: string,
-    centerX: number,
-    centerZ: number,
+    id: string,
+    x: number,
+    z: number,
     halfWidth: number,
     halfDepth: number,
     rotation: number,
@@ -235,38 +226,28 @@ export class Streetscape {
   ): void {
     this.colliderSerial += 1;
     this.vehicleColliders.push(
-      makeBoxCollider(
-        `${name}-${this.colliderSerial}`,
-        centerX,
-        centerZ,
-        halfWidth,
-        halfDepth,
-        rotation,
-        baseY,
-        topY,
-      ),
+      makeBoxCollider(`${id}-${this.colliderSerial}`, x, z, halfWidth, halfDepth, rotation, baseY, topY),
     );
   }
 
   private addBox(
     parent: Object3D,
-    material: Material,
+    mat: Material,
     width: number,
     height: number,
     depth: number,
     x: number,
     y: number,
     z: number,
-    rx = 0,
-    ry = 0,
-    rz = 0,
-    castShadow = true,
+    rotationY = 0,
+    rotationZ = 0,
+    rotationX = 0,
   ): Mesh {
-    const mesh = new Mesh(this.boxGeometry, material);
+    const mesh = new Mesh(this.boxGeometry, mat);
     mesh.scale.set(width, height, depth);
     mesh.position.set(x, y, z);
-    mesh.rotation.set(rx, ry, rz);
-    mesh.castShadow = castShadow;
+    mesh.rotation.set(rotationX, rotationY, rotationZ);
+    mesh.castShadow = true;
     mesh.receiveShadow = true;
     parent.add(mesh);
     return mesh;
@@ -274,21 +255,21 @@ export class Streetscape {
 
   private addCylinder(
     parent: Object3D,
-    material: Material,
+    mat: Material,
     radius: number,
     height: number,
     x: number,
     y: number,
     z: number,
-    rx = 0,
-    ry = 0,
-    rz = 0,
+    rotationY = 0,
+    rotationZ = 0,
+    rotationX = 0,
     geometry: CylinderGeometry = this.cylinderGeometry,
   ): Mesh {
-    const mesh = new Mesh(geometry, material);
+    const mesh = new Mesh(geometry, mat);
     mesh.scale.set(radius, height, radius);
     mesh.position.set(x, y, z);
-    mesh.rotation.set(rx, ry, rz);
+    mesh.rotation.set(rotationX, rotationY, rotationZ);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     parent.add(mesh);
@@ -297,61 +278,36 @@ export class Streetscape {
 
   private addCone(
     parent: Object3D,
-    material: Material,
+    mat: Material,
     radius: number,
     height: number,
     x: number,
     y: number,
     z: number,
   ): Mesh {
-    const mesh = new Mesh(this.coneGeometry, material);
+    const mesh = new Mesh(this.coneGeometry, mat);
     mesh.scale.set(radius, height, radius);
     mesh.position.set(x, y, z);
-    mesh.rotation.y = Math.PI / 4;
     mesh.castShadow = true;
+    mesh.receiveShadow = true;
     parent.add(mesh);
     return mesh;
   }
 
-  /** Group placed on a pavement; local +Z runs along the street, +X is left. */
-  private placeOnEdge(edge: StreetEdge, along: number, lateral: number, parent: Object3D = this.group): Group {
-    const group = new Group();
-    group.position.set(
-      edge.ax + edge.dirX * along + edge.rightX * lateral,
-      this.track.sidewalkYForEdge(edge.index),
-      edge.az + edge.dirZ * along + edge.rightZ * lateral,
-    );
-    group.rotation.y = edge.yaw;
-    parent.add(group);
-    return group;
+  private edgeById(id: string): StreetEdge | undefined {
+    return this.track.edges.find((edge) => edge.id === id);
   }
 
-  /** Group placed on the road surface along an edge (parked cars). */
-  private placeOnRoad(edge: StreetEdge, along: number, lateral: number): Group {
+  private placeOnEdge(edge: StreetEdge, along: number, lateral: number, y: number): Group {
     const group = new Group();
     group.position.set(
       edge.ax + edge.dirX * along + edge.rightX * lateral,
-      this.track.roadY,
+      y,
       edge.az + edge.dirZ * along + edge.rightZ * lateral,
     );
     group.rotation.y = edge.yaw;
     this.group.add(group);
     return group;
-  }
-
-  private insideRow(x: number, z: number): boolean {
-    for (const row of this.rows) {
-      const dx = x - row.group.position.x;
-      const dz = z - row.group.position.z;
-      const cos = Math.cos(row.group.rotation.y);
-      const sin = Math.sin(row.group.rotation.y);
-      const localX = dx * cos - dz * sin;
-      const localZ = dx * sin + dz * cos;
-      const halfWidth = (row.units * TOWNHOUSE_WIDTH) / 2 + 1.2;
-      const halfDepth = TOWNHOUSE_DEPTH / 2 + 1.6;
-      if (Math.abs(localX) < halfWidth && Math.abs(localZ) < halfDepth) return true;
-    }
-    return false;
   }
 
   private insideReserved(x: number, z: number, margin = 1.7): boolean {
@@ -371,8 +327,9 @@ export class Streetscape {
       const dz = z - circle.z;
       if (dx * dx + dz * dz < (circle.r + margin) * (circle.r + margin)) return true;
     }
-    if (Math.abs(x) < 10 && Math.abs(z - 55) < 12) return true;
-    if (Math.abs(x + 20) < 5 && Math.abs(z - 47.2) < 3) return true;
+    // Keep the spawn / gateway area clear.
+    if (Math.hypot(x - GATEWAY.x, z - GATEWAY.z) < 9) return true;
+    if (Math.hypot(x - CONFIG.car.spawnX, z - CONFIG.car.spawnZ) < 8) return true;
     return false;
   }
 
@@ -410,119 +367,65 @@ export class Streetscape {
     };
 
     const tryPlaceGrass = (x: number, z: number, spacing = TREE_MIN_SPACING): boolean => {
-      if (!insideCity(x, z, 40)) return false;
+      if (!insideCity(x, z, 13)) return false;
       if (this.terrain.getHeightAt(x, z) < this.track.groundY - 0.16) return false;
-      if (this.track.pavedClearance(x, z) < 1.35) return false;
-      if (this.insideRow(x, z) || this.insideReserved(x, z)) return false;
+      if (this.track.pavedClearance(x, z) < 1.1) return false;
+      if (this.insideReserved(x, z, 1.2)) return false;
       if (!spacingOk(x, z, spacing)) return false;
       addCandidate(x, z, 0.82 + rng() * 0.62, speciesRoll(), Math.floor(rng() * 24));
       return true;
     };
     const tryPlacePavement = (x: number, z: number): boolean => {
-      if (!insideCity(x, z, 14)) return false;
+      if (!insideCity(x, z, 8)) return false;
       this.track.surfaceInfoAt(x, z, roadInfo);
       if (roadInfo.surface !== 'pavement') return false;
       if (this.terrain.getHeightAt(x, z) < this.track.groundY - 0.16) return false;
-      if (this.insideRow(x, z) || this.insideReserved(x, z, 1.2)) return false;
+      if (this.insideReserved(x, z, 0.9)) return false;
       if (!spacingOk(x, z, TREE_MIN_SPACING * 0.85)) return false;
-      // Street trees are a tidy mix of plane and blossom species.
       const species: TreeSpecies = rng() < 0.7 ? 'plane' : 'blossom';
       addCandidate(x, z, 0.86 + rng() * 0.34, species, Math.floor(rng() * 24));
       return true;
     };
 
-    // Square / central park trees.
-    for (const [x, z] of [
-      [-13, 11], [13, 11], [-8.5, -9], [8.5, -9],
-      [-12, 15], [12, 15], [-12, 26], [12, 26],
-      [-17, -32], [17, -32], [-22, -17], [22, -17],
-      [-14, 68], [14, 68], [-24, 76], [24, 76],
-    ] as const) {
-      tryPlaceGrass(x, z, TREE_MIN_SPACING * 0.85);
-    }
-
-    // Lush Riny Park: trees around the pond and along the paths.
-    for (let i = 0; i < 26; i++) {
-      const a = (i / 26) * Math.PI * 2;
-      const r = 13.5 + (i % 3) * 3.4;
-      tryPlaceGrass(RINY_PARK.centroidX + Math.cos(a) * r, RINY_PARK.centroidZ + Math.sin(a) * r, 3.8);
-    }
-    for (let i = 0; i < 22; i++) {
-      const x = RINY_PARK.minX + 4 + (i * 7.3) % (RINY_PARK.maxX - RINY_PARK.minX - 8);
-      const z = RINY_PARK.minZ + 4 + ((i * 11.7) % (RINY_PARK.maxZ - RINY_PARK.minZ - 8));
-      tryPlaceGrass(x, z, 3.8);
-    }
-    // Lush trees ringing each outer pond (East Lake, Northwood, Meadow).
-    for (const pond of PONDS) {
-      for (let i = 0; i < 26; i++) {
-        const a = (i / 26) * Math.PI * 2 + pond.x * 0.007;
-        const r = pond.r + 5.5 + (i % 4) * 3.6;
-        tryPlaceGrass(pond.x + Math.cos(a) * r, pond.z + Math.sin(a) * r, 3.8);
-      }
-      for (let i = 0; i < 14; i++) {
-        const a = (i / 14) * Math.PI * 2 + 0.4;
-        const r = pond.r + 27 + (i % 3) * 5;
-        tryPlaceGrass(pond.x + Math.cos(a) * r, pond.z + Math.sin(a) * r, 4.2);
-      }
-    }
-    // Canal banks (inner and outer green verges) and the parkway belts.
-    for (let i = 0; i < 70; i++) {
-      const a = (i / 70) * Math.PI * 2 + 0.03;
-      const r = 196 + ((i * 7) % 18);
-      tryPlaceGrass(Math.cos(a) * r, Math.sin(a) * r, 4.6);
-    }
-    for (let i = 0; i < 64; i++) {
-      const a = (i / 64) * Math.PI * 2 + 0.08;
-      const r = 281 + ((i * 5) % 12);
-      tryPlaceGrass(Math.cos(a) * r, Math.sin(a) * r, 4.6);
-    }
-    for (let i = 0; i < 80; i++) {
-      const a = (i / 80) * Math.PI * 2 + 0.05;
-      const r = 300 + ((i * 11) % 46);
-      tryPlaceGrass(Math.cos(a) * r, Math.sin(a) * r, 4.8);
-    }
-    for (let i = 0; i < 90; i++) {
-      const a = (i / 90) * Math.PI * 2 + 0.02;
-      const r = 404 + ((i * 13) % 36);
-      tryPlaceGrass(Math.cos(a) * r, Math.sin(a) * r, 4.8);
-    }
-    for (let i = 0; i < 36; i++) {
-      const a = (i / 36) * Math.PI * 2 + 0.05;
-      const r = 104 + ((i * 5) % 34);
-      tryPlaceGrass(Math.cos(a) * r, Math.sin(a) * r, 4.6);
-    }
-
-    // Avenue and ring street trees set into the pavements.
-    for (const def of EXTRA_STRAIGHTS) {
-      if (!def.id.startsWith('avenue-')) continue;
-      const dx = def.bx - def.ax;
-      const dz = def.bz - def.az;
-      const len = Math.hypot(dx, dz);
-      const dirX = dx / len;
-      const dirZ = dz / len;
-      const rightX = -dirZ;
-      const rightZ = dirX;
-      const lateral = def.halfWidth + def.kerbWidth + def.sidewalkWidth * 0.5;
-      for (const side of [-1, 1] as const) {
-        for (let along = 14; along < len - 10; along += 21) {
-          tryPlacePavement(
-            def.ax + dirX * along + rightX * side * lateral,
-            def.az + dirZ * along + rightZ * side * lateral,
-          );
+    // Park groves: scatter trees inside each named park lawn.
+    for (const park of PARKS) {
+      const width = park.maxX - park.minX;
+      const depth = park.maxZ - park.minZ;
+      const spacing = 15;
+      const cols = Math.max(1, Math.floor((width - 4.5) / spacing));
+      const rows = Math.max(1, Math.floor((depth - 6.5) / spacing));
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          if ((r + c) % 2 === 1 && width < 18) continue;
+          const x = park.minX + 2.6 + ((c + 0.5) * (width - 5.2)) / cols + (rng() - 0.5) * 1.8;
+          const z = park.minZ + 3.4 + ((r + 0.5) * (depth - 8.5)) / rows + (rng() - 0.5) * 1.8;
+          // Keep the cross paths and the sign area open.
+          if (Math.abs(x - park.cx) < 2.6 || Math.abs(z - park.cz) < 2.6) continue;
+          if (accepted.length >= TREE_TARGET) break;
+          tryPlaceGrass(x, z, 5.2);
         }
       }
     }
-    const ringR = OUTER_RING.radius + OUTER_RING.halfWidth + OUTER_RING.kerbWidth + OUTER_RING.sidewalkWidth * 0.5;
-    for (let i = 0; i < 70; i++) {
-      const a = (i / 70) * Math.PI * 2;
-      tryPlacePavement(Math.cos(a) * ringR, Math.sin(a) * ringR);
+
+    // Street trees set into pavements along the main roads.
+    for (const edge of this.track.edges) {
+      if (edge.length < 28) continue;
+      const lateral = edge.halfWidth + edge.kerbWidth + edge.sidewalkWidth * 0.55;
+      const side = edge.index % 2 === 0 ? 1 : -1;
+      for (let along = 15; along < edge.length - 12; along += 34) {
+        if (accepted.length >= TREE_TARGET) break;
+        const x = edge.ax + edge.dirX * along + edge.rightX * side * lateral;
+        const z = edge.az + edge.dirZ * along + edge.rightZ * side * lateral;
+        tryPlacePavement(x, z);
+      }
     }
 
-    // Random grove fill across the rectangular city (parks, gardens, outer corners).
-    const halfX = CITY_BOUNDS.maxX - 42;
-    const halfZ = CITY_BOUNDS.maxZ - 42;
-    for (let attempt = 0; attempt < 180000 && accepted.length < TREE_TARGET; attempt++) {
-      tryPlaceGrass((rng() * 2 - 1) * halfX, (rng() * 2 - 1) * halfZ);
+    // Open green plots and boundary grass.
+    const margin = 13;
+    for (let attempt = 0; attempt < 160000 && accepted.length < TREE_TARGET; attempt++) {
+      const x = (rng() * 2 - 1) * (CITY_BOUNDS.maxX - margin);
+      const z = (rng() * 2 - 1) * (CITY_BOUNDS.maxZ - margin);
+      tryPlaceGrass(x, z);
     }
 
     for (const tree of accepted) {
@@ -565,8 +468,8 @@ export class Streetscape {
       } else if (tree.species === 'blossom') {
         this.addCylinder(group, trunk, 0.27 * s, 0.4 * s, 0, 0.2 * s, 0);
         this.addCylinder(group, trunk, 0.16 * s, 2.3 * s, 0, 1.25 * s, 0);
-        this.addCylinder(group, trunk, 0.06 * s, 1.3 * s, 0.36 * s, 2.25 * s, 0.1 * s, 0, 0, -0.65);
-        this.addCylinder(group, trunk, 0.06 * s, 1.25 * s, -0.33 * s, 2.15 * s, -0.12 * s, 0.25, 0, 0.62);
+        this.addCylinder(group, trunk, 0.06 * s, 1.3 * s, 0.36 * s, 2.25 * s, 0.1 * s, 0, -0.65);
+        this.addCylinder(group, trunk, 0.06 * s, 1.25 * s, -0.33 * s, 2.15 * s, -0.12 * s, 0.25, 0.62);
         const mat = blossoms[tone % blossoms.length]!;
         const blobs: ReadonlyArray<readonly [number, number, number, number]> = [
           [0, 3.25, 0, 1.22],
@@ -589,8 +492,8 @@ export class Streetscape {
       } else if (tree.species === 'oak') {
         this.addCylinder(group, trunk, 0.34 * s, 0.45 * s, 0, 0.225 * s, 0);
         this.addCylinder(group, trunk, 0.24 * s, 2.5 * s, 0, 1.35 * s, 0);
-        this.addCylinder(group, trunk, 0.09 * s, 1.75 * s, 0.48 * s, 2.65 * s, 0.14 * s, 0, 0, -0.66);
-        this.addCylinder(group, trunk, 0.085 * s, 1.65 * s, -0.45 * s, 2.55 * s, -0.16 * s, 0.3, 0, 0.62);
+        this.addCylinder(group, trunk, 0.09 * s, 1.75 * s, 0.48 * s, 2.65 * s, 0.14 * s, 0, -0.66);
+        this.addCylinder(group, trunk, 0.085 * s, 1.65 * s, -0.45 * s, 2.55 * s, -0.16 * s, 0.3, 0.62);
         const mat = leaves[tone % leaves.length]!;
         const blobs: ReadonlyArray<readonly [number, number, number, number]> = [
           [0, 4.0, 0, 1.55],
@@ -614,8 +517,8 @@ export class Streetscape {
       } else {
         this.addCylinder(group, trunk, 0.3 * s, 0.42 * s, 0, 0.21 * s, 0);
         this.addCylinder(group, trunk, 0.19 * s, 2.85 * s, 0, 1.45 * s, 0);
-        this.addCylinder(group, trunk, 0.075 * s, 1.55 * s, 0.42 * s, 2.65 * s, 0.1 * s, 0, 0, -0.62);
-        this.addCylinder(group, trunk, 0.07 * s, 1.4 * s, -0.36 * s, 2.55 * s, -0.16 * s, 0.3, 0, 0.58);
+        this.addCylinder(group, trunk, 0.075 * s, 1.55 * s, 0.42 * s, 2.65 * s, 0.1 * s, 0, -0.62);
+        this.addCylinder(group, trunk, 0.07 * s, 1.4 * s, -0.36 * s, 2.55 * s, -0.16 * s, 0.3, 0.58);
         const mat = leaves[tone % leaves.length]!;
         const blobs: ReadonlyArray<readonly [number, number, number, number]> = [
           [0, 3.85, 0, 1.42],
@@ -659,22 +562,21 @@ export class Streetscape {
     const stemMat = this.material(0x3f5e33, 0.95, 0);
 
     const canPlace = (x: number, z: number, margin: number): boolean => {
-      if (!insideCity(x, z, 30)) return false;
+      if (!insideCity(x, z, 12)) return false;
       if (this.terrain.getHeightAt(x, z) < this.track.groundY - 0.16) return false;
       if (this.track.pavedClearance(x, z) < margin) return false;
-      if (this.insideRow(x, z) || this.insideReserved(x, z, 0.9)) return false;
+      if (this.insideReserved(x, z, 0.8)) return false;
       return true;
     };
 
-    const halfX = CITY_BOUNDS.maxX - 42;
-    const halfZ = CITY_BOUNDS.maxZ - 42;
+    const halfX = CITY_BOUNDS.maxX - 15;
+    const halfZ = CITY_BOUNDS.maxZ - 15;
 
-    // Flowering bushes: two to three blobs plus small bright flowers.
     let placedBushes = 0;
-    for (let attempt = 0; attempt < 30000 && placedBushes < BUSH_TARGET; attempt++) {
+    for (let attempt = 0; attempt < 60000 && placedBushes < BUSH_TARGET; attempt++) {
       const x = (rng() * 2 - 1) * halfX;
       const z = (rng() * 2 - 1) * halfZ;
-      if (!canPlace(x, z, 1.1)) continue;
+      if (!canPlace(x, z, 1.0)) continue;
       const g = new Group();
       g.position.set(x, this.terrain.getHeightAt(x, z), z);
       this.group.add(g);
@@ -683,9 +585,7 @@ export class Streetscape {
       const blobCount = 2 + Math.floor(rng() * 2);
       for (let i = 0; i < blobCount; i++) {
         const mesh = new Mesh(this.leafGeometry, mat);
-        const bx = (rng() - 0.5) * 1.2 * s;
-        const bz = (rng() - 0.5) * 1.2 * s;
-        mesh.position.set(bx, 0.42 * s + rng() * 0.15, bz);
+        mesh.position.set((rng() - 0.5) * 1.2 * s, 0.42 * s + rng() * 0.15, (rng() - 0.5) * 1.2 * s);
         mesh.scale.set((0.62 + rng() * 0.3) * s, (0.48 + rng() * 0.22) * s, (0.62 + rng() * 0.3) * s);
         mesh.rotation.y = rng() * 3;
         mesh.castShadow = true;
@@ -705,13 +605,12 @@ export class Streetscape {
     }
     this.bushCount = placedBushes;
 
-    // Low flower clusters and grass tufts.
     let placedFlowers = 0;
     const flowerMats = [...bushFlower, this.material(0xf0c95a, 0.88, 0), this.material(0xe8a3c8, 0.88, 0)];
-    for (let attempt = 0; attempt < 26000 && placedFlowers < FLOWER_TARGET; attempt++) {
+    for (let attempt = 0; attempt < 50000 && placedFlowers < FLOWER_TARGET; attempt++) {
       const x = (rng() * 2 - 1) * halfX;
       const z = (rng() * 2 - 1) * halfZ;
-      if (!canPlace(x, z, 0.5)) continue;
+      if (!canPlace(x, z, 0.45)) continue;
       const g = new Group();
       g.position.set(x, this.terrain.getHeightAt(x, z), z);
       this.group.add(g);
@@ -739,97 +638,76 @@ export class Streetscape {
     const iron = this.material(0x1e2428, 0.6, 0.3);
     const binGreen = this.material(0x243f32, 0.72, 0.1);
     const postRed = this.material(0xc1281f, 0.48, 0.12);
-    const gold = this.material(0xc9a244, 0.45, 0.3);
     const glass = this.material(0x4d6f80, 0.15, 0.25);
     const white = this.material(0xece7dc, 0.72, 0.05);
-    const { halfWidth, kerbWidth } = CONFIG.track;
-    const kerbLine = halfWidth + kerbWidth;
 
-    const benchSites: ReadonlyArray<readonly [edge: number, along: number, side: -1 | 1]> = [
-      [11, 58, -1], [11, 86, -1], [11, 36, 1],
-      [6, 34, -1], [6, 92, 1], [6, 128, -1],
-      [0, 15, 1], [2, 25, 1],
-      [4, 23, 1], [8, 23, -1], [10, 17, -1],
-    ];
-    for (const [edgeIndex, along, side] of benchSites) {
-      const edge = this.track.edges[edgeIndex];
+    // Benches and bins along prominent streets (placed just inside the pavement).
+    const benchEdges = ['top-arterial-2', 'top-arterial-4', 'singh-bottom-0', 'durga-top-0', 'colony-h835-0', 'main-upper-7', 'janta-top-0'];
+    for (const edgeId of benchEdges) {
+      const edge = this.edgeById(edgeId);
       if (!edge) continue;
-      const lateral = side * (kerbLine + 0.62);
-      const bench = this.placeOnEdge(edge, along, lateral);
-      const backOffset = -side * 0.22;
-      this.addBox(bench, wood, 0.48, 0.065, 1.7, 0, 0.46, 0);
-      this.addBox(bench, wood, 0.06, 0.42, 1.7, backOffset, 0.7, 0, 0, 0, side * 0.15);
-      for (const z of [-0.65, 0.65]) {
-        this.addBox(bench, iron, 0.44, 0.43, 0.06, 0, 0.215, z);
-        this.addBox(bench, iron, 0.06, 0.48, 0.06, backOffset, 0.72, z);
+      const lateral = edge.halfWidth + edge.kerbWidth + edge.sidewalkWidth * 0.45;
+      const along = edge.length * 0.5;
+      for (const side of [-1, 1] as const) {
+        const x = edge.ax + edge.dirX * along + edge.rightX * side * lateral;
+        const z = edge.az + edge.dirZ * along + edge.rightZ * side * lateral;
+        if (this.insideReserved(x, z, 0.5)) continue;
+        const bench = this.placeOnEdge(edge, along, side * lateral, this.track.sidewalkYForEdge(edge.index));
+        const backOffset = -side * 0.2;
+        this.addBox(bench, wood, 0.46, 0.065, 1.6, 0, 0.46, 0);
+        this.addBox(bench, wood, 0.06, 0.4, 1.6, backOffset, 0.69, 0, 0, 0, side * 0.15);
+        for (const z of [-0.62, 0.62]) {
+          this.addBox(bench, iron, 0.42, 0.43, 0.06, 0, 0.215, z);
+          this.addBox(bench, iron, 0.06, 0.46, 0.06, backOffset, 0.71, z);
+        }
+        this.addCollider('bench', bench.position.x, bench.position.z, 0.3, 0.9, edge.yaw, bench.position.y, bench.position.y + 1);
+        const bin = this.placeOnEdge(edge, along + 2.0, side * lateral, this.track.sidewalkYForEdge(edge.index));
+        this.addCylinder(bin, binGreen, 0.23, 0.82, 0, 0.41, 0);
+        this.addCylinder(bin, iron, 0.26, 0.07, 0, 0.85, 0);
+        this.addCollider('bin', bin.position.x, bin.position.z, 0.26, 0.26, 0, bin.position.y, bin.position.y + 1);
       }
-      this.addCollider('bench', bench.position.x, bench.position.z, 0.32, 0.92, edge.yaw, bench.position.y, bench.position.y + 1);
-      const bin = this.placeOnEdge(edge, along + 2.2, side * (kerbLine + 0.42));
-      this.addCylinder(bin, binGreen, 0.24, 0.85, 0, 0.425, 0);
-      this.addCylinder(bin, iron, 0.27, 0.07, 0, 0.88, 0);
-      this.addCollider('bin', bin.position.x, bin.position.z, 0.27, 0.27, 0, bin.position.y, bin.position.y + 1);
     }
 
-    const postSites: ReadonlyArray<readonly [edge: number, along: number, side: -1 | 1]> = [
-      [11, 16, -1], [1, 18, 1], [4, 16, 1], [6, 18, -1],
-      [6, 120, 1], [9, 20, -1], [10, 18, 1], [3, 24, -1],
+    // Pillar boxes at selected corners.
+    const postSites: ReadonlyArray<readonly [string, number, -1 | 1]> = [
+      ['top-arterial-3', 18, 1],
+      ['top-arterial-4', 60, -1],
+      ['singh-left-0', 30, -1],
+      ['colony-h835-0', 40, 1],
+      ['durga-left-0', 40, -1],
+      ['bahubali-left-0', 50, 1],
     ];
-    for (const [edgeIndex, along, side] of postSites) {
-      const edge = this.track.edges[edgeIndex];
+    for (const [edgeId, along, side] of postSites) {
+      const edge = this.edgeById(edgeId);
       if (!edge) continue;
-      const box = this.placeOnEdge(edge, along, side * (kerbLine + 0.55));
-      this.addCylinder(box, postRed, 0.29, 1.12, 0, 0.56, 0);
-      this.addCylinder(box, postRed, 0.34, 0.09, 0, 1.14, 0);
-      this.addCone(box, postRed, 0.3, 0.22, 0, 1.29, 0);
-      this.addBox(box, iron, 0.24, 0.045, 0.04, 0, 0.98, 0.285);
-      this.addBox(box, white, 0.26, 0.2, 0.03, 0, 0.74, 0.285);
-      this.addCollider('postbox', box.position.x, box.position.z, 0.34, 0.34, 0, box.position.y, box.position.y + 1.5);
+      const lateral = side * (edge.halfWidth + edge.kerbWidth + edge.sidewalkWidth * 0.55);
+      const box = this.placeOnEdge(edge, Math.min(along, edge.length - 6), lateral, this.track.sidewalkYForEdge(edge.index));
+      this.addCylinder(box, postRed, 0.28, 1.1, 0, 0.55, 0);
+      this.addCylinder(box, postRed, 0.33, 0.09, 0, 1.12, 0);
+      this.addCone(box, postRed, 0.29, 0.22, 0, 1.27, 0);
+      this.addBox(box, white, 0.25, 0.19, 0.03, 0, 0.74, 0.28);
+      this.addCollider('postbox', box.position.x, box.position.z, 0.33, 0.33, 0, box.position.y, box.position.y + 1.5);
     }
 
-    // Bus shelter on the south street's north pavement (glass back on the house side).
-    const southEdge = this.track.edges[11]!;
-    const stop = this.placeOnEdge(southEdge, 92, -(kerbLine + 0.85));
-    this.addBox(stop, iron, 0.08, 2.45, 0.08, 0.5, 1.225, -1.75);
-    this.addBox(stop, iron, 0.08, 2.45, 0.08, 0.5, 1.225, 1.75);
-    this.addBox(stop, iron, 0.08, 2.45, 0.08, -0.5, 1.225, -1.75);
-    this.addBox(stop, iron, 0.08, 2.45, 0.08, -0.5, 1.225, 1.75);
-    this.addBox(stop, iron, 1.45, 0.1, 3.85, 0, 2.48, 0);
-    this.addBox(stop, glass, 0.04, 1.85, 3.35, 0.5, 1.38, 0);
-    this.addBox(stop, glass, 1.05, 1.85, 0.04, 0, 1.38, -1.72);
-    this.addBox(stop, wood, 0.38, 0.07, 2.3, 0.22, 0.48, 0);
-    this.addBox(stop, iron, 0.06, 0.46, 0.06, 0.22, 0.23, -0.9);
-    this.addBox(stop, iron, 0.06, 0.46, 0.06, 0.22, 0.23, 0.9);
-    this.addBox(stop, white, 1.25, 0.045, 0.3, 0, 2.6, -1.25);
-    this.addCollider(
-      'bus-shelter',
-      stop.position.x,
-      stop.position.z,
-      0.78,
-      1.95,
-      southEdge.yaw,
-      stop.position.y,
-      stop.position.y + 2.6,
-    );
-    const busSign = this.placeOnEdge(southEdge, 95.3, -(kerbLine + 0.38));
-    this.addCylinder(busSign, iron, 0.045, 2.9, 0, 1.45, 0);
-    this.addCylinder(busSign, postRed, 0.3, 0.06, 0, 2.55, 0);
-    this.addCone(busSign, postRed, 0.3, 0.06, 0, 2.72, 0);
-    this.addCylinder(busSign, white, 0.19, 0.07, 0, 2.55, 0);
-    this.addCylinder(busSign, gold, 0.03, 0.1, 0, 2.83, 0);
-    this.addCollider('bus-sign', busSign.position.x, busSign.position.z, 0.12, 0.12, 0, busSign.position.y, busSign.position.y + 3);
-
-    const bollardSites: ReadonlyArray<readonly [edge: number, along: number, side: -1 | 1]> = [
-      [11, 9.4, 1], [11, 9.4, -1], [2, 9.4, 1], [2, 9.4, -1],
-      [6, 9.4, 1], [6, 9.4, -1], [8, 9.4, 1], [8, 9.4, -1],
-      [0, 9.4, -1], [4, 9.4, 1], [5, 9.4, 1], [7, 9.4, -1],
-    ];
-    for (const [edgeIndex, along, side] of bollardSites) {
-      const edge = this.track.edges[edgeIndex];
-      if (!edge) continue;
-      const bollard = this.placeOnEdge(edge, along, side * (kerbLine + 0.3));
-      this.addCylinder(bollard, iron, 0.075, 0.85, 0, 0.425, 0, 0, 0, 0, this.thinCylinderGeometry);
-      this.addCylinder(bollard, gold, 0.085, 0.06, 0, 0.82, 0, 0, 0, 0, this.thinCylinderGeometry);
-      this.addCollider('bollard', bollard.position.x, bollard.position.z, 0.1, 0.1, 0, bollard.position.y, bollard.position.y + 0.9);
+    // Bus shelter on the eastbound main boulevard pavement.
+    const busEdge = this.edgeById('main-upper-8');
+    if (busEdge) {
+      const lateral = -(busEdge.halfWidth + busEdge.kerbWidth + busEdge.sidewalkWidth * 0.5);
+      const along = busEdge.length * 0.5;
+      const stop = this.placeOnEdge(busEdge, along, lateral, this.track.sidewalkYForEdge(busEdge.index));
+      this.addBox(stop, iron, 0.08, 2.45, 0.08, 0.45, 1.225, -1.7);
+      this.addBox(stop, iron, 0.08, 2.45, 0.08, 0.45, 1.225, 1.7);
+      this.addBox(stop, iron, 0.08, 2.45, 0.08, -0.45, 1.225, -1.7);
+      this.addBox(stop, iron, 0.08, 2.45, 0.08, -0.45, 1.225, 1.7);
+      this.addBox(stop, iron, 1.35, 0.1, 3.7, 0, 2.48, 0);
+      this.addBox(stop, glass, 0.04, 1.8, 3.2, 0.45, 1.38, 0);
+      this.addBox(stop, wood, 0.36, 0.07, 2.2, 0.2, 0.48, 0);
+      this.addBox(stop, white, 1.2, 0.045, 0.3, 0, 2.6, -1.2);
+      this.addCollider('bus-shelter', stop.position.x, stop.position.z, 0.72, 1.85, busEdge.yaw, stop.position.y, stop.position.y + 2.6);
+      const sign = this.placeOnEdge(busEdge, along + 3.2, lateral, this.track.sidewalkYForEdge(busEdge.index));
+      this.addCylinder(sign, iron, 0.045, 2.9, 0, 1.45, 0);
+      this.addCylinder(sign, postRed, 0.29, 0.06, 0, 2.55, 0);
+      this.addCollider('bus-sign', sign.position.x, sign.position.z, 0.12, 0.12, 0, sign.position.y, sign.position.y + 3);
     }
   }
 
@@ -846,24 +724,22 @@ export class Streetscape {
     const rubber = this.material(0x17191b, 0.95, 0);
     const steel = this.material(0xb9bdc2, 0.35, 0.3);
     const headLamp = this.material(0xf2f4e8, 0.3, 0.05);
-    headLamp.emissive.set(0xbfc7b0);
-    headLamp.emissiveIntensity = 0.35;
     const tailLamp = this.material(0x8c1818, 0.4, 0.05);
 
-    const sites: ReadonlyArray<readonly [edge: number, along: number, lateral: number]> = [
-      [6, 28, 4.35],
-      [6, 64, 4.35],
-      [6, 104, -4.35],
-      [8, 21, 4.35],
-      [4, 24, 4.35],
-      [10, 17, 4.35],
-      [7, 22, -4.35],
+    const sites: ReadonlyArray<readonly [string, number, number]> = [
+      ['durga-left-0', 34, 3.3],
+      ['colony-h835-0', 46, -3.35],
+      ['colony-h954-0', 60, 3.35],
+      ['singh-left-2', 30, -3.4],
+      ['west-spine-lower-1', 46, 3.35],
+      ['top-arterial-4', 62, -3.7],
+      ['colony-h1070-0', 52, 3.35],
     ];
 
-    sites.forEach(([edgeIndex, along, lateral], index) => {
-      const edge = this.track.edges[edgeIndex];
+    sites.forEach(([edgeId, along, lateral], index) => {
+      const edge = this.edgeById(edgeId);
       if (!edge) return;
-      const car = this.placeOnRoad(edge, along, lateral);
+      const car = this.placeOnEdge(edge, Math.min(along, edge.length - 8), lateral, this.track.roadY);
       car.name = 'ParkedCar';
       const paint = paints[index % paints.length]!;
 
@@ -882,8 +758,8 @@ export class Streetscape {
       this.addBox(car, tailLamp, 0.34, 0.14, 0.05, 0.6, 0.8, -2.03);
       for (const sx of [-1, 1]) {
         for (const sz of [-1.28, 1.28]) {
-          this.addCylinder(car, rubber, 0.31, 0.22, sx * 0.82, 0.31, sz, 0, 0, Math.PI / 2);
-          this.addCylinder(car, steel, 0.15, 0.235, sx * 0.82, 0.31, sz, 0, 0, Math.PI / 2);
+          this.addCylinder(car, rubber, 0.31, 0.22, sx * 0.82, 0.31, sz, 0, Math.PI / 2);
+          this.addCylinder(car, steel, 0.15, 0.235, sx * 0.82, 0.31, sz, 0, Math.PI / 2);
         }
       }
       this.addCollider(
@@ -901,35 +777,31 @@ export class Streetscape {
   }
 
   private buildGantry(): void {
-    const frame = createTrackFrame();
-    this.track.frameAt(0, 0, frame);
-
     const gantry = new Group();
     gantry.name = 'RinyLandGateway';
-    gantry.position.set(frame.x, this.track.sidewalkY, frame.z);
-    gantry.rotation.y = frame.yaw;
+    gantry.position.set(GATEWAY.x, this.track.sidewalkY, GATEWAY.z);
+    gantry.rotation.y = GATEWAY.yaw;
     this.group.add(gantry);
 
     const steel = this.material(0x24352d, 0.55, 0.35);
     const trim = this.material(0xd8b45c, 0.5, 0.25);
     const base = this.material(0x777267, 0.92, 0);
-    const span = CONFIG.track.halfWidth + 0.78;
+    const span = GATEWAY.halfWidth + CONFIG.track.kerbWidth + 0.7;
 
     for (const side of [-1, 1]) {
       this.addBox(gantry, base, 0.7, 0.34, 0.7, side * span, 0.17, 0);
       this.addBox(gantry, steel, 0.26, 6.25, 0.26, side * span, 3.125, 0);
       this.addBox(gantry, trim, 0.32, 0.08, 0.32, side * span, 1.5, 0);
       this.addBox(gantry, trim, 0.32, 0.08, 0.32, side * span, 5.0, 0);
-      // World-space post collider for the free-roam car.
-      const postX = frame.x + Math.cos(frame.yaw) * side * span;
-      const postZ = frame.z - Math.sin(frame.yaw) * side * span;
+      const postX = GATEWAY.x + Math.cos(GATEWAY.yaw) * side * span;
+      const postZ = GATEWAY.z - Math.sin(GATEWAY.yaw) * side * span;
       this.addCollider(
         'gateway-post',
         postX,
         postZ,
         0.36,
         0.36,
-        frame.yaw,
+        GATEWAY.yaw,
         this.track.sidewalkY,
         this.track.sidewalkY + 6.3,
       );
@@ -956,15 +828,14 @@ export class Streetscape {
     }
   }
 
-  /** Wooden roadside board reading RINY LAND, facing the south street near spawn. */
+  /** Wooden roadside board reading RINY LAND, on the south pavement near spawn. */
   private buildWelcomeBoard(): void {
-    const southEdge = this.track.edges[11]!;
-    const along = 50; // x = -20 along the 140 m south street
-    const x = southEdge.ax + southEdge.dirX * along;
-    const z = southEdge.az - (CONFIG.track.halfWidth + CONFIG.track.kerbWidth + 1.8);
     const board = new Group();
     board.name = 'RinyLandWelcomeBoard';
-    board.position.set(x, this.track.sidewalkYForEdge(11), z);
+    const x = mapX(645);
+    const z = mapZ(44) + 5.2 + 0.22 + 0.9;
+    board.position.set(x, this.track.sidewalkY, z);
+    board.rotation.y = -Math.PI / 2;
     this.group.add(board);
     const wood = this.material(0x6f4a2f, 0.86);
     const trim = this.material(0xd8b45c, 0.55, 0.2);
@@ -978,21 +849,11 @@ export class Streetscape {
     for (const side of [-1, 1]) {
       const plane = new Mesh(this.planeGeometry, material);
       plane.scale.set(3.0, 1.14, 1);
-      // The frame box front sits at z = ±0.09, so the sign face sits just proud of it.
       plane.position.set(0, 1.75, 0.1 * side);
       if (side < 0) plane.rotation.y = Math.PI;
       board.add(plane);
     }
-    this.addCollider(
-      'welcome-board',
-      board.position.x,
-      board.position.z,
-      1.65,
-      0.35,
-      0,
-      board.position.y,
-      board.position.y + 2.5,
-    );
+    this.addCollider('welcome-board', x, z, 0.35, 1.65, 0, this.track.sidewalkY, this.track.sidewalkY + 2.5);
   }
 
   /** Rectangular stone city-limit wall around the playable bounds of Riny Land. */
@@ -1015,11 +876,8 @@ export class Streetscape {
     };
     const vertical = (xFixed: number, count: number): void => {
       const len = (maxZ - minZ) / count;
-      const riverHere = riverZAt(xFixed);
       for (let i = 0; i < count; i++) {
         const z = minZ + (i + 0.5) * len;
-        // Leave an open water gate where the Riny River leaves the city.
-        if (Math.abs(z - riverHere) < 26) continue;
         this.addBox(this.group, stone, thickness, 1.1, len + 0.08, xFixed, baseY + 0.55, z, 0);
         this.addBox(this.group, stoneCap, thickness + 0.14, 0.12, len + 0.1, xFixed, baseY + 1.16, z, 0);
       }
@@ -1031,24 +889,20 @@ export class Streetscape {
     vertical(minX - off, vCount);
     vertical(maxX + off, vCount);
 
-    // Pillars along all four sides (corners included twice, harmless).
     const pillarH = Math.round((maxX - minX) / 44);
     for (let i = 0; i <= pillarH; i++) {
       const x = minX + ((maxX - minX) * i) / pillarH;
       for (const z of [minZ - off, maxZ + off]) {
         this.addBox(this.group, stoneDark, 0.95, 1.7, 0.95, x, baseY + 0.85, z, 0);
         this.addBox(this.group, stoneCap, 1.15, 0.16, 1.15, x, baseY + 1.78, z, 0);
-        this.addBox(this.group, stoneDark, 1.05, 0.12, 1.05, x, baseY + 0.06, z, 0);
       }
     }
     const pillarV = Math.round((maxZ - minZ) / 44);
     for (let i = 0; i <= pillarV; i++) {
       const z = minZ + ((maxZ - minZ) * i) / pillarV;
       for (const x of [minX - off, maxX + off]) {
-        if (Math.abs(z - riverZAt(x)) < 28) continue;
         this.addBox(this.group, stoneDark, 0.95, 1.7, 0.95, x, baseY + 0.85, z, 0);
         this.addBox(this.group, stoneCap, 1.15, 0.16, 1.15, x, baseY + 1.78, z, 0);
-        this.addBox(this.group, stoneDark, 1.05, 0.12, 1.05, x, baseY + 0.06, z, 0);
       }
     }
   }

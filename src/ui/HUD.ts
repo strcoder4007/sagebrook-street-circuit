@@ -69,7 +69,7 @@ export class HUD {
       <div class="hud__boost" data-boost aria-hidden="true"></div>
       <div class="hud">
         <div class="hud__minimap" aria-label="Minimap">
-          <canvas data-minimap width="512" height="512"></canvas>
+          <canvas data-minimap width="512" height="298"></canvas>
         </div>
         <div class="hud__stats" aria-label="Live counters">
           <div class="hud__stat"><span data-fps>--</span><small>FPS</small></div>
