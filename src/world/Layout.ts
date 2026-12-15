@@ -161,32 +161,49 @@ export const OUTER_RING = {
   sidewalkWidth: 3.0,
 } as const;
 
-/** Second, larger ring boulevard serving the expanded outer districts. */
-export const PARKWAY = {
-  cx: 0,
-  cz: 0,
-  radius: 375,
-  halfWidth: 6.4,
-  kerbWidth: 0.22,
-  sidewalkWidth: 3.0,
+/** Rectangular city limits: the playable map is a real city grid, not a circle. */
+export const CITY_BOUNDS = {
+  minX: -480,
+  maxX: 480,
+  minZ: -470,
+  maxZ: 470,
 } as const;
 
-/** Ring canal (Riny Waterway) wrapping the old town, crossed by four bridges. */
-export const CANAL = {
-  cx: 0,
-  cz: 0,
-  radius: 250,
-  waterInner: 230,
-  waterOuter: 270,
-  padRadius: 18,
-  padBlend: 8,
-  pads: 48,
+export interface CityBounds {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+/** True when a point (with optional margin) lies inside the rectangular city limits. */
+export function insideCity(x: number, z: number, margin = 0): boolean {
+  return (
+    x >= CITY_BOUNDS.minX + margin &&
+    x <= CITY_BOUNDS.maxX - margin &&
+    z >= CITY_BOUNDS.minZ + margin &&
+    z <= CITY_BOUNDS.maxZ - margin
+  );
+}
+
+/** Winding Riny River crossing the southern half of the city (east-west). */
+export function riverZAt(x: number): number {
+  return 180 + 24 * Math.sin((x + 60) / 95) + 8 * Math.sin(x / 38 + 0.8);
+}
+
+export const RIVER = {
+  xMin: -476,
+  xMax: 476,
+  padRadius: 14,
+  padBlend: 7,
+  padStep: 14,
   padDepth: 1.8,
-  wallInner: 224,
-  wallOuter: 276,
-  wallHeight: 1.25,
-  wallThickness: 0.65,
   waterOffset: -0.35,
+  waterHalfWidth: 18.5,
+  wallOffset: 16.5,
+  wallThickness: 0.6,
+  wallHeight: 1.25,
+  wallSegmentLength: 9,
 } as const;
 
 export interface PondDef {
@@ -203,7 +220,7 @@ export interface PondDef {
 export const PONDS: readonly PondDef[] = [
   { id: 'east-lake', name: 'East Lake', x: 300, z: -120, r: 18, parkName: 'EAST LAKE PARK' },
   { id: 'northwood-pond', name: 'Northwood Pond', x: -105, z: -315, r: 20, parkName: 'NORTHWOOD PARK' },
-  { id: 'meadow-pond', name: 'Meadow Pond', x: -270, z: 195, r: 17, parkName: 'MEADOW PARK' },
+  { id: 'meadow-pond', name: 'Meadow Pond', x: -280, z: 250, r: 17, parkName: 'MEADOW PARK' },
 ];
 
 export const POND_PAD_DEPTH = 1.8;
@@ -220,14 +237,13 @@ export interface BridgeDef {
   archHeight: number;
 }
 
-/** Four stone-arch bridges carrying the radial avenues over the ring canal. */
+/** Three stone-arch bridges carrying South, East End and West End roads over the Riny River. */
 export const BRIDGE_HALF_LENGTH = 34;
 export const BRIDGE_ARCH_HEIGHT = 2.3;
 export const BRIDGES: readonly BridgeDef[] = [
-  { id: 'bridge-east', x: 243.87, z: 55, axis: 'x', halfLength: BRIDGE_HALF_LENGTH, roadHalfWidth: 5.6, sidewalkWidth: 1.9, archHeight: BRIDGE_ARCH_HEIGHT },
-  { id: 'bridge-west', x: -243.87, z: 55, axis: 'x', halfLength: BRIDGE_HALF_LENGTH, roadHalfWidth: 5.6, sidewalkWidth: 1.9, archHeight: BRIDGE_ARCH_HEIGHT },
-  { id: 'bridge-north', x: 0, z: -250, axis: 'z', halfLength: BRIDGE_HALF_LENGTH, roadHalfWidth: 5.6, sidewalkWidth: 1.9, archHeight: BRIDGE_ARCH_HEIGHT },
-  { id: 'bridge-south', x: 0, z: 250, axis: 'z', halfLength: BRIDGE_HALF_LENGTH, roadHalfWidth: 5.6, sidewalkWidth: 1.9, archHeight: BRIDGE_ARCH_HEIGHT },
+  { id: 'bridge-south-avenue', x: 0, z: riverZAt(0), axis: 'z', halfLength: BRIDGE_HALF_LENGTH, roadHalfWidth: 5.6, sidewalkWidth: 1.9, archHeight: BRIDGE_ARCH_HEIGHT },
+  { id: 'bridge-east-end', x: 230, z: riverZAt(230), axis: 'z', halfLength: BRIDGE_HALF_LENGTH, roadHalfWidth: 5.0, sidewalkWidth: 1.9, archHeight: BRIDGE_ARCH_HEIGHT },
+  { id: 'bridge-west-end', x: -230, z: riverZAt(-230), axis: 'z', halfLength: BRIDGE_HALF_LENGTH, roadHalfWidth: 5.0, sidewalkWidth: 1.9, archHeight: BRIDGE_ARCH_HEIGHT },
 ];
 
 export function bridgeDeckHalf(bridge: BridgeDef): number {
@@ -267,6 +283,11 @@ export const EXTRA_STRAIGHTS: readonly StraightRoadDef[] = [
   { id: 'drive-park', ax: 0, az: -112, bx: 22, bz: -112, halfWidth: 3.4, kerbWidth: 0.2, sidewalkWidth: 2.0 },
   { id: 'warehouse-way', ax: WAREHOUSE_WAY.xMin, az: WAREHOUSE_WAY.z, bx: WAREHOUSE_WAY.xMax, bz: WAREHOUSE_WAY.z, halfWidth: WAREHOUSE_WAY.halfWidth, kerbWidth: 0.22, sidewalkWidth: 2.0 },
   { id: 'foundry-road', ax: FOUNDRY_ROAD.x, az: FOUNDRY_ROAD.zMin, bx: FOUNDRY_ROAD.x, bz: FOUNDRY_ROAD.zMax, halfWidth: FOUNDRY_ROAD.halfWidth, kerbWidth: 0.22, sidewalkWidth: 2.0 },
+  // Rectilinear outer city grid (real-city blocks, no circular parkway).
+  { id: 'north-cross', ax: -448, az: -230, bx: 448, bz: -230, halfWidth: 5.0, kerbWidth: 0.22, sidewalkWidth: 2.2 },
+  { id: 'east-end', ax: 230, az: -420, bx: 230, bz: 300, halfWidth: 5.0, kerbWidth: 0.22, sidewalkWidth: 2.2 },
+  { id: 'west-end', ax: -230, az: -420, bx: -230, bz: 440, halfWidth: 5.0, kerbWidth: 0.22, sidewalkWidth: 2.2 },
+  { id: 'lake-road', ax: 230, az: -70, bx: 448, bz: -70, halfWidth: 5.0, kerbWidth: 0.22, sidewalkWidth: 2.2 },
 ];
 
 export interface ArcRoadDef {
@@ -296,19 +317,8 @@ export const EXTRA_ARCS: readonly ArcRoadDef[] = [
     sidewalkWidth: OUTER_RING.sidewalkWidth,
     fullCircle: true,
   },
-  {
-    id: 'outer-parkway',
-    cx: PARKWAY.cx,
-    cz: PARKWAY.cz,
-    radius: PARKWAY.radius,
-    startAngle: 0,
-    endAngle: Math.PI * 2,
-    halfWidth: PARKWAY.halfWidth,
-    kerbWidth: PARKWAY.kerbWidth,
-    sidewalkWidth: PARKWAY.sidewalkWidth,
-    fullCircle: true,
-  },
 ];
+
 
 /** New landmark footprints in the expanded districts. */
 export const HOSPITAL = { x: 126, z: 3, width: 42, depth: 22 } as const;

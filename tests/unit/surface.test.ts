@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CONFIG } from '../../src/config.ts';
 import { baseTerrainHeight, Terrain } from '../../src/world/Terrain.ts';
+import { BRIDGES, CITY_BOUNDS, riverZAt } from '../../src/world/Layout.ts';
 import { createSurfaceInfo, START_LINE, STREET_CORNERS, Track } from '../../src/world/Track.ts';
 
 function makeTrack(): Track {
@@ -68,14 +69,12 @@ test('surfaceInfoAt classifies road, pavement and grass with matching heights', 
   track.surfaceInfoAt(0, 44, info);
   assert.equal(info.surface, 'pavement');
 
-  // Outer ring boulevard, parkway ring and avenues are drivable roads.
+  // Inner ring boulevard, radial avenues, outer grid roads and warehouse roads.
   track.surfaceInfoAt(170, 0, info);
   assert.equal(info.surface, 'road');
   assert.equal(info.height, track.roadY);
   track.surfaceInfoAt(170 + 6.2 + 0.22 + 1.3, 0, info);
   assert.equal(info.surface, 'pavement');
-  track.surfaceInfoAt(375, 0, info);
-  assert.equal(info.surface, 'road');
   track.surfaceInfoAt(130, 55, info);
   assert.equal(info.surface, 'road');
   track.surfaceInfoAt(130, 55 - 5.0, info);
@@ -90,20 +89,39 @@ test('surfaceInfoAt classifies road, pavement and grass with matching heights', 
   assert.equal(info.surface, 'road');
   track.surfaceInfoAt(260, 340, info);
   assert.equal(info.surface, 'road');
+  for (const [x, z] of [
+    [-300, -230],
+    [230, -300],
+    [-230, -300],
+    [300, -70],
+  ] as const) {
+    track.surfaceInfoAt(x, z, info);
+    assert.equal(info.surface, 'road', `outer grid road at ${x},${z}`);
+  }
+  // City limits are rectangular, not circular.
+  assert.equal(CITY_BOUNDS.minX, -480);
+  assert.equal(CITY_BOUNDS.maxZ, 470);
+  track.surfaceInfoAt(460, 460, info);
+  assert.equal(info.surface, 'grass');
 
-  // Stone-arch bridges: road deck at mid-span is raised by the arch height,
-  // sidewalks stay pavement, and the approaches return to road level.
+  // Stone-arch bridges over the Riny River: road deck at mid-span is raised by
+  // the arch height, sidewalks stay pavement, and approaches return to road level.
+  assert.equal(BRIDGES.length, 3);
+  for (const bridge of BRIDGES) {
+    const z = riverZAt(bridge.x);
+    track.surfaceInfoAt(bridge.x, z, info);
+    assert.equal(info.surface, 'road');
+    assert.ok(info.height > track.roadY + 1.8, `bridge ${bridge.id} mid height ${info.height}`);
+    track.surfaceInfoAt(bridge.x + bridge.roadHalfWidth + 1.0, z, info);
+    assert.equal(info.surface, 'pavement');
+    assert.ok(info.height > track.roadY + 1.8);
+    track.surfaceInfoAt(bridge.x, z - bridge.halfLength - 6, info);
+    assert.ok(Math.abs(info.height - track.roadY) < 0.24, `approach near flat ${info.height}`);
+  }
+  // Old canal coordinates are now ordinary avenue asphalt.
   track.surfaceInfoAt(244, 55, info);
   assert.equal(info.surface, 'road');
-  assert.ok(info.height > track.roadY + 1.8, `bridge mid height ${info.height}`);
-  track.surfaceInfoAt(244, 55 + 6.5, info);
-  assert.equal(info.surface, 'pavement');
-  assert.ok(info.height > track.roadY + 1.8);
-  track.surfaceInfoAt(34, 55, info);
   assert.equal(info.height, track.roadY);
-  track.surfaceInfoAt(0, -250, info);
-  assert.equal(info.surface, 'road');
-  assert.ok(info.height > track.roadY + 1.8);
 
   // A corner junction pad counts as road in both directions.
   const [cx, cz] = STREET_CORNERS[0]!;

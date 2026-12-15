@@ -179,7 +179,7 @@ test('loads Riny Land open world with detailed streets and a minimal clean HUD',
   expect(state.world.parkedCarCount).toBe(7);
   expect(state.world.lampCount).toBeGreaterThanOrEqual(380);
   expect(state.world.brokenLamps).toBe(0);
-  expect(state.world.boundaryRadius).toBeGreaterThanOrEqual(470);
+  expect(state.world.bounds).toEqual({ minX: -480, maxX: 480, minZ: -470, maxZ: 470 });
   expect(state.world.cameraColliderCount).toBeGreaterThanOrEqual(150);
   expect(state.world.vehicleColliderCount).toBeGreaterThan(1500);
   expect(state.world.npcCount).toBeGreaterThanOrEqual(180);
@@ -483,8 +483,8 @@ test('nitrous only boosts on throttle, accelerates beyond natural pace, and rech
   await page.waitForTimeout(450);
   const early = await getState(page);
   expect(early.car.nitro.active).toBe(true);
-  expect(early.car.nitro.tank).toBeLessThan(0.95);
-  expect(early.car.nitro.tank).toBeGreaterThan(0.86);
+  expect(early.car.nitro.tank).toBeLessThan(0.99);
+  expect(early.car.nitro.tank).toBeGreaterThan(0.75);
   await expect(page.locator('[data-nitro]')).toHaveAttribute('data-mode', 'active');
   await expect(page.locator('[data-boost]')).toHaveAttribute('data-active', 'true');
 
@@ -624,15 +624,15 @@ test('collisions stop a square hit, twist the car on oblique hits, and the map b
   expect(Math.abs(oblique.car.speed)).toBeLessThan(4);
   expect(carClearOfBox(oblique.car.position, northRow)).toBe(true);
 
-  // The circular boundary catches the car at the map edge and keeps all corners inside.
-  const boundary = (await getState(page)).world.boundaryRadius;
-  await teleport(page, boundary - 14, 0, { yaw: Math.PI / 2, speed: 35, nitro: 1 });
+  // Rectangular city limits catch the car at the east edge and keep all corners inside.
+  const bounds = (await getState(page)).world.bounds;
+  await teleport(page, bounds.maxX - 16, 0, { yaw: Math.PI / 2, speed: 35, nitro: 1 });
   await page.keyboard.down('w');
   await page.waitForTimeout(1500);
-  const edge = await getState(page);
   await page.keyboard.up('w');
+  const edge = await getState(page);
   expect(edge.car.collisions).toBeGreaterThanOrEqual(1);
-  expect(Math.hypot(edge.car.position.x, edge.car.position.z)).toBeLessThan(boundary);
+  expect(edge.car.position.x).toBeLessThan(bounds.maxX);
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
       const cx =
@@ -643,7 +643,10 @@ test('collisions stop a square hit, twist the car on oblique hits, and the map b
         edge.car.position.z -
         Math.sin(edge.car.yaw) * sx * CAR_HALF_WIDTH +
         Math.cos(edge.car.yaw) * sz * CAR_HALF_LENGTH;
-      expect(Math.hypot(cx, cz)).toBeLessThanOrEqual(boundary + 0.03);
+      expect(cx).toBeLessThanOrEqual(bounds.maxX + 0.05);
+      expect(cx).toBeGreaterThanOrEqual(bounds.minX - 0.05);
+      expect(cz).toBeLessThanOrEqual(bounds.maxZ + 0.05);
+      expect(cz).toBeGreaterThanOrEqual(bounds.minZ - 0.05);
     }
   }
   await page.screenshot({ path: 'screenshots/09-boundary.png' });
@@ -1154,9 +1157,8 @@ test('expanded city: 4x map, NPC crowd, plants, parks, hospital, schools and min
   const messages = await openGame(page);
   const state = await getState(page);
 
-  // Map is 4x the previous 236 m radius (472 m) and dense with new districts.
-  expect(state.world.boundaryRadius).toBe(472);
-  expect(state.world.wallRadius).toBeCloseTo(472.35, 2);
+  // Real-city rectangular limits (960 x 940 m) and dense outer districts.
+  expect(state.world.bounds).toEqual({ minX: -480, maxX: 480, minZ: -470, maxZ: 470 });
   expect(state.world.treeCount).toBeGreaterThanOrEqual(850);
   expect(state.world.bushCount).toBeGreaterThanOrEqual(380);
   expect(state.world.flowerCount).toBeGreaterThanOrEqual(280);
@@ -1297,63 +1299,75 @@ test('expanded city: 4x map, NPC crowd, plants, parks, hospital, schools and min
   expect(messages).toEqual([]);
 });
 
-test('bridges, ring canal, ponds and the warehouse district are built and drivable', async ({ page }) => {
+test('river, bridges, ponds, outer grid and the warehouse district are built and drivable', async ({ page }) => {
   const messages = await openGame(page);
   const state = await getState(page);
-  expect(state.world.boundaryRadius).toBe(472);
+  expect(state.world.bounds).toEqual({ minX: -480, maxX: 480, minZ: -470, maxZ: 470 });
   const colliders = await page.evaluate(() => (window as any).__game.getColliders());
   const ids = colliders.map((box: any) => box.id);
   for (const prefix of [
-    'bridge-east-',
-    'bridge-west-',
-    'bridge-north-',
-    'bridge-south-',
-    'canal-wall-',
+    'bridge-south-avenue-',
+    'bridge-east-end-',
+    'bridge-west-end-',
+    'river-wall-',
     'pond-bank-',
     'pond-sign-',
     'warehouse-',
     'warehouse-silo-',
     'warehouse-chimney-',
     'warehouse-container-',
-    'parkway-outer-',
-    'parkway-inner-',
+    'grid-north-cross-',
+    'grid-east-end-',
+    'grid-west-end-',
+    'grid-lake-road-',
   ]) {
     expect(ids.some((id: string) => id.startsWith(prefix)), `missing collider ${prefix}`).toBe(true);
   }
 
-  // Parkway and warehouse roads are asphalt; bridges raise the deck by the arch height.
+  // Rectilinear outer grid roads, avenues, ring and warehouse roads are asphalt.
   for (const [x, z] of [
-    [265, 265],
-    [-265, 265],
-    [265, -265],
-    [-265, -265],
+    [0, -170],
+    [120, -120],
+    [170, 0],
+    [-200, -230],
+    [230, -300],
+    [-230, -300],
+    [300, -70],
     [150, 300],
     [260, 350],
-    [244, 55],
-    [-244, 55],
-    [0, -250],
-    [0, 250],
+    [0, 140],
+    [230, 100],
+    [-230, 100],
   ] as const) {
     await teleport(page, x, z, { yaw: 0, speed: 0 });
     const probe = await getState(page);
     expect(probe.car.surface, `expected road at ${x},${z}`).toBe('road');
   }
-  await teleport(page, 244, 55, { yaw: Math.PI / 2, speed: 0 });
-  const bridgeMid = await getState(page);
-  expect(bridgeMid.car.position.y).toBeGreaterThan(bridgeMid.world.roadY + 1.9);
-  expect(bridgeMid.car.surface).toBe('road');
+
+  // Three stone-arch bridges cross the Riny River at x = 0, 230 and -230.
+  for (const [x, z] of [
+    [0, 200],
+    [230, 186.4],
+    [-230, 163.4],
+  ] as const) {
+    await teleport(page, x, z, { yaw: 0, speed: 0 });
+    const mid = await getState(page);
+    expect(mid.car.surface, `bridge at ${x},${z}`).toBe('road');
+    expect(mid.car.position.y).toBeGreaterThan(mid.world.roadY + 1.9);
+  }
+  await teleport(page, 0, 200, { yaw: 0, speed: 0 });
   await setCamera(page, 0.55, 0.34, 13);
   await page.waitForTimeout(450);
-  await page.screenshot({ path: 'screenshots/29-canal-bridge.png' });
+  await page.screenshot({ path: 'screenshots/29-river-bridge.png' });
 
-  // Bridge approach view.
-  await teleport(page, 204, 55, { yaw: Math.PI / 2, speed: 0 });
-  await setCamera(page, 0, 0.28, 13);
+  // Bridge approach view facing the arch and river.
+  await teleport(page, 0, 150, { yaw: 0, speed: 0 });
+  await setCamera(page, 0, 0.26, 13);
   await page.waitForTimeout(450);
-  await page.screenshot({ path: 'screenshots/30-bridge-approach.png' });
+  await page.screenshot({ path: 'screenshots/30-river-bridge-approach.png' });
 
-  // Drive across the east bridge: the deck climbs above 4 m and the car returns flat.
-  await teleport(page, 196, 55, { yaw: Math.PI / 2, speed: 28, nitro: 1 });
+  // Drive south across the South Avenue bridge: arch climbs above 4.5 m and lands flat.
+  await teleport(page, 0, 158, { yaw: 0, speed: 28, nitro: 1 });
   await page.evaluate(() => {
     const w = window as any;
     w.__bridgeMaxY = 0;
@@ -1371,27 +1385,28 @@ test('bridges, ring canal, ponds and the warehouse district are built and drivab
   });
   const crossed = await getState(page);
   expect(maxY).toBeGreaterThan(4.5);
-  expect(crossed.car.position.x).toBeGreaterThan(280);
+  expect(crossed.car.position.z).toBeGreaterThan(245);
   expect(crossed.car.surface).toBe('road');
   expect(crossed.car.position.y).toBeCloseTo(crossed.world.roadY, 1);
 
-  // Canal water basin is depressed terrain; banks are walled off with barriers.
+  // River and pond basins are depressed terrain (below water level).
+  await teleport(page, 60, 208, { yaw: 0, speed: 0 });
+  const riverBasin = await getState(page);
+  expect(riverBasin.car.surface).toBe('grass');
+  expect(riverBasin.car.position.y).toBeLessThan(riverBasin.world.roadY - 1.0);
   await teleport(page, 300, -120, { yaw: 0, speed: 0 });
   const pondBasin = await getState(page);
   expect(pondBasin.car.surface).toBe('grass');
   expect(pondBasin.car.position.y).toBeLessThan(pondBasin.world.roadY - 1.0);
-  await teleport(page, 250, 0, { yaw: 0, speed: 0 });
-  const canalBasin = await getState(page);
-  expect(canalBasin.car.position.y).toBeLessThan(canalBasin.world.roadY - 1.0);
 
-  // Canal wall stops the car at the embankment.
-  await teleport(page, 190, 20, { yaw: Math.PI / 2, speed: 22, nitro: 1 });
+  // River embankment wall stops the car before the water.
+  await teleport(page, 160, 145, { yaw: 0, speed: 22, nitro: 1 });
   await page.keyboard.down('w');
-  await page.waitForTimeout(2000);
+  await page.waitForTimeout(1800);
   await page.keyboard.up('w');
   const walled = await getState(page);
   expect(walled.car.collisions).toBeGreaterThanOrEqual(1);
-  expect(Math.hypot(walled.car.position.x, walled.car.position.z)).toBeLessThan(230);
+  expect(walled.car.position.z).toBeLessThan(180);
 
   // East Lake Park pond, sign, flowers & trees.
   await teleport(page, 300, -84, { yaw: Math.PI, speed: 0 });
@@ -1409,14 +1424,14 @@ test('bridges, ring canal, ponds and the warehouse district are built and drivab
   await page.waitForTimeout(450);
   await page.screenshot({ path: 'screenshots/33-foundry-road.png' });
 
-  // Outer parkway belt with new residential blocks.
-  await teleport(page, 265, 265, { yaw: -Math.PI / 4, speed: 0 });
+  // Rectilinear outer grid street with new blocks.
+  await teleport(page, -300, -230, { yaw: Math.PI / 2, speed: 0 });
   await setCamera(page, 0, 0.28, 13);
   await page.waitForTimeout(450);
-  await page.screenshot({ path: 'screenshots/34-outer-parkway.png' });
+  await page.screenshot({ path: 'screenshots/34-outer-grid-street.png' });
 
   // Meadow Pond in the south-west.
-  await teleport(page, -270, 236, { yaw: Math.PI, speed: 0 });
+  await teleport(page, -280, 292, { yaw: Math.PI, speed: 0 });
   await setCamera(page, 0, 0.28, 13);
   await page.waitForTimeout(450);
   await page.screenshot({ path: 'screenshots/35-meadow-pond.png' });

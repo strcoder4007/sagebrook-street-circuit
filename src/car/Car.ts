@@ -8,6 +8,7 @@ import {
   type CarKinematics,
 } from '../physics/carCollision.ts';
 import type { BoxCollider } from '../physics/CollisionWorld';
+import type { CityBounds } from '../world/Layout';
 import {
   createSurfaceInfo,
   type SurfaceInfo,
@@ -187,7 +188,7 @@ export class Car {
     controls: CarControls,
     track: Track,
     collisionBoxes: readonly BoxCollider[],
-    boundaryRadius: number,
+    bounds: CityBounds,
   ): void {
     const cfg = CONFIG.car;
     this.previousPosition.copy(this.position);
@@ -328,7 +329,7 @@ export class Car {
       cfg.halfWidth,
       cfg.halfLength,
       collisionBoxes,
-      boundaryRadius,
+      bounds,
       this.collisionTuning,
       this.collisionResponse,
     );

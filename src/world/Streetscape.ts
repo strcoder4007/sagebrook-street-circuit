@@ -19,7 +19,7 @@ import { CONFIG } from '../config';
 import { makeBoxCollider } from '../physics/carCollision';
 import type { BoxCollider } from '../physics/CollisionWorld';
 import { mergeStaticGroup } from '../utils/StaticMerge';
-import { EXTRA_STRAIGHTS, OUTER_RING, PARKWAY, PONDS, RINY_PARK } from './Layout';
+import { CITY_BOUNDS, EXTRA_STRAIGHTS, OUTER_RING, PONDS, RINY_PARK, insideCity, riverZAt } from './Layout';
 import type { Terrain } from './Terrain';
 import { createSurfaceInfo, createTrackFrame, type StreetEdge, type Track } from './Track';
 import { TOWNHOUSE_DEPTH, TOWNHOUSE_WIDTH, type TerraceRow } from './Townhouse';
@@ -54,7 +54,6 @@ const BIRCH_LEAF_COLORS = [0x9fb84a, 0xb6c85b, 0x8ca84b] as const;
 const BUSH_FLOWER_COLORS = [0xd65d5d, 0xf0c95a, 0xe8a3c8, 0xeee9f5] as const;
 const TREE_TARGET = 900;
 const TREE_MIN_SPACING = 4.5;
-const TREE_MAX_RADIUS = 444;
 const BUSH_TARGET = 420;
 const FLOWER_TARGET = 320;
 
@@ -144,7 +143,6 @@ function createWelcomeTexture(): CanvasTexture {
 export class Streetscape {
   readonly group = new Group();
   readonly vehicleColliders: BoxCollider[] = [];
-  readonly boundaryWallRadius = CONFIG.world.boundaryRadius + 0.35;
   treeCount = 0;
   bushCount = 0;
   flowerCount = 0;
@@ -412,7 +410,7 @@ export class Streetscape {
     };
 
     const tryPlaceGrass = (x: number, z: number, spacing = TREE_MIN_SPACING): boolean => {
-      if (x * x + z * z > TREE_MAX_RADIUS * TREE_MAX_RADIUS) return false;
+      if (!insideCity(x, z, 40)) return false;
       if (this.terrain.getHeightAt(x, z) < this.track.groundY - 0.16) return false;
       if (this.track.pavedClearance(x, z) < 1.35) return false;
       if (this.insideRow(x, z) || this.insideReserved(x, z)) return false;
@@ -421,7 +419,7 @@ export class Streetscape {
       return true;
     };
     const tryPlacePavement = (x: number, z: number): boolean => {
-      if (x * x + z * z > TREE_MAX_RADIUS * TREE_MAX_RADIUS) return false;
+      if (!insideCity(x, z, 14)) return false;
       this.track.surfaceInfoAt(x, z, roadInfo);
       if (roadInfo.surface !== 'pavement') return false;
       if (this.terrain.getHeightAt(x, z) < this.track.groundY - 0.16) return false;
@@ -519,17 +517,12 @@ export class Streetscape {
       const a = (i / 70) * Math.PI * 2;
       tryPlacePavement(Math.cos(a) * ringR, Math.sin(a) * ringR);
     }
-    const parkwayR = PARKWAY.radius + PARKWAY.halfWidth + PARKWAY.kerbWidth + PARKWAY.sidewalkWidth * 0.5;
-    for (let i = 0; i < 120; i++) {
-      const a = (i / 120) * Math.PI * 2;
-      tryPlacePavement(Math.cos(a) * parkwayR, Math.sin(a) * parkwayR);
-    }
 
-    // Random grove fill across parks, gardens and the outer belt.
+    // Random grove fill across the rectangular city (parks, gardens, outer corners).
+    const halfX = CITY_BOUNDS.maxX - 42;
+    const halfZ = CITY_BOUNDS.maxZ - 42;
     for (let attempt = 0; attempt < 180000 && accepted.length < TREE_TARGET; attempt++) {
-      const angle = rng() * Math.PI * 2;
-      const radius = Math.sqrt(rng()) * TREE_MAX_RADIUS;
-      tryPlaceGrass(Math.cos(angle) * radius, Math.sin(angle) * radius);
+      tryPlaceGrass((rng() * 2 - 1) * halfX, (rng() * 2 - 1) * halfZ);
     }
 
     for (const tree of accepted) {
@@ -666,20 +659,21 @@ export class Streetscape {
     const stemMat = this.material(0x3f5e33, 0.95, 0);
 
     const canPlace = (x: number, z: number, margin: number): boolean => {
-      if (x * x + z * z > TREE_MAX_RADIUS * TREE_MAX_RADIUS) return false;
+      if (!insideCity(x, z, 30)) return false;
       if (this.terrain.getHeightAt(x, z) < this.track.groundY - 0.16) return false;
       if (this.track.pavedClearance(x, z) < margin) return false;
       if (this.insideRow(x, z) || this.insideReserved(x, z, 0.9)) return false;
       return true;
     };
 
+    const halfX = CITY_BOUNDS.maxX - 42;
+    const halfZ = CITY_BOUNDS.maxZ - 42;
+
     // Flowering bushes: two to three blobs plus small bright flowers.
     let placedBushes = 0;
     for (let attempt = 0; attempt < 30000 && placedBushes < BUSH_TARGET; attempt++) {
-      const angle = rng() * Math.PI * 2;
-      const radius = Math.sqrt(rng()) * TREE_MAX_RADIUS;
-      const x = Math.cos(angle) * radius;
-      const z = Math.sin(angle) * radius;
+      const x = (rng() * 2 - 1) * halfX;
+      const z = (rng() * 2 - 1) * halfZ;
       if (!canPlace(x, z, 1.1)) continue;
       const g = new Group();
       g.position.set(x, this.terrain.getHeightAt(x, z), z);
@@ -715,10 +709,8 @@ export class Streetscape {
     let placedFlowers = 0;
     const flowerMats = [...bushFlower, this.material(0xf0c95a, 0.88, 0), this.material(0xe8a3c8, 0.88, 0)];
     for (let attempt = 0; attempt < 26000 && placedFlowers < FLOWER_TARGET; attempt++) {
-      const angle = rng() * Math.PI * 2;
-      const radius = Math.sqrt(rng()) * TREE_MAX_RADIUS;
-      const x = Math.cos(angle) * radius;
-      const z = Math.sin(angle) * radius;
+      const x = (rng() * 2 - 1) * halfX;
+      const z = (rng() * 2 - 1) * halfZ;
       if (!canPlace(x, z, 0.5)) continue;
       const g = new Group();
       g.position.set(x, this.terrain.getHeightAt(x, z), z);
@@ -1003,31 +995,61 @@ export class Streetscape {
     );
   }
 
-  /** Circular stone perimeter wall that marks the playable boundary of Riny Land. */
+  /** Rectangular stone city-limit wall around the playable bounds of Riny Land. */
   private buildBoundaryWall(): void {
-    const radius = this.boundaryWallRadius;
-    const segments = 240;
+    const { minX, maxX, minZ, maxZ } = CITY_BOUNDS;
     const stone = this.material(0x9c9588, 0.94, 0);
     const stoneCap = this.material(0xbab2a3, 0.92, 0);
     const stoneDark = this.material(0x837c70, 0.95, 0);
-    const segmentLength = (Math.PI * 2 * radius) / segments + 0.08;
     const baseY = this.track.groundY;
+    const off = 0.36;
+    const thickness = 0.62;
 
-    for (let i = 0; i < segments; i++) {
-      const angle = ((i + 0.5) / segments) * Math.PI * 2;
-      const x = Math.cos(angle) * radius;
-      const z = Math.sin(angle) * radius;
-      this.addBox(this.group, stone, 0.6, 1.1, segmentLength, x, baseY + 0.55, z, 0, -angle, 0);
-      this.addBox(this.group, stoneCap, 0.72, 0.12, segmentLength + 0.02, x, baseY + 1.16, z, 0, -angle, 0);
+    const horizontal = (zFixed: number, count: number): void => {
+      const len = (maxX - minX) / count;
+      for (let i = 0; i < count; i++) {
+        const x = minX + (i + 0.5) * len;
+        this.addBox(this.group, stone, len + 0.08, 1.1, thickness, x, baseY + 0.55, zFixed, 0);
+        this.addBox(this.group, stoneCap, len + 0.1, 0.12, thickness + 0.14, x, baseY + 1.16, zFixed, 0);
+      }
+    };
+    const vertical = (xFixed: number, count: number): void => {
+      const len = (maxZ - minZ) / count;
+      const riverHere = riverZAt(xFixed);
+      for (let i = 0; i < count; i++) {
+        const z = minZ + (i + 0.5) * len;
+        // Leave an open water gate where the Riny River leaves the city.
+        if (Math.abs(z - riverHere) < 26) continue;
+        this.addBox(this.group, stone, thickness, 1.1, len + 0.08, xFixed, baseY + 0.55, z, 0);
+        this.addBox(this.group, stoneCap, thickness + 0.14, 0.12, len + 0.1, xFixed, baseY + 1.16, z, 0);
+      }
+    };
+    const hCount = Math.ceil((maxX - minX) / 12);
+    const vCount = Math.ceil((maxZ - minZ) / 12);
+    horizontal(minZ - off, hCount);
+    horizontal(maxZ + off, hCount);
+    vertical(minX - off, vCount);
+    vertical(maxX + off, vCount);
+
+    // Pillars along all four sides (corners included twice, harmless).
+    const pillarH = Math.round((maxX - minX) / 44);
+    for (let i = 0; i <= pillarH; i++) {
+      const x = minX + ((maxX - minX) * i) / pillarH;
+      for (const z of [minZ - off, maxZ + off]) {
+        this.addBox(this.group, stoneDark, 0.95, 1.7, 0.95, x, baseY + 0.85, z, 0);
+        this.addBox(this.group, stoneCap, 1.15, 0.16, 1.15, x, baseY + 1.78, z, 0);
+        this.addBox(this.group, stoneDark, 1.05, 0.12, 1.05, x, baseY + 0.06, z, 0);
+      }
     }
-    const pillars = 64;
-    for (let i = 0; i < pillars; i++) {
-      const angle = (i / pillars) * Math.PI * 2;
-      const x = Math.cos(angle) * radius;
-      const z = Math.sin(angle) * radius;
-      this.addBox(this.group, stoneDark, 0.95, 1.7, 0.95, x, baseY + 0.85, z, 0, -angle, 0);
-      this.addBox(this.group, stoneCap, 1.15, 0.16, 1.15, x, baseY + 1.78, z, 0, -angle, 0);
-      this.addBox(this.group, stoneDark, 1.05, 0.12, 1.05, x, baseY + 0.06, z, 0, -angle, 0);
+    const pillarV = Math.round((maxZ - minZ) / 44);
+    for (let i = 0; i <= pillarV; i++) {
+      const z = minZ + ((maxZ - minZ) * i) / pillarV;
+      for (const x of [minX - off, maxX + off]) {
+        if (Math.abs(z - riverZAt(x)) < 28) continue;
+        this.addBox(this.group, stoneDark, 0.95, 1.7, 0.95, x, baseY + 0.85, z, 0);
+        this.addBox(this.group, stoneCap, 1.15, 0.16, 1.15, x, baseY + 1.78, z, 0);
+        this.addBox(this.group, stoneDark, 1.05, 0.12, 1.05, x, baseY + 0.06, z, 0);
+      }
     }
   }
 }

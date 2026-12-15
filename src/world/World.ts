@@ -6,7 +6,7 @@ import { BreakableLamps } from './BreakableLamps';
 import { Bridges } from './Bridges';
 import { CityDistrict } from './CityBuildings';
 import { Environment } from './Environment';
-import { CANAL, POND_PAD_DEPTH, PONDS, ROW_GAPS } from './Layout';
+import { CITY_BOUNDS, POND_PAD_DEPTH, PONDS, RIVER, ROW_GAPS, riverZAt, type CityBounds } from './Layout';
 import { NPCManager } from './NPCs';
 import type { MinimapBuilding, MinimapData } from '../ui/Minimap';
 import { Streetscape } from './Streetscape';
@@ -64,7 +64,7 @@ export class World {
   readonly collisionWorld: CollisionWorld;
   /** Live car obstacles: rows, city buildings, props, parked cars and intact lamps. */
   readonly vehicleColliders: BoxCollider[];
-  readonly boundaryRadius = CONFIG.world.boundaryRadius;
+  readonly bounds: CityBounds = { ...CITY_BOUNDS };
   readonly spawn = { x: CONFIG.car.spawnX, z: CONFIG.car.spawnZ, yaw: CONFIG.car.spawnYaw };
 
   private readonly townhouseKit: TownhouseKit;
@@ -84,15 +84,14 @@ export class World {
         dirt: false,
       },
     ];
-    // Ring canal basin: overlapping negative pads form a winding water channel.
-    for (let i = 0; i < CANAL.pads; i++) {
-      const angle = (i / CANAL.pads) * Math.PI * 2;
+    // Winding Riny River basin: negative pads following the river centerline.
+    for (let x = RIVER.xMin; x <= RIVER.xMax; x += RIVER.padStep) {
       pads.push({
-        x: CANAL.cx + Math.cos(angle) * CANAL.radius,
-        z: CANAL.cz + Math.sin(angle) * CANAL.radius,
-        radius: CANAL.padRadius,
-        blend: CANAL.padBlend,
-        height: baseHeight - CANAL.padDepth,
+        x,
+        z: riverZAt(x),
+        radius: RIVER.padRadius,
+        blend: RIVER.padBlend,
+        height: baseHeight - RIVER.padDepth,
         dirt: true,
       });
     }

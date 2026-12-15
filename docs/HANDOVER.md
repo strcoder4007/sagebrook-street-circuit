@@ -7,28 +7,26 @@
 | Game | **Riny Land** — third-person open-world city driving; no racing, laps or rivals |
 | Stack | Three.js 0.187, TypeScript 7, Vite 8, Playwright (dev only) |
 | Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name is `riny-land` v0.6.0 |
-| Map | **4× previous city (472 m radius)**: 12-street old-town grid + Crescent + Outer Ring (R170) + Outer Parkway (R375) + 4 avenues to ±448 + 4 drives + Warehouse Way / Foundry Road; ring canal (R250) with 4 stone-arch bridges; Town Square, central park, Riny Park, East Lake/Northwood/Meadow pond parks; hospital, school, academy, chapel, bandstand; 26 terrace rows / 124 units; 10 warehouses + 60+ city blocks |
+| Map | **Real rectangular city (960 × 940 m)**: bounds x -480..480, z -470..470 with rectangular stone limit wall; 12-street old-town grid + Crescent + inner Ring (R170) + 4 avenues to ±448 + 4 drives + Warehouse Way / Foundry Road + outer grid North Cross / East End / West End / Lake Road; winding **Riny River** with 3 stone-arch bridges; Town Square, central park, Riny Park, East Lake/Northwood/Meadow pond parks; hospital, school, academy, chapel, bandstand; 26 terrace rows / 124 units; 10 warehouses + 70+ city blocks |
 | Nature | **900 trees** across 5 species (plane/oak/conifer/blossom/birch), **420 flowering bushes**, **320 flower clusters** |
-| People | **8 NPC types**; 512-colour HSL clothing palette; ~207 walkers rendered with 16 instanced draw calls, following bridges/terrain heights |
-| Lamps | **438 breakable cast-iron lamps** (2 instanced draw calls), incl. bridges/pond parks; hit → collider removed, lamp topples |
-| Lighting/HUD | Procedural Web Audio + crash thud; minimal HUD counters, speedometer, **circular minimap** (cached bitmap + live player arrow), plain PAUSED card |
+| People | **8 NPC types**; 512-colour HSL clothing palette; ~197 walkers rendered with 16 instanced draw calls, following bridge/terrain heights |
+| Lamps | **692 breakable cast-iron lamps** (2 instanced draw calls), incl. bridges/pond parks/outer grid; hit → collider removed, lamp topples |
+| Lighting/HUD | Procedural Web Audio + crash thud; minimal HUD counters, speedometer, **rectangular minimap** (cached bitmap + live player arrow), plain PAUSED card |
 | Build | `npm run build` passes (Vite advisory chunk-size warning only) |
 | Unit tests | `npm run test:unit` — **12/12 passed** |
 | Browser tests | `npm run test:e2e` — **17/17 passed** in Google Chrome, no console errors/warnings |
 | Screenshots | 35 verification PNGs in git-ignored `screenshots/` |
 
-## Latest pass — 4× larger map with canal, bridges, ponds, warehouses
+## Latest pass — real rectangular city (no circular map), river, ponds, warehouses
 
-- **4× map size again**: boundary radius 236 → **472 m**; terrain 1400 m / 300 segments, town pad 486 m, fog 130–620 m, camera far 1500, boundary wall 472.35 m (240 segments / 64 pillars). Core city stays intact; outer districts fill the annulus.
-- **Ring canal (Riny Waterway)**: R250 canal with terrain-depression basin (48 negative pads, depth 1.8), water annulus 230–270 at groundY−0.35, stone embankment walls at R224/R276 with copings, skipped at bridges, plus 112 barrier colliders (vehicle-only).
-- **Four stone-arch bridges** (`Bridges.ts`): E/W at (±243.87, 55), N/S at (0, ±250); 68 m long, road half 5.6, sidewalks 1.9, arch 2.3 m. Deck/parapets/posts/piers/markings baked into one vertex-coloured mesh (single draw call) + 2 parapet colliders per bridge. `Track.surfaceInfoAt` exposes bridge deck heights; cars, camera, NPCs and lamps all ride the arch.
-- **Outer Parkway ring** at R375 (second curved boulevard) with 120 street trees, lamps, sidewalk NPC routes, 21 new blocks inside/outside the parkway, plus extended avenue terraces to ±436.
-- **Ponds/parks**: East Lake Park (300,-120 r18), Northwood Park (-105,-315 r20), Meadow Park (-270,195 r17) with terrain basins, water discs, rocks, wooden jetties, flower beds, RINY LAND park signs, bank-barrier rings, reserved tree circles, NPC walking loops and lamp posts.
-- **Warehouse district**: 10 warehouses along Warehouse Way (z=300, x 25..310) and Foundry Road (x=260, z 300..386): brick gabled & corrugated metal variants, loading docks, three roller doors, hazard bollards, canopies, high windows, signs (Freight Depot/Storage/Brewery/Mill/Logistics), side offices, rear silos/chimneys, stacked containers, yard slabs; colliders + tree reservations.
-- **Minimap** now draws the canal ring, three ponds + park halos, all rings/avenues/warehouse roads, stone bridge icons, warehouses and a `W` marker.
-- **Nature**: 900 trees (5 species), 420 bushes, 320 flowers; scatter rejects water basins and keeps trees inside R444 for clean boundary camera views. 438 breakable lamps.
-- **NPC height handling**: route y resampled via `surfaceInfoAt` each fixed step → walkers climb bridge decks and follow pond-park grass.
-- **Verification**: 17/17 E2E (new bridges/canal/ponds/warehouse test + screenshot inspection), 12/12 unit, build passes; 35 screenshots inspected. Bugs fixed during screenshot review: bridge parapet triangulation holes (wrong quad vertex order), meadow pond screenshot/block conflict (moved inner parkway block from 2.45 to 2.72 rad).
+- **No circular map**: replaced circular boundary/wall, circular minimap, circular outer parkway and circular ring canal. City limits are now rectangular `CITY_BOUNDS = {minX:-480,maxX:480,minZ:-470,maxZ:470}` (960 × 940 m), enforced analytically per car corner in `resolveCarCollisions` against `world.bounds`; the stone limit wall is a rectangular perimeter with water gates where the river leaves east/west; the minimap card is rounded-rectangular and maps the whole rectangular city.
+- **Winding Riny River**: east-west meandering river `z = 180 + 24 sin((x+60)/95) + 8 sin(x/38+0.8)` from x −476..476, terrain-depressed basin (pads every 14 m, depth 1.8), water ribbon at groundY−0.35, stone bank walls at ±16.5 with copings and chord barrier colliders.
+- **Three stone-arch bridges**: South Avenue (x=0, z≈199.9), East End Road (x=230, z≈186.5), West End Road (x=−230, z≈163.4); 68 m long, road half 5.6/5.0, sidewalk 1.9, arch 2.3 m; cars/NPCs/lamps ride the deck height; single merged mesh + 2 parapet colliders each.
+- **Rectilinear outer city grid**: North Cross Road (z=−230, x −448..448), East End Road (x=230, z −420..300), West End Road (x=−230, z −420..440), Lake Road (z=−70, x 230..448) replace the outer circular parkway; 33 new grid-facing blocks + removed ring blocks that conflicted with the river (ring angle 2.02, south avenue blocks z=191/207).
+- **Ponds/parks**: East Lake (300,−120 r18), Northwood (−105,−315 r20), Meadow (−280,250 r17, moved clear of river) with basins, water discs, rocks, jetties, signs, flower beds, bank barrier rings, tree groves, NPC loops and lamps.
+- **Warehouse district** unchanged: 10 brick/metal warehouses along Warehouse Way (z=300) and Foundry Road (x=260) with docks, roller doors, canopies, signs, silos, chimneys, containers.
+- **Nature/minimap**: 900 trees (5 species; scatter inside rectangular bounds inset 40 m), 420 bushes, 320 flowers, 692 breakable lamps. Minimap draws rectangular limits, river, ponds, bridges, all grid/outer/warehouse roads, warehouses and markers.
+- **Verification**: 17/17 E2E, 12/12 unit, build passes. Bugs fixed during screenshot review: bridge parapet quad triangulation holes; old canal/ring building positions conflicting with the new river (removed conflicting ring/south-avenue blocks, moved Meadow Pond to −280,250); boundary camera tree clipping handled by inset tree bounds.
 
 ## What changed in this pass (city expansion, NPCs, minimap, plants)
 
@@ -59,29 +57,29 @@
 
 ## Previous pass (open-world pivot, still current)
 
-- Riny Land rebrand, green road corner fix (junction pad winding), detailed roads/pavements, free roam + circular boundary + stone wall, removal of racing/rivals/LapTracker/race HUD, Space drift vs low-speed handbrake, SAT OBB collisions with restitution/friction/yaw kick, minimal HUD counters + speedometer, procedural crash/off-road audio.
+- Riny Land rebrand, green road corner fix (junction pad winding), detailed roads/pavements, free roam (originally circular boundary, since replaced by rectangular city limits), removal of racing/rivals/LapTracker/race HUD, Space drift vs low-speed handbrake, SAT OBB collisions with restitution/friction/yaw kick, minimal HUD counters + speedometer, procedural crash/off-road audio.
 - Startup camera-height interpolation bug fixed (`Car.reset` grounds position before snapshotting `previousPosition`).
 
 ## Verification performed
 
 - `npm run build` — passes (only expected Three.js >500 kB advisory).
 - `npm run test:unit` — **12/12 passed**: drive math (5), car collisions (5 incl. hitIds), grid/crescent/plaza/ring/avenue surfaces (2).
-- `npm run test:e2e` — **17/17 passed** on fresh dev server, Chrome, clean console, including bridges/canal/ponds/warehouses:
-  - load/HUD/minimap/draw budget, free roam, pedal ramps/brake priority, 100–0 braking + reverse, nitrous, Space drift vs handbrake, square/oblique collisions + 236 m boundary, pause/reset/mute, full camera suite + pointer lock, stall clamp, resize (stats/cluster/minimap non-overlap), Crescent/town square/landmarks, lamp break, expanded city tour (NPCs, plants, hospital, school, academy, Riny Park, ring, avenues, outer blocks, minimap pixels/update), quality low, WebGL fallback.
+- `npm run test:e2e` — **17/17 passed** on fresh dev server, Chrome, clean console, including river/bridges/ponds/warehouse district:
+  - load/HUD/minimap/draw budget, free roam, pedal ramps/brake priority, 100–0 braking + reverse, nitrous, Space drift vs handbrake, square/oblique collisions + rectangular city limits, pause/reset/mute, full camera suite + pointer lock, stall clamp, resize, Crescent/town square/landmarks, lamp break, expanded city tour (NPCs, plants, hospital, school, academy, Riny Park, avenues, inner ring, outer grid, minimap pixels/update), river/bridge drive/basin/river-wall collision/warehouse screenshots, quality low, WebGL fallback.
 - 28 screenshots inspected, including: spawn with minimap/NPCs, town square crowd + RINY LAND mosaic, east/south avenues, outer ring, hospital front/sign, school + court, academy front/sign, Riny Park arch/pond/flowers, outer blocks, crescent mouths, broken lamp, resized HUD.
 
 ## Tuning cheat sheet (`src/config.ts` / layout)
 
 | Area | Values |
 | --- | --- |
-| World | terrainSize 920, terrainSegments 240, townPadRadius 248, fog 86–330, boundaryRadius 236 |
+| World | terrainSize 1400, terrainSegments 260, townPadRadius 486, fog 130–620, bounds {minX:-480,maxX:480,minZ:-470,maxZ:470} |
 | Track | halfWidth 5.8, kerb 0.22, sidewalk 2.6, roadLift/sidewalkLift 0.13, markingLift 0.008 |
 | Road network | Crescent R42 hw4.9; Ring R170 hw6.2; avenues hw5.6; hospital/school drives hw4.2; academy hw3.8; park hw3.4 |
 | Car | maxSpeed 43, nitroMaxSpeed 55, engine 3.0, brake 9.5, lateralGrip 10, driftMinSpeed 6, driftLateralGrip 1.45, driftYawBoost 1.3, driftDeceleration 2.3 |
 | Collisions | restitution 0.18, tangentialFriction 0.025, frictionMax 0.28, yawFactor 0.011, maxYawKick 0.17 |
-| Canal/bridges | canal R250, water 230–270, walls 224/276, water offset −0.35; bridge halfLength 34, arch 2.3, road half 5.6, sidewalk 1.9 |
-| Ponds | East Lake (300,-120,r18), Northwood (-105,-315,r20), Meadow (-270,195,r17); basin depth 1.8 |
-| Warehouse roads | Warehouse Way z=300 x25..310; Foundry Road x=260 z300..386; half-width 5.0 |
+| River/bridges | riverZAt(x)=180+24sin((x+60)/95)+8sin(x/38+0.8), x −476..476, water offset −0.35, walls ±16.5; bridges at x=0,230,−230, halfLength 34, arch 2.3 |
+| Ponds | East Lake (300,-120,r18), Northwood (-105,-315,r20), Meadow (-280,250,r17); basin depth 1.8 |
+| Roads | Downtown grid 710 m + inner ring R170; avenues to ±448; outer grid North Cross z=-230, East End x=230, West End x=-230, Lake Rd z=-70; Warehouse Way z=300, Foundry Rd x=260 |
 | Spawn | (-10, 53.4), yaw π/2 |
 | NPCs | 8 types, 512-colour palette, 2–3 per route (~150 total) |
 | Plants | TREE_TARGET 900, TREE_MAX_RADIUS 444, BUSH_TARGET 420, FLOWER_TARGET 320 |
@@ -91,7 +89,7 @@
 - NPCs do not collide with the car or avoid one another; they follow fixed sidewalk/park routes (may clip through each other on shared paths).
 - Park paths and flower beds in Riny Park are visual only; pond/gazebo use box colliders.
 - Skid marks, smoke/sparks, moving traffic, ghost/replay, key rebinding UI, GLB model swap, touch controls and gamepad menus remain out of scope.
-- Terrain is flat inside the 486 m pad except canal/pond basins; grass height follows terrain, paving stays flat at groundY + 0.13. Canal/pond barriers are box rings (approximate circles); bridges have box parapet colliders (`blocksCamera=false`), so the camera can pass over low parapets.
+- Terrain is flat inside the 486 m pad except river/pond basins; grass height follows terrain, paving stays flat at groundY + 0.13. River banks use chord-box barriers and pond banks use box rings; bridges have box parapet colliders (`blocksCamera=false`), so the camera can pass over low parapets.
 - GitHub repo URL/local folder still use the old `sagebrook-street-circuit` slug; app/package/docs branding is Riny Land.
 - `window.__game` debug API and `screenshots/` are DEV/test surfaces.
 

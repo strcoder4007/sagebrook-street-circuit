@@ -1,4 +1,5 @@
 import type { BoxCollider } from './CollisionWorld.ts';
+import type { CityBounds } from '../world/Layout.ts';
 
 export interface CarKinematics {
   x: number;
@@ -110,7 +111,7 @@ export function resolveCarCollisions(
   halfWidth: number,
   halfLength: number,
   boxes: readonly BoxCollider[],
-  boundaryRadius: number,
+  bounds: CityBounds,
   tuning: CarCollisionTuning,
   out: CarCollisionResponse,
 ): void {
@@ -208,37 +209,42 @@ export function resolveCarCollisions(
       applyImpact(k, nx, nz, contactX, contactZ, tuning, out, box.id);
     }
 
-    // Circular map boundary: all four corners must stay inside the radius.
+    // Rectangular city limits: all four car corners must stay inside the bounds.
     const cosYaw = Math.cos(k.yaw);
     const sinYaw = Math.sin(k.yaw);
-    let worstDistance = 0;
-    let worstX = 0;
-    let worstZ = 0;
-    let worstRx = 0;
-    let worstRz = 0;
+    let worstPen = 0;
+    let boundNx = 0;
+    let boundNz = 0;
+    let boundRx = 0;
+    let boundRz = 0;
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
         const rx = cosYaw * sx * halfWidth + sinYaw * sz * halfLength;
         const rz = -sinYaw * sx * halfWidth + cosYaw * sz * halfLength;
         const cx = k.x + rx;
         const cz = k.z + rz;
-        const distance = Math.hypot(cx, cz);
-        if (distance > boundaryRadius && distance - boundaryRadius > worstDistance) {
-          worstDistance = distance - boundaryRadius;
-          worstX = cx;
-          worstZ = cz;
-          worstRx = rx;
-          worstRz = rz;
+        const checks: Array<[number, number, number]> = [
+          [bounds.minX - cx, 1, 0],
+          [cx - bounds.maxX, -1, 0],
+          [bounds.minZ - cz, 0, 1],
+          [cz - bounds.maxZ, 0, -1],
+        ];
+        for (const [pen, nx, nz] of checks) {
+          if (pen > worstPen) {
+            worstPen = pen;
+            boundNx = nx;
+            boundNz = nz;
+            boundRx = rx;
+            boundRz = rz;
+          }
         }
       }
     }
-    if (worstDistance > 0 && worstDistance < 50) {
+    if (worstPen > 0) {
       any = true;
-      const nx = -worstX / (worstDistance + boundaryRadius);
-      const nz = -worstZ / (worstDistance + boundaryRadius);
-      k.x += nx * (worstDistance + tuning.slop);
-      k.z += nz * (worstDistance + tuning.slop);
-      applyImpact(k, nx, nz, worstRx, worstRz, tuning, out, 'map-boundary');
+      k.x += boundNx * (worstPen + tuning.slop);
+      k.z += boundNz * (worstPen + tuning.slop);
+      applyImpact(k, boundNx, boundNz, boundRx, boundRz, tuning, out, 'map-boundary');
     }
 
     if (!any) break;

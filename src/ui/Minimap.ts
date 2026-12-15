@@ -1,9 +1,8 @@
-import { CONFIG } from '../config';
 import {
   ACADEMY,
   BRIDGES,
-  CANAL,
   CENTRAL_PARK,
+  CITY_BOUNDS,
   CRESCENT,
   CRESCENT_CORRIDOR_HALF,
   EXTRA_ARCS,
@@ -11,9 +10,11 @@ import {
   HOSPITAL,
   PONDS,
   RINY_PARK,
+  RIVER,
   SCHOOL,
   TOWN_SQUARE,
   WAREHOUSE_WAY,
+  riverZAt,
 } from '../world/Layout';
 
 export interface MinimapBuilding {
@@ -31,27 +32,24 @@ export interface MinimapData {
 }
 
 const CANVAS_SIZE = 512;
-
-function hexToRgba(hex: string, alpha: number): string {
-  const value = hex.replace('#', '');
-  const r = parseInt(value.slice(0, 2), 16);
-  const g = parseInt(value.slice(2, 4), 16);
-  const b = parseInt(value.slice(4, 6), 16);
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
+const MAP_PAD = 16;
 
 /**
- * Circular north-up minimap. The static city map (background, parks, roads,
- * buildings, landmark letters and the boundary wall) is painted once onto an
- * offscreen canvas; each update only blits that bitmap and draws the player
- * arrow, keeping the per-frame cost tiny.
+ * Rectangular north-up minimap matching the real-city bounds. The static city
+ * map (land, parks, river, ponds, plaza, roads, bridges, buildings, landmark
+ * letters and the rectangular city-limit wall) is painted once onto an
+ * offscreen bitmap; each update only blits it and draws the player arrow.
  */
 export class Minimap {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly background: HTMLCanvasElement;
   private readonly data: MinimapData;
-  private readonly radius: number;
+  private readonly scaleX: number;
+  private readonly scaleZ: number;
+  private readonly scale: number;
+  private readonly originX: number;
+  private readonly originZ: number;
   private lastX = Infinity;
   private lastZ = Infinity;
   private lastYaw = Infinity;
@@ -64,7 +62,13 @@ export class Minimap {
     if (!ctx) throw new Error('2D context unavailable for minimap');
     this.ctx = ctx;
     this.data = data;
-    this.radius = CONFIG.world.boundaryRadius;
+    const width = CITY_BOUNDS.maxX - CITY_BOUNDS.minX;
+    const height = CITY_BOUNDS.maxZ - CITY_BOUNDS.minZ;
+    this.scaleX = (CANVAS_SIZE - MAP_PAD * 2) / width;
+    this.scaleZ = (CANVAS_SIZE - MAP_PAD * 2) / height;
+    this.scale = Math.min(this.scaleX, this.scaleZ);
+    this.originX = CANVAS_SIZE / 2 - ((CITY_BOUNDS.minX + CITY_BOUNDS.maxX) / 2) * this.scale;
+    this.originZ = CANVAS_SIZE / 2 - ((CITY_BOUNDS.minZ + CITY_BOUNDS.maxZ) / 2) * this.scale;
     this.background = document.createElement('canvas');
     this.background.width = CANVAS_SIZE;
     this.background.height = CANVAS_SIZE;
@@ -83,34 +87,25 @@ export class Minimap {
     this.lastZ = z;
     this.lastYaw = yaw;
     const ctx = this.ctx;
-    const size = CANVAS_SIZE;
-    const half = size / 2;
-    ctx.clearRect(0, 0, size, size);
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(half, half, half - 4, 0, Math.PI * 2);
-    ctx.clip();
+    ctx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
     ctx.drawImage(this.background, 0, 0);
 
-    // Player arrow (map north-up: x right, z down).
-    const scale = (half - 18) / this.radius;
-    const px = half + x * scale;
-    const pz = half + z * scale;
+    const px = this.mapX(x);
+    const pz = this.mapZ(z);
     ctx.save();
     ctx.translate(px, pz);
     ctx.rotate(Math.PI - yaw);
     ctx.beginPath();
-    ctx.moveTo(0, -15);
-    ctx.lineTo(10, 11);
-    ctx.lineTo(0, 5.5);
-    ctx.lineTo(-10, 11);
+    ctx.moveTo(0, -13);
+    ctx.lineTo(9, 10);
+    ctx.lineTo(0, 5);
+    ctx.lineTo(-9, 10);
     ctx.closePath();
     ctx.fillStyle = '#ff7a2f';
     ctx.fill();
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 2.6;
     ctx.strokeStyle = '#fffaf0';
     ctx.stroke();
-    ctx.restore();
     ctx.restore();
   }
 
@@ -118,24 +113,29 @@ export class Minimap {
     this.ctx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
   }
 
+  private mapX(x: number): number {
+    return this.originX + x * this.scale;
+  }
+
+  private mapZ(z: number): number {
+    return this.originZ + z * this.scale;
+  }
+
   private paintBackground(): void {
     const ctx = this.background.getContext('2d');
     if (!ctx) return;
-    const size = CANVAS_SIZE;
-    const half = size / 2;
-    const scale = (half - 18) / this.radius;
-    const mapX = (x: number): number => half + x * scale;
-    const mapZ = (z: number): number => half + z * scale;
+    const scale = this.scale;
+    const mapX = (x: number): number => this.mapX(x);
+    const mapZ = (z: number): number => this.mapZ(z);
 
-    // Green belt land.
+    // Green belt land everywhere inside the city limits.
     ctx.fillStyle = '#6f9558';
-    ctx.fillRect(0, 0, size, size);
-    // Subtle outer country variation.
-    const gradient = ctx.createRadialGradient(half, half, 90, half, half, half);
-    gradient.addColorStop(0, 'rgba(255,255,255,0.06)');
-    gradient.addColorStop(1, 'rgba(20,45,25,0.28)');
+    ctx.fillRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+    const gradient = ctx.createLinearGradient(0, 0, 0, CANVAS_SIZE);
+    gradient.addColorStop(0, 'rgba(255,255,255,0.05)');
+    gradient.addColorStop(1, 'rgba(20,45,25,0.16)');
     ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, size, size);
+    ctx.fillRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
 
     const fillRectWorld = (minX: number, maxX: number, minZ: number, maxZ: number, color: string): void => {
       ctx.fillStyle = color;
@@ -144,24 +144,37 @@ export class Minimap {
     // Parks and gardens.
     fillRectWorld(CENTRAL_PARK.minX, CENTRAL_PARK.maxX, CENTRAL_PARK.minZ, CENTRAL_PARK.maxZ, '#4f7a47');
     fillRectWorld(RINY_PARK.minX, RINY_PARK.maxX, RINY_PARK.minZ, RINY_PARK.maxZ, '#4d7d45');
-    // Crescent inner gardens (south half-circle).
     ctx.fillStyle = '#4f7a47';
     ctx.beginPath();
     ctx.arc(mapX(CRESCENT.cx), mapZ(CRESCENT.cz), (CRESCENT.radius - CRESCENT_CORRIDOR_HALF) * scale, 0, Math.PI);
     ctx.fill();
-    // Pond parks: soft darker green halos plus blue water discs.
     for (const pond of PONDS) {
       ctx.fillStyle = '#4f7a47';
       ctx.beginPath();
-      ctx.arc(mapX(pond.x), mapZ(pond.z), (pond.r + 26) * scale, 0, Math.PI * 2);
+      ctx.arc(mapX(pond.x), mapZ(pond.z), (pond.r + 28) * scale, 0, Math.PI * 2);
       ctx.fill();
     }
-    // Ring canal (Riny Waterway): wide blue stroke along the canal centerline.
+
+    // Winding Riny River.
     ctx.strokeStyle = '#4b93ab';
-    ctx.lineWidth = Math.max(3, (CANAL.waterOuter - CANAL.waterInner) * scale);
+    ctx.lineWidth = Math.max(4, RIVER.waterHalfWidth * 2 * scale);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     ctx.beginPath();
-    ctx.arc(mapX(CANAL.cx), mapZ(CANAL.cz), CANAL.radius * scale, 0, Math.PI * 2);
+    let first = true;
+    for (let x = RIVER.xMin; x <= RIVER.xMax; x += 12) {
+      const px = mapX(x);
+      const pz = mapZ(riverZAt(x));
+      if (first) {
+        ctx.moveTo(px, pz);
+        first = false;
+      } else {
+        ctx.lineTo(px, pz);
+      }
+    }
     ctx.stroke();
+    ctx.lineCap = 'butt';
+
     // Riny Park pond and the outer-district ponds.
     ctx.fillStyle = '#4b93ab';
     ctx.beginPath();
@@ -176,7 +189,8 @@ export class Minimap {
     fillRectWorld(TOWN_SQUARE.minX, TOWN_SQUARE.maxX, TOWN_SQUARE.minZ, TOWN_SQUARE.maxZ, '#cfc7b5');
     fillRectWorld(-TOWN_SQUARE.entranceHalfWidth, TOWN_SQUARE.entranceHalfWidth, TOWN_SQUARE.maxZ, TOWN_SQUARE.entranceMaxZ, '#cfc7b5');
 
-    // Road helper.
+    const roadColor = '#555b60';
+    const roadEdge = '#8f9497';
     const strokeLine = (ax: number, az: number, bx: number, bz: number, widthMeters: number, color: string): void => {
       ctx.strokeStyle = color;
       ctx.lineWidth = Math.max(2, widthMeters * scale);
@@ -186,17 +200,14 @@ export class Minimap {
       ctx.lineTo(mapX(bx), mapZ(bz));
       ctx.stroke();
     };
-    const roadColor = '#555b60';
-    const roadEdge = '#8a8f92';
 
-    // Sidewalk halo under every road for readability.
+    // Sidewalk halos.
     for (const edge of this.data.edges) {
-      strokeLine(edge.ax, edge.az, edge.bx, edge.bz, CONFIG.track.halfWidth * 2 + 7, roadEdge);
+      strokeLine(edge.ax, edge.az, edge.bx, edge.bz, 5.8 * 2 + 7, roadEdge);
     }
     for (const def of EXTRA_STRAIGHTS) {
       strokeLine(def.ax, def.az, def.bx, def.bz, def.halfWidth * 2 + 7, roadEdge);
     }
-    // Crescent and ring halos.
     ctx.strokeStyle = roadEdge;
     ctx.lineWidth = (CRESCENT.halfWidth * 2 + 7) * scale;
     ctx.beginPath();
@@ -208,9 +219,10 @@ export class Minimap {
       ctx.arc(mapX(arc.cx), mapZ(arc.cz), arc.radius * scale, 0, Math.PI * 2);
       ctx.stroke();
     }
+
     // Asphalt.
     for (const edge of this.data.edges) {
-      strokeLine(edge.ax, edge.az, edge.bx, edge.bz, CONFIG.track.halfWidth * 2, roadColor);
+      strokeLine(edge.ax, edge.az, edge.bx, edge.bz, 5.8 * 2, roadColor);
     }
     for (const def of EXTRA_STRAIGHTS) {
       strokeLine(def.ax, def.az, def.bx, def.bz, def.halfWidth * 2, roadColor);
@@ -226,15 +238,17 @@ export class Minimap {
       ctx.arc(mapX(arc.cx), mapZ(arc.cz), arc.radius * scale, 0, Math.PI * 2);
       ctx.stroke();
     }
-    // Yellow centre hints on the main boulevards.
-    ctx.strokeStyle = 'rgba(230, 196, 92, 0.8)';
+
+    // Dashed centre hints.
+    ctx.strokeStyle = 'rgba(230, 196, 92, 0.78)';
     ctx.lineWidth = 1.2;
     ctx.setLineDash([5, 6]);
+    const hintColor = 'rgba(230, 196, 92, 0.78)';
     for (const edge of this.data.edges) {
-      strokeLine(edge.ax, edge.az, edge.bx, edge.bz, 1.0, 'rgba(230, 196, 92, 0.75)');
+      strokeLine(edge.ax, edge.az, edge.bx, edge.bz, 1.0, hintColor);
     }
     for (const def of EXTRA_STRAIGHTS) {
-      strokeLine(def.ax, def.az, def.bx, def.bz, 1.0, 'rgba(230, 196, 92, 0.75)');
+      strokeLine(def.ax, def.az, def.bx, def.bz, 1.0, hintColor);
     }
     for (const arc of EXTRA_ARCS) {
       ctx.beginPath();
@@ -243,13 +257,13 @@ export class Minimap {
     }
     ctx.setLineDash([]);
 
-    // Stone-arch bridges spanning the ring canal.
+    // Stone-arch road bridges.
     for (const bridge of BRIDGES) {
       ctx.save();
       ctx.translate(mapX(bridge.x), mapZ(bridge.z));
       if (bridge.axis === 'z') ctx.rotate(Math.PI / 2);
       const len = bridge.halfLength * 2 * scale;
-      const deckW = (bridge.roadHalfWidth + bridge.sidewalkWidth) * 2 * scale + 2;
+      const deckW = (bridge.roadHalfWidth + bridge.sidewalkWidth) * 2 * scale + 3;
       ctx.fillStyle = '#d6cdb8';
       ctx.strokeStyle = '#5b5448';
       ctx.lineWidth = 1.4;
@@ -269,11 +283,11 @@ export class Minimap {
       else if (b.id.startsWith('academy')) color = '#5b86b8';
       else if (b.id.startsWith('chapel')) color = '#9a6ea8';
       else if (b.id.startsWith('riny-tower')) color = '#3f6e7f';
-      else if (b.id.startsWith('crescent-')) color = '#b3755b';
       else if (b.id.startsWith('warehouse')) color = '#8a5a46';
-      else if (b.id.startsWith('canal-wall') || b.id.startsWith('pond-bank')) color = '#9aa39a';
+      else if (b.id.startsWith('crescent-')) color = '#b3755b';
       else if (b.id.startsWith('terrace-')) color = '#a5745f';
       else if (b.id.startsWith('square-')) color = '#a16b55';
+      else if (b.id.startsWith('grid-')) color = '#a98066';
       else if (b.id.startsWith('bandstand')) color = '#3d7a62';
       else if (b.id.startsWith('fountain')) color = '#5ba8c2';
       ctx.save();
@@ -305,23 +319,23 @@ export class Minimap {
     marker(0, 3, 'T', '#8f6f24');
     marker(WAREHOUSE_WAY.xMin + 90, WAREHOUSE_WAY.z, 'W', '#7a4a34');
 
-    // Boundary wall ring + subtle inner border.
-    ctx.strokeStyle = 'rgba(255, 245, 220, 0.85)';
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.arc(half, half, this.radius * scale, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.strokeStyle = hexToRgba('#143328', 0.55);
+    // Rectangular city-limit wall.
+    const left = mapX(CITY_BOUNDS.minX);
+    const top = mapZ(CITY_BOUNDS.minZ);
+    const w = (CITY_BOUNDS.maxX - CITY_BOUNDS.minX) * scale;
+    const h = (CITY_BOUNDS.maxZ - CITY_BOUNDS.minZ) * scale;
+    ctx.strokeStyle = 'rgba(255, 245, 220, 0.92)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(left, top, w, h);
+    ctx.strokeStyle = 'rgba(20, 51, 40, 0.6)';
     ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(half, half, this.radius * scale + 4.5, 0, Math.PI * 2);
-    ctx.stroke();
+    ctx.strokeRect(left - 3, top - 3, w + 6, h + 6);
 
     // Compass N.
     ctx.fillStyle = '#fffaf0';
-    ctx.font = '700 22px Georgia, "Times New Roman", serif';
+    ctx.font = '700 20px Georgia, "Times New Roman", serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    ctx.fillText('N', half, 8);
+    ctx.fillText('N', CANVAS_SIZE / 2, 6);
   }
 }

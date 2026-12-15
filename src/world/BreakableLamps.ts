@@ -15,7 +15,7 @@ import type { BoxCollider } from '../physics/CollisionWorld';
 import { makeBoxCollider } from '../physics/carCollision';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../config';
-import { CRESCENT, EXTRA_STRAIGHTS, OUTER_RING, PARKWAY, PONDS, inTownSquare } from './Layout';
+import { CRESCENT, EXTRA_STRAIGHTS, OUTER_RING, PONDS, insideCity, inTownSquare } from './Layout';
 import { createSurfaceInfo, type Track } from './Track';
 
 interface LampState {
@@ -278,7 +278,7 @@ export class BreakableLamps {
     const info = createSurfaceInfo();
 
     const tryAdd = (x: number, z: number): void => {
-      if (Math.hypot(x, z) > CONFIG.world.boundaryRadius - 4) return;
+      if (!insideCity(x, z, 4)) return;
       track.surfaceInfoAt(x, z, info);
       if (info.surface === 'road') return;
       if (inTownSquare(x, z)) return;
@@ -346,15 +346,13 @@ export class BreakableLamps {
         }
       }
     }
-    for (const ring of [OUTER_RING, PARKWAY]) {
-      const ringOuter = ring.radius + ring.halfWidth + ring.kerbWidth + 0.42;
-      const ringInner = ring.radius - ring.halfWidth - ring.kerbWidth - 0.42;
-      const ringSteps = ring.radius > 300 ? 96 : 44;
-      for (let i = 0; i < ringSteps; i++) {
-        const angle = (i / ringSteps) * Math.PI * 2;
-        const r = i % 2 === 0 ? ringOuter : ringInner;
-        tryAdd(Math.cos(angle) * r, Math.sin(angle) * r);
-      }
+    const ring2 = OUTER_RING;
+    const ringOuter = ring2.radius + ring2.halfWidth + ring2.kerbWidth + 0.42;
+    const ringInner = ring2.radius - ring2.halfWidth - ring2.kerbWidth - 0.42;
+    for (let i = 0; i < 44; i++) {
+      const angle = (i / 44) * Math.PI * 2;
+      const r = i % 2 === 0 ? ringOuter : ringInner;
+      tryAdd(Math.cos(angle) * r, Math.sin(angle) * r);
     }
     // Pond park lamps.
     for (const pond of PONDS) {

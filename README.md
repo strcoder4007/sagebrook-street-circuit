@@ -4,21 +4,21 @@ A browser-based third-person **open-world city driving game** built with **Three
 
 ## Highlights
 
-- **Large 4× city map (472 m radius)** — 4× the previous 236 m city (16× the original 118 m town): a 12-street old-town grid, curved **Crescent** and **Outer Ring** boulevards, a second **Outer Parkway** ring at radius 375, four radial avenues, hospital/school/academy/park drives, warehouse roads, a paved **Town Square**, central park, **Riny Park** and three new pond parks (**East Lake Park**, **Northwood Park**, **Meadow Park**), plus 60+ apartment/commercial blocks.
-- **Ring canal + four stone-arch bridges** — a 40 m-wide canal (Riny Waterway) wraps the old town at radius 250 with basin terrain, stone embankment walls/copings and barrier colliders. The E/W/N/S avenues cross it on brick-stone arch bridges with raised decks (2.3 m arch), parapets, newel posts, piers, lane markings and parapet colliders.
+- **Real rectangular city (960 × 940 m)** — no circular map: city limits are `x ∈ [-480, 480]`, `z ∈ [-470, 470]` with a rectilinear stone city-limit wall. A 12-street old-town grid + curved **Crescent** + inner ring boulevard forms downtown, extended by E/W/N/S radial avenues, a rectilinear outer grid (**North Cross Road**, **East End Road**, **West End Road**, **Lake Road**) and warehouse roads, with 70+ apartment/commercial blocks, Town Square, central park, Riny Park and three pond parks (**East Lake Park**, **Northwood Park**, **Meadow Park**).
+- **Winding Riny River + three stone-arch bridges** — a meandering east-west river cuts across the southern half of the city through a terrain-carved basin, with stone embankment walls and barrier colliders. **South Avenue**, **East End Road** and **West End Road** cross it on 68 m stone-arch bridges with raised 2.3 m decks, parapets, newel posts, piers, lane markings and parapet colliders.
 - **Industrial warehouse district** — 10 large warehouses along **Warehouse Way** and **Foundry Road**: brick gabled halls and corrugated metal sheds with loading docks, roller doors, hazard bollards, canopies, strip windows, roof vents/skylights, silos, brick chimneys, stacked shipping containers and `RINY LAND FREIGHT DEPOT / STORAGE / BREWERY / MILL / LOGISTICS` signs.
 - **Natural ponds** — three terrain-depressed outer ponds (East Lake, Northwood, Meadow) with water discs, stone/rock banks, wooden jetties, park signs, flower beds and bank barriers, plus the original Riny Park pond and flower beds.
 - **Landmarks & civic buildings** — classical **Town Hall** with columns, pediment, clock tower and `RINY LAND TOWN HALL` frieze; **Riny Tower** skyscraper; **Riny Land Hospital** (`H` emblem, teal glazing, helipad, ambulance wing); **Riny Land School** (bellcote, sports court); **Riny Land Academy**; **Crescent Chapel** with spire; bandstand in Crescent Gardens; 22+4 old-town terrace rows and 40+ city blocks with shopfronts like RINY LAND CAFE, BOOKS, HOTEL, BAKERY, PHARMACY, MARKET, RECORDS, TEA ROOM.
 - **RINY LAND in the world** — gateway arch, welcome board, town-square mosaic, Town Hall frieze, Riny Tower rooftop sign, park arch, school/hospital/academy signs and shop signs.
 - **8 NPC types with 512-colour clothing palette** — commuter, shopper, jogger, student, tourist, worker, elder and gardener, each with distinct silhouette/accessories (briefcase, shopping bags, backpack, sun hat, hard hat, walking stick, watering can, camera, hi-vis stripes…). Clothing colours are drawn from a 512-colour HSL palette; ~150 townsfolk stroll sidewalks, plazas, parks and ring/avenue pavements using two instanced meshes per type (16 draw calls total).
-- **Minimap** — circular north-up minimap bottom-left showing the whole city: parks, pond, plaza, all roads, buildings, landmark letters (`H` hospital, `S` school, `A` academy, `P` park, `T` town hall), boundary wall and a live player arrow.
+- **Minimap** — rectangular north-up minimap bottom-left matching the city limits: parks, river, ponds, plaza, all roads, bridges, buildings, landmark letters (`H` hospital, `S` school, `A` academy, `P` park, `T` town hall, `W` warehouse district), city-limit wall and a live player arrow.
 - **Detailed streets & junction fix** — the old footpath-overflow bug is fixed: pavement strips stop at junction pads, L-shaped corner aprons wrap closed corners, crescent mouths use curved paving aprons, and all roads are layered above pavement slabs. Roads have tarmac noise, double yellow lines, centre dashes, zebra crossings, stop bars and manholes.
-- **Nature** — **900 trees** in 5 species (plane, oak, conifer, blossom, birch) with trunks, boughs and layered canopies, **420 flowering bushes** and **320 flower clusters**, plus pond-park groves, canal-bank trees, parkway street trees and flower beds.
-- **Breakable lamp posts** — all **438 lamps** are instanced (2 draw calls) and individually collidable, including bridge lamps and pond-park lamps. Touching one knocks it over with a deterministic fall animation, removes its collider and lets the car drive through.
-- **Driving & physics** — ramped pedals, realistic engine/braking, throttle-gated nitrous, **Space drift** above 6 m/s (handbrake below), free roam onto pavement/grass/plazas, realistic SAT OBB collisions with push-out, restitution, friction and speed/angle-dependent yaw kick, plus the circular map boundary.
+- **Nature** — **900 trees** in 5 species (plane, oak, conifer, blossom, birch) with trunks, boughs and layered canopies, **420 flowering bushes** and **320 flower clusters**, plus pond-park groves, riverbank trees, street trees and flower beds.
+- **Breakable lamp posts** — all **692 lamps** are instanced (2 draw calls) and individually collidable, including bridge lamps and pond-park lamps. Touching one knocks it over with a deterministic fall animation, removes its collider and lets the car drive through.
+- **Driving & physics** — ramped pedals, realistic engine/braking, throttle-gated nitrous, **Space drift** above 6 m/s (handbrake below), free roam onto pavement/grass/plazas, realistic SAT OBB collisions with push-out, restitution, friction and speed/angle-dependent yaw kick, plus the rectangular city-limit boundary.
 - **Clean minimal HUD** — no world name, no controls legend, no race UI. Top-right FPS/HDG/POS/SURFACE counters, bottom-right speedometer (SVG arc, km/h, gear, nitrous, DRIFT tag), bottom-left minimap, and a plain `PAUSED` card.
 - **Audio & feedback** — procedural Web Audio engine, tyre squeal, nitrous whoosh, off-road rumble and crash thud; impact camera shake; nitrous vignette/FOV/flames.
-- **Performance & quality** — static terraces, city blocks, landmarks, streetscape, trees, bushes, waterworks, bridges and walls merged by material; lamps and NPCs instanced; cached minimap bitmap; ~580 draw calls and ~2.5M triangles at 60 FPS in test Chrome. `?quality=low` caps pixel ratio and shadow resolution; WebGL failure shows a fallback card; `window.__game` is DEV-only.
+- **Performance & quality** — static terraces, city blocks, landmarks, streetscape, trees, bushes, waterworks, bridges and walls merged by material; lamps and NPCs instanced; cached minimap bitmap; ~581 draw calls and ~2.6M triangles at 60 FPS in test Chrome. `?quality=low` caps pixel ratio and shadow resolution; WebGL failure shows a fallback card; `window.__game` is DEV-only.
 
 ## Quick start
 
@@ -61,7 +61,7 @@ npm run dev        # http://127.0.0.1:5173
 ```text
 src/
 ├── main.ts                  Entry; quality preset, WebGL fallback, DEV-only debug API
-├── config.ts                Handling, drift, collisions, camera, 472 m world, loop tuning
+├── config.ts                Handling, drift, collisions, camera, 960×940 m city, loop tuning
 ├── style.css                Minimal HUD, minimap, speedometer, boost vignette, fallback
 ├── audio/GameAudio.ts       Procedural engine/tyres/nitrous/off-road/crash audio
 ├── car/                     Car, CarController, CarModel, driveMath
@@ -71,18 +71,18 @@ src/
 ├── physics/                 CollisionWorld (camera rays) + carCollision (pure SAT solver)
 ├── ui/
 │   ├── HUD.ts               Counters, speedometer, pause overlay, minimap host
-│   └── Minimap.ts           Cached circular city minimap with live player arrow
+│   └── Minimap.ts           Cached rectangular city minimap with live player arrow
 ├── utils/                   MathUtils, StaticMerge
 └── world/
     ├── Layout.ts            Shared map data: road network, parks, plazas, landmark plots
     ├── World.ts             Composes terrain, track, rows, city district, streetscape, lamps, NPCs
     ├── Track.ts             Grid, Crescent, rings, avenues, warehouse roads, bridge heights, surfaces
-    ├── Bridges.ts           Four stone-arch canal bridges (deck, parapets, piers, markings, colliders)
+    ├── Bridges.ts           Three stone-arch river bridges (deck, parapets, piers, markings, colliders)
     ├── Terrain.ts           Low-poly height field + flat 248 m town pad
     ├── Environment.ts       Sky shader, lights, follow sun + shadow rig
     ├── Townhouse.ts         Georgian terrace kit + packed terrace rows
-    ├── CityBuildings.ts     Town Hall, Riny Tower, hospital, school, academy, parks, canal walls, warehouses, blocks
-    ├── Streetscape.ts       900 trees / 5 species, 420 bushes, 320 flower clusters, props, gate, 472 m wall
+    ├── CityBuildings.ts     Town Hall, Riny Tower, hospital, school, academy, parks, river walls, warehouses, blocks
+    ├── Streetscape.ts       900 trees / 5 species, 420 bushes, 320 flower clusters, props, gate, rectangular wall
     ├── BreakableLamps.ts    Instanced breakable lamp posts + fall animation
     └── NPCs.ts              8 NPC types, instanced crowd, 512-colour outfit palette
 ```
@@ -96,7 +96,7 @@ src/
 ## Verification
 
 - `npm run test:unit` — **12/12 passed**: drive math (5), car collision (5), Riny Land grid + curved Crescent + ring/avenue/plaza surface classification (2).
-- `npm run test:e2e` — **17/17 passed** in Google Chrome with no console errors/warnings: load/HUD/minimap/draw budget, free roam grass, pedals/brakes/nitrous, Space drift, square/oblique collisions + 472 m boundary, pause/reset/mute, full camera suite/pointer lock, stall clamp, resize, Crescent/town square/landmarks, breakable lamp posts, expanded city tour (NPCs, plants, hospital, school, academy, Riny Park, avenues, ring, outer blocks), bridges/canal/ponds/warehouse district (bridge arch drive, basin depth, canal wall collision, screenshots), `?quality=low`, WebGL fallback.
+- `npm run test:e2e` — **17/17 passed** in Google Chrome with no console errors/warnings: load/HUD/minimap/draw budget, free roam grass, pedals/brakes/nitrous, Space drift, square/oblique collisions + rectangular city limits, pause/reset/mute, full camera suite/pointer lock, stall clamp, resize, Crescent/town square/landmarks, breakable lamp posts, expanded city tour (NPCs, plants, hospital, school, academy, Riny Park, avenues, inner ring, outer grid blocks), river/bridges/ponds/warehouse district (bridge arch drive, basin depth, river-wall collision, screenshots), `?quality=low`, WebGL fallback.
 - `npm run build` passes (Vite advisory chunk-size warning only).
 - 35 verification screenshots are generated locally in `screenshots/` (git-ignored).
 

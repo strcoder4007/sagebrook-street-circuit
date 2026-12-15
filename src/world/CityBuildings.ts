@@ -25,7 +25,6 @@ import { mergeStaticGroup } from '../utils/StaticMerge';
 import {
   ACADEMY,
   BRIDGES,
-  CANAL,
   CRESCENT,
   CRESCENT_BLOCK_END,
   CRESCENT_BLOCK_RADIUS,
@@ -33,13 +32,14 @@ import {
   FOUNDRY_ROAD,
   HOSPITAL,
   OUTER_RING,
-  PARKWAY,
   PONDS,
   RINY_PARK,
+  RIVER,
   SCHOOL,
   TOWN_SQUARE,
   WAREHOUSE_WAY,
   bridgeDeckHalf,
+  riverZAt,
 } from './Layout';
 import type { Track } from './Track';
 
@@ -345,6 +345,24 @@ class CityKit {
     mesh.position.set(x, y, z);
     mesh.receiveShadow = true;
     mesh.castShadow = false;
+    parent.add(mesh);
+    return mesh;
+  }
+
+  addRawMesh(
+    parent: Object3D,
+    mat: Material,
+    geometry: BufferGeometry,
+    castShadow = false,
+    receiveShadow = true,
+  ): Mesh {
+    geometry.computeVertexNormals();
+    geometry.computeBoundingSphere();
+    this.geometries.push(geometry);
+    const mesh = new Mesh(geometry, mat);
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = receiveShadow;
+    mesh.matrixAutoUpdate = false;
     parent.add(mesh);
     return mesh;
   }
@@ -1274,47 +1292,90 @@ export class CityDistrict {
     const wood = kit.material(0x7a5638, 0.86);
     const steel = kit.material(0x2d3338, 0.55, 0.35);
 
-    // Ring canal water follows the terrain depression engineered in World.
-    const waterY = groundY + CANAL.waterOffset;
-    kit.addFlatRing(
-      this.group,
-      waterMat,
-      CANAL.waterInner,
-      CANAL.waterOuter,
-      CANAL.cx,
-      waterY,
-      CANAL.cz,
-    );
+    // Winding Riny River: flat water ribbon following the depressed terrain basin.
+    const waterY = groundY + RIVER.waterOffset;
+    const xs: number[] = [];
+    for (let x = RIVER.xMin; x < RIVER.xMax; x += 12) xs.push(x);
+    xs.push(RIVER.xMax);
+    const riverPositions: number[] = [];
+    for (let i = 0; i < xs.length - 1; i++) {
+      const x0 = xs[i]!;
+      const x1 = xs[i + 1]!;
+      const z0 = riverZAt(x0);
+      const z1 = riverZAt(x1);
+      const w = RIVER.waterHalfWidth;
+      const ax = x0, az = z0 - w;
+      const bx = x0, bz = z0 + w;
+      const cx = x1, cz = z1 - w;
+      const dx = x1, dz = z1 + w;
+      riverPositions.push(
+        ax, waterY, az, bx, waterY, bz, cx, waterY, cz,
+        bx, waterY, bz, dx, waterY, dz, cx, waterY, cz,
+      );
+    }
+    const riverGeometry = new BufferGeometry();
+    riverGeometry.setAttribute('position', new BufferAttribute(new Float32Array(riverPositions), 3));
+    kit.addRawMesh(this.group, waterMat, riverGeometry, false, true);
 
-    // Stone embankment walls with coping (visual segments + low barrier colliders).
-    for (const radius of [CANAL.wallInner, CANAL.wallOuter]) {
-      const visualSegments = 132;
-      const segLen = (Math.PI * 2 * radius) / visualSegments + 0.35;
-      for (let i = 0; i < visualSegments; i++) {
-        const angle = ((i + 0.5) / visualSegments) * Math.PI * 2;
-        const x = Math.cos(angle) * radius;
-        const z = Math.sin(angle) * radius;
-        if (this.inBridgeFootprint(x, z, 1.2)) continue;
-        const rot = -(angle + Math.PI / 2);
-        kit.addBox(this.group, stone, segLen, 2.35, CANAL.wallThickness, x, groundY - 0.15, z, rot);
-        kit.addBox(this.group, stoneCap, segLen + 0.18, 0.24, CANAL.wallThickness + 0.28, x, groundY + 1.14, z, rot);
+    // Stone embankment walls + barrier colliders along both river banks.
+    for (const side of [-1, 1] as const) {
+      const step = 8;
+      for (let x1 = RIVER.xMin; x1 < RIVER.xMax; x1 += step) {
+        const x2 = Math.min(RIVER.xMax, x1 + step);
+        const z1 = riverZAt(x1) + side * RIVER.wallOffset;
+        const z2 = riverZAt(x2) + side * RIVER.wallOffset;
+        const midX = (x1 + x2) / 2;
+        const midZ = (z1 + z2) / 2;
+        if (this.inBridgeFootprint(midX, midZ, 0.8)) continue;
+        const dx = x2 - x1;
+        const dz = z2 - z1;
+        const len = Math.hypot(dx, dz);
+        const rot = Math.atan2(-dz, dx);
+        kit.addBox(
+          this.group,
+          stone,
+          len + 0.2,
+          2.35,
+          RIVER.wallThickness,
+          midX,
+          groundY - 0.15,
+          midZ,
+          rot,
+        );
+        kit.addBox(
+          this.group,
+          stoneCap,
+          len + 0.26,
+          0.24,
+          RIVER.wallThickness + 0.28,
+          midX,
+          groundY + 1.14,
+          midZ,
+          rot,
+        );
       }
-      const barrierSegments = 56;
-      const barrierLen = (Math.PI * 2 * radius) / barrierSegments;
-      for (let i = 0; i < barrierSegments; i++) {
-        const angle = ((i + 0.5) / barrierSegments) * Math.PI * 2;
-        const x = Math.cos(angle) * radius;
-        const z = Math.sin(angle) * radius;
-        if (this.inBridgeFootprint(x, z, 1.6)) continue;
+      // Barrier colliders every two visual segments (~16 m chords).
+      const barrierStep = 16;
+      for (let x1 = RIVER.xMin; x1 < RIVER.xMax; x1 += barrierStep) {
+        const x2 = Math.min(RIVER.xMax, x1 + barrierStep);
+        const z1 = riverZAt(x1) + side * RIVER.wallOffset;
+        const z2 = riverZAt(x2) + side * RIVER.wallOffset;
+        const midX = (x1 + x2) / 2;
+        const midZ = (z1 + z2) / 2;
+        if (this.inBridgeFootprint(midX, midZ, 1.4)) continue;
+        const dx = x2 - x1;
+        const dz = z2 - z1;
+        const len = Math.hypot(dx, dz);
+        const rot = Math.atan2(-dz, dx);
         this.addCollider(
-          'canal-wall',
-          x,
-          z,
-          barrierLen / 2 + 0.2,
-          CANAL.wallThickness / 2 + 0.25,
-          -(angle + Math.PI / 2),
+          'river-wall',
+          midX,
+          midZ,
+          len / 2 + 0.25,
+          RIVER.wallThickness / 2 + 0.25,
+          rot,
           groundY - 1.2,
-          groundY + 1.3,
+          groundY + 1.35,
           false,
           false,
         );
@@ -2315,7 +2376,7 @@ export class CityDistrict {
     const nsRotWest = Math.PI / 2; // facade faces +X (east) for blocks on the west side
     const nsRotEast = -Math.PI / 2; // facade faces -X (west) for blocks on the east side
     const northZ = [-96, -127, -191, -207];
-    const southZ = [124, 141, 191, 207];
+    const southZ = [124, 141];
     for (let i = 0; i < northZ.length; i++) {
       const z = northZ[i]!;
       const w = i < 2 ? 12.5 : 13.5;
@@ -2332,7 +2393,7 @@ export class CityDistrict {
     }
 
     // Outer ring facing blocks (facing inward across the ring boulevard).
-    const ringAngles = [0.78, 1.15, 2.02, 2.45, 3.66, 4.1, 5.16, 5.56];
+    const ringAngles = [0.78, 1.15, 2.45, 3.66, 4.1, 5.16, 5.56];
     for (let i = 0; i < ringAngles.length; i++) {
       const angle = ringAngles[i]!;
       const radius = OUTER_RING.radius + OUTER_RING.halfWidth + OUTER_RING.kerbWidth + OUTER_RING.sidewalkWidth + 0.5 + 4.25;
@@ -2393,28 +2454,38 @@ export class CityDistrict {
         );
       }
     }
-    // Outer parkway ring blocks: inside and outside the big curved boulevard.
-    const ringCorridor = PARKWAY.halfWidth + PARKWAY.kerbWidth + PARKWAY.sidewalkWidth;
-    const innerBlockRadius = PARKWAY.radius - ringCorridor - 0.9 - 4.25;
-    const outerBlockRadius = PARKWAY.radius + ringCorridor + 0.9 + 4.25;
-    const outerAngles = [
-      -2.6, -2.15, -1.8, -1.1, -0.55, -0.1, 0.48, 1.95, 2.55, 3.38, 3.85, 4.18, 5.25, 5.68,
-    ];
-    for (let i = 0; i < outerAngles.length; i++) {
-      const angle = outerAngles[i]!;
-      const cx = Math.cos(angle) * outerBlockRadius;
-      const cz = Math.sin(angle) * outerBlockRadius;
-      const rotation = Math.atan2(-Math.cos(angle), -Math.sin(angle));
-      add(cx, cz, 13.5, 8.5, 4 + ((i * 2 + 1) % 4), rotation, i % 3 === 0, i % 2 === 0, 'parkway-outer');
+    // Rectilinear outer grid blocks along North Cross, East End, West End and Lake Road.
+    const gridCorridor = 5.0 + 0.22 + 2.2;
+    const gridCenterOff = gridCorridor + 0.6 + 4.25;
+    // North Cross Road (z = -230).
+    const northCrossNorth = [-380, -140, 75, 315];
+    const northCrossSouth = [-75, 135, 375];
+    for (let i = 0; i < northCrossNorth.length; i++) {
+      add(northCrossNorth[i]!, -230 - gridCenterOff, 13.5, 8.5, 4 + ((i * 2 + 1) % 4), 0, i % 2 === 0, i % 2 === 1, 'grid-north-cross');
     }
-    const innerAngles = [-2.45, -1.3, -0.65, 0.45, 2.72, 3.6, 5.3];
-    for (let i = 0; i < innerAngles.length; i++) {
-      const angle = innerAngles[i]!;
-      const cx = Math.cos(angle) * innerBlockRadius;
-      const cz = Math.sin(angle) * innerBlockRadius;
-      // Inside blocks face outward toward the parkway.
-      const rotation = Math.atan2(Math.cos(angle), Math.sin(angle));
-      add(cx, cz, 13.5, 8.5, 4 + ((i * 2) % 4), rotation, false, i % 2 === 1, 'parkway-inner');
+    for (let i = 0; i < northCrossSouth.length; i++) {
+      add(northCrossSouth[i]!, -230 + gridCenterOff, 13.5, 8.5, 4 + ((i * 3 + 2) % 4), Math.PI, i === 1, i % 2 === 0, 'grid-north-cross');
+    }
+    // West End Road (x = -230), avoiding the river bridge around z = 163.
+    const westEndZ = [-350, -160, -25, 250, 380];
+    for (let i = 0; i < westEndZ.length; i++) {
+      const z = westEndZ[i]!;
+      add(-230 - gridCenterOff, z, 13.5, 8.5, 4 + ((i * 2) % 4), Math.PI / 2, i === 1, i % 2 === 0, 'grid-west-end');
+      add(-230 + gridCenterOff, z, 13.5, 8.5, 4 + ((i * 2 + 3) % 4), -Math.PI / 2, i === 2, i % 2 === 1, 'grid-west-end');
+    }
+    // East End Road (x = 230), avoiding the river bridge around z = 186.
+    const eastEndZ = [-350, -160, -25, 100, 250];
+    for (let i = 0; i < eastEndZ.length; i++) {
+      const z = eastEndZ[i]!;
+      add(230 - gridCenterOff, z, 13.5, 8.5, 4 + ((i * 2 + 2) % 4), Math.PI / 2, i === 0, i % 2 === 1, 'grid-east-end');
+      add(230 + gridCenterOff, z, 13.5, 8.5, 4 + ((i * 2 + 1) % 4), -Math.PI / 2, i === 3, i % 2 === 0, 'grid-east-end');
+    }
+    // Lake Road (z = -70) east of East End Road, north of East Lake Park.
+    const lakeRoadX = [262, 330, 410];
+    for (let i = 0; i < lakeRoadX.length; i++) {
+      const x = lakeRoadX[i]!;
+      add(x, -70 - gridCenterOff, 13.5, 8.5, 4 + ((i * 2 + 1) % 4), 0, i === 1, i % 2 === 0, 'grid-lake-road');
+      add(x, -70 + gridCenterOff, 13.5, 8.5, 4 + ((i * 2 + 3) % 4), Math.PI, i === 2, i % 2 === 1, 'grid-lake-road');
     }
   }
 }

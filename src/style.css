@@ -88,7 +88,7 @@ body.pointer-locked #game {
   aspect-ratio: 1;
   overflow: hidden;
   border: 2px solid rgba(255, 250, 240, 0.75);
-  border-radius: 50%;
+  border-radius: 18px;
   background: #6f9558;
   box-shadow:
     0 14px 34px rgba(5, 14, 10, 0.36),

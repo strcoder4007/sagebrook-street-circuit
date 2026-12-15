@@ -1326,7 +1326,13 @@ export class Track {
 
     // ---- Ring & arterial markings --------------------------------------------
     const isMarkedRoad = (def: (typeof EXTRA_STRAIGHTS)[number]): boolean =>
-      def.id.startsWith('avenue-') || def.id === 'warehouse-way' || def.id === 'foundry-road';
+      def.id.startsWith('avenue-') ||
+      def.id === 'warehouse-way' ||
+      def.id === 'foundry-road' ||
+      def.id === 'north-cross' ||
+      def.id === 'east-end' ||
+      def.id === 'west-end' ||
+      def.id === 'lake-road';
 
     for (const arc of EXTRA_ARCS) {
       const blockedCenters: number[] = [];

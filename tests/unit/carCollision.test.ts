@@ -79,26 +79,35 @@ test('a head-on centred impact does not spin the car', () => {
   assert.ok(Math.abs(out.yawKick) < 1e-6, `unexpected spin ${out.yawKick}`);
 });
 
-test('the circular boundary contains every corner of the car', () => {
-  const radius = CONFIG.world.boundaryRadius;
+test('the rectangular city limits contain every corner of the car', () => {
+  const bounds = { minX: -100, maxX: 100, minZ: -80, maxZ: 80 };
   const car = makeCar({
-    x: radius + 2,
+    x: 102,
     z: 0,
     yaw: 0.4,
     vx: 14,
     vz: 0,
   });
   const out = createCollisionResponse();
-  resolveCarCollisions(car, HALF_WIDTH, HALF_LENGTH, [], radius, tuning, out);
+  resolveCarCollisions(car, HALF_WIDTH, HALF_LENGTH, [], bounds, tuning, out);
 
   assert.equal(out.hit, true);
   assert.ok(out.hitIds.includes('map-boundary'));
-  assert.ok(car.vx < 0, 'inward velocity after hitting the boundary');
+  assert.ok(car.vx < 0, 'inward velocity after hitting the city limit');
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
       const cx = car.x + Math.cos(car.yaw) * sx * HALF_WIDTH + Math.sin(car.yaw) * sz * HALF_LENGTH;
       const cz = car.z - Math.sin(car.yaw) * sx * HALF_WIDTH + Math.cos(car.yaw) * sz * HALF_LENGTH;
-      assert.ok(Math.hypot(cx, cz) <= radius + 0.02, `corner escaped at ${Math.hypot(cx, cz)}`);
+      assert.ok(cx >= bounds.minX - 0.02 && cx <= bounds.maxX + 0.02, `x corner escaped: ${cx}`);
+      assert.ok(cz >= bounds.minZ - 0.02 && cz <= bounds.maxZ + 0.02, `z corner escaped: ${cz}`);
     }
   }
+
+  // South edge as well.
+  const southCar = makeCar({ x: 10, z: 82, yaw: 0, vx: 0, vz: 12 });
+  const outSouth = createCollisionResponse();
+  resolveCarCollisions(southCar, HALF_WIDTH, HALF_LENGTH, [], bounds, tuning, outSouth);
+  assert.equal(outSouth.hit, true);
+  assert.ok(southCar.vz < 0);
+  assert.ok(southCar.z + HALF_LENGTH <= bounds.maxZ + 0.02);
 });

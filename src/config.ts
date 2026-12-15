@@ -7,14 +7,12 @@ export const CONFIG = {
   },
   world: {
     terrainSize: 1400,
-    terrainSegments: 300,
+    terrainSegments: 260,
     townPadRadius: 486,
     townPadBlend: 42,
     fogColor: 0xcfddd6,
     fogNear: 130,
     fogFar: 620,
-    /** Soft map boundary radius for the car (4× the previous 236 m city); the stone wall stands just outside it. */
-    boundaryRadius: 472,
   },
   track: {
     /** Asphalt half-width. */

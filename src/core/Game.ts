@@ -79,8 +79,7 @@ export interface GameDebugState {
   audioMuted: boolean;
   world: {
     name: string;
-    boundaryRadius: number;
-    wallRadius: number;
+    bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
     edgeCount: number;
     roadHalfWidth: number;
     roadY: number;
@@ -265,7 +264,7 @@ export class Game {
       this.controller.controls,
       this.world.track,
       this.world.vehicleColliders,
-      this.world.boundaryRadius,
+      this.world.bounds,
     );
     // Only real impacts make a sound; leaning on a wall does not re-trigger it.
     if (this.car.collisionIds.length > 0) {
@@ -410,8 +409,7 @@ export class Game {
       audioMuted: this.audio.muted,
       world: {
         name: 'Riny Land',
-        boundaryRadius: world.boundaryRadius,
-        wallRadius: world.streetscape.boundaryWallRadius,
+        bounds: { ...world.bounds },
         edgeCount: world.track.edges.length,
         roadHalfWidth: world.track.halfWidth,
         roadY: world.track.roadY,
