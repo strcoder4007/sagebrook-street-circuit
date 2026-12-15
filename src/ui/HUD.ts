@@ -55,6 +55,8 @@ export class HUD {
   private readonly minimap: Minimap;
   private lastFullMapKey = '';
   private wasMapOpen = false;
+  private lastMapCssWidth = 0;
+  private lastMapCssHeight = 0;
 
   private lastGaugeOffset = -1;
   private lastSpeed = '';
@@ -142,6 +144,25 @@ export class HUD {
     this.gaugeArc.style.strokeDashoffset = `${GAUGE_ARC_LENGTH}`;
   }
 
+  /** Fit the full map to the viewport while preserving its rendered aspect ratio. */
+  private fitFullMap(): void {
+    const width = this.fullMapCanvas.width;
+    const height = this.fullMapCanvas.height;
+    if (width <= 0 || height <= 0) return;
+    const scale = Math.min(
+      (window.innerWidth * 0.96) / width,
+      (window.innerHeight * 0.96) / height,
+    );
+    const cssWidth = width * scale;
+    const cssHeight = height * scale;
+    if (cssWidth !== this.lastMapCssWidth || cssHeight !== this.lastMapCssHeight) {
+      this.lastMapCssWidth = cssWidth;
+      this.lastMapCssHeight = cssHeight;
+      this.fullMapCanvas.style.width = `${cssWidth}px`;
+      this.fullMapCanvas.style.height = `${cssHeight}px`;
+    }
+  }
+
   update(state: HudState): void {
     this.minimap.update(state.x, state.z, state.yaw, state.mapOpen && !this.wasMapOpen);
     if (state.mapOpen) {
@@ -151,6 +172,7 @@ export class HUD {
         this.lastFullMapKey = key;
         this.minimap.renderFullMap(this.fullMapCanvas);
       }
+      this.fitFullMap();
     } else {
       this.mapModal.hidden = true;
       this.lastFullMapKey = '';

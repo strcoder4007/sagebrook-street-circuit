@@ -492,8 +492,9 @@ body.pointer-locked #game {
 
 .map-modal canvas {
   display: block;
-  width: min(96vw, calc(96vh * 1600 / 1018));
+  width: auto;
   height: auto;
+  max-width: 96vw;
   max-height: 96vh;
   border: 0;
   border-radius: 0;

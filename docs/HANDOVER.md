@@ -6,7 +6,7 @@
 | --- | --- |
 | Game | **Riny Land** — third-person open-world city driving; no racing, laps or rivals |
 | Stack | Three.js 0.187, TypeScript 7, Vite 8, Playwright (dev only) |
-| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name `riny-land` v0.14.0 |
+| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name `riny-land` v0.14.1 |
 | Map | **Traced real-city layout (1,732 × 2,015 m)**: bounds x -1032..700, z -830..1185; west boundary is a north-south lake (`LAKE_SHORE`, water mesh, stone embankment + 56 `lake-bank-*` colliders) extending from the north-west map to the southern Sahara Estate map; 482 road segments (~22.2 km) across the main city, north-west extension and south-west/southern Sahara Estate extension; West Roundabout (11.22 m centreline radius); 11 fenced named parks; 13 signposted landmarks; 761 placed traced buildings (718 main+north-west + 43 south-west+southern) in Indian-house style, 110 five-storey blocks right of Malhar Park road |
 | Nature | **900 trees** across 5 species, **420 flowering bushes**, **320 flower clusters** |
 | People | **8 NPC types**; 512-colour HSL palette; ~403 walkers in 16 instanced draw calls; car impacts throw pedestrians with speed-scaled impulse |
@@ -18,14 +18,20 @@
 | Browser tests | `npm run test:e2e` — **18/18 passed** in Google Chrome, no console errors/warnings |
 | Screenshots | 48 verification PNGs in git-ignored `screenshots/` |
 
-## Latest pass — pedestrian car impacts
+## Latest pass — full-map modal aspect ratio
+
+- **Bug** — the full-city bitmap is now 1600×1861 (world 1732×2015 m) but the modal CSS still forced the old 1600×1018 ratio and a width of `min(96vw, 96vh*1600/1018)`. The explicit width plus `max-height:96vh` squashed the map vertically and left it short on normal resolutions.
+- **Fix** — `.map-modal canvas` is now `width:auto; height:auto; max-width:96vw; max-height:96vh`; `HUD.fitFullMap()` measures the actual rendered full-map canvas and sets CSS width/height from `min(96vw/canvasW, 96vh/canvasH)`, preserving the exact map aspect ratio and filling the available height. It re-fits every HUD frame, so resizing the window while the modal is open stays correct.
+- **Test** — pause/reset/modal E2E now asserts the displayed canvas aspect equals the canvas pixel aspect, fits inside 96vw×96vh, and fills ~96% of the viewport height at 1440×900. Build, unit 13/13, E2E 18/18 pass; full-map screenshot re-checked.
+
+## Previous pass — pedestrian car impacts
 
 - **Pedestrian throw** — `NPCManager.handleCarImpact` runs after each car fixed step: tests the car OBB expanded by 0.35 m against every standing pedestrian, and on contact applies a one-shot throw. Direction blends car velocity (72%) with the car→person radial (28%); `npcThrowForSpeed` in `src/world/npcImpact.ts` scales horizontal speed (`min(38, 2.5 + 0.7·|v|)`), vertical lift (`min(8, 0.8 + 0.16·|v|)`) and tumble spin with car speed. `fixedUpdate` then integrates gravity, drag, a ground bounce, sliding friction and a tumble to 90°, leaving the person lying on the pavement/grass. Hits are ignored below 1 m/s and each pedestrian is only thrown once.
 - **Debug/test API** — `world.npcHits` count added to `getState()`, plus `window.__game.getNpcs()` returning `{x, z, knocked}` for tests.
 - **Tests** — new `tests/unit/npcImpact.test.ts` asserts throw speed/lift/spin grow with car speed and stay capped. New E2E test picks a colony-h835 pedestrian, drives into them at speed, asserts `npcHits` + knocked flag + >3 m displacement and further sliding; also verifies `getNpcs` reports knocked state. Unit **13/13**, E2E **18/18** clean console.
 - **Docs/version** — package/app version **0.14.0**; README/AGENTS/ARCHITECTURE updated for pedestrian impacts and debug API.
 
-## Previous pass — 90% fewer lamps, Mandir spawn, +40% speed, paved-only boundary, raised lake road
+## Earlier pass — 90% fewer lamps, Mandir spawn, +40% speed, paved-only boundary, raised lake road
 
 - **Lamps** — `BreakableLamps.collectSites` now keeps every 10th site (90% reduction): 1,188 → **119 lamps**, same 2 instanced draw calls; vehicle colliders 3,065 → **1,996**.
 - **Spawn** — `CONFIG.car` spawn/reset moved to `(-661.419, 316.1)` yaw `π` (north) on Sahara Estate Club Road directly in front of **Bharat Mata Mandir** (`-661.4, 255.3`); load screenshot now shows the temple straight ahead.

@@ -784,8 +784,16 @@ test('pause, reset and mute work without racing UI', async ({ page }) => {
   expect(modalStyle.shadow).toBe('none');
   expect(parseFloat(modalStyle.modalBorder)).toBe(0);
   const mapBox = await mapCanvas.boundingBox();
-  expect(mapBox!.width).toBeGreaterThan(800);
-  expect(mapBox!.height).toBeGreaterThan(500);
+  const mapPixels = await mapCanvas.evaluate((el: HTMLCanvasElement) => ({
+    width: el.width,
+    height: el.height,
+  }));
+  const viewport = page.viewportSize()!;
+  expect(mapBox!.width / mapBox!.height).toBeCloseTo(mapPixels.width / mapPixels.height, 3);
+  expect(mapBox!.width).toBeLessThanOrEqual(viewport.width * 0.96 + 1);
+  expect(mapBox!.height).toBeLessThanOrEqual(viewport.height * 0.96 + 1);
+  expect(mapBox!.height).toBeGreaterThan(viewport.height * 0.96 - 2);
+  expect(mapBox!.width).toBeGreaterThan(600);
   const frozenA = await getState(page);
   await page.waitForTimeout(300);
   const frozenB = await getState(page);

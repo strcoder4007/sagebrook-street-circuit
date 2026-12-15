@@ -91,11 +91,11 @@ Two `InstancedMesh` (iron body + glass lantern). Sites: both kerbs of every road
 
 ## HUD, local minimap & full-map modal
 
-- `HUD`: top-right counters (FPS/HDG/POS/SURFACE), bottom-right speedometer (speed, gear, nitro, drift), bottom-left `.hud__minimap` card, plain PAUSED overlay, and `.map-modal` (`data-map-modal`, `hidden` by default) containing `<canvas data-fullmap width="1600" height="1018">`.
-- `Minimap` paints a 1600×1018 full-city bitmap once: pale land, city tint, west lake polygon (teal fill + outline), 11 parks (shaded/unshaded fill + green dot + outline), building footprints from `city.colliders` (light gray, tinted landmarks), parallel road strokes (sidewalk halo then asphalt), roundabout, landmark dots.
+- `HUD`: top-right counters (FPS/HDG/POS/SURFACE), bottom-right speedometer (speed, gear, nitro, drift), bottom-left `.hud__minimap` card, plain PAUSED overlay, and `.map-modal` (`data-map-modal`, `hidden` by default) containing `<canvas data-fullmap>` sized dynamically by `renderFullMap` (currently 1600×1861).
+- `Minimap` paints a 1600×1861 full-city bitmap once: pale land, city tint, west lake polygon (teal fill + outline), 11 parks (shaded/unshaded fill + green dot + outline), building footprints from `city.colliders` (light gray, tinted landmarks), parallel road strokes (sidewalk halo then asphalt), roundabout, landmark dots.
   - `update(x, z, yaw, force)`: HUD minimap is a 512×298 north-up **local window** 280 m × 163 m around the car (`drawImage` crop of the full bitmap), with the player arrow at the centre and a local N marker. Redraws only when the car moves/turns (or forced on modal open).
   - `renderFullMap(canvas)`: copies the full bitmap and overlays park names, landmark names, `Riny Lake` label and the player marker.
-- When `mapOpen` is true, HUD unhides `.map-modal` and renders the full map; CSS makes it a fixed full-screen dark backdrop with a single borderless canvas (`border:0`, `border-radius:0`, `box-shadow:none`, width `min(96vw, 96vh*1600/1018)`). `M` toggles, `Escape` closes; the simulation is paused while open.
+- When `mapOpen` is true, HUD unhides `.map-modal` and renders the full map; CSS makes it a fixed full-screen dark backdrop with a single borderless canvas (`border:0`, `border-radius:0`, `box-shadow:none`). `HUD.fitFullMap` measures the actual full-map canvas (currently 1600×1861 for the 1732×2015 m world) and sets its CSS width/height to fit within `96vw × 96vh` without distortion; it re-fits on viewport resize while the modal is open. `M` toggles, `Escape` closes; the simulation is paused while open.
 
 ## Debug API (`window.__game`, DEV only)
 
