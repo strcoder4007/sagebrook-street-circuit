@@ -27,29 +27,29 @@ main.ts ──► Game
 - Two reference maps:
   - Main map (2496 × 1450 px): `mapX(px) = (px - 1248) * 0.561`, `mapZ(py) = (py - 725) * 0.561`.
   - South-west map (1178 × 938 px), anchored at the roundabout: `swX(nx) = mapX(122) + (nx - 713) * 0.561`, `swZ(ny) = mapZ(1302) + (ny - 277) * 0.561`.
-- `CITY_BOUNDS = { minX: -1032, maxX: 700, minZ: -407, maxZ: 695 }` (1,732 × 1,102 m).
+- `CITY_BOUNDS = { minX: -1032, maxX: 700, minZ: -830, maxZ: 1185 }` (1,732 × 2,015 m). Third north-west map (1064 × 1188) is mapped into old-map pixel coordinates through `oldX=(ix-292.3)/0.57143`, `oldY=(iy-425.7)/0.57143` (parks match at that scale); fourth/southern map is the south-west screenshot extended south using offset SW px = img2 px + (69, 238).
 - `src/world/Layout.ts` is pure data + helpers:
-  - `ROAD_TRACES` (main map, filtered of the replaced south-west overlap) → `ROADS`; `SW_ROAD_TRACES` (south-west map) → `ROADS`. Total 373 straight segments (~17.6 km). Styles: `LOCAL` (4.9 / 0.2 / 1.4), `ARTERIAL` (5.2 / 0.22 / 2.0), `SW_LOCAL` (3.9 / 0.2 / 1.2), `SW_ARTERIAL` (4.6 / 0.22 / 1.6).
+  - `ROAD_TRACES` (main map, filtered of the replaced south-west overlap) → `ROADS`; `SW_ROAD_TRACES` (south-west map) → `ROADS`. Total 482 straight segments (~22.2 km), including NW road traces stored with negative old-map pixels, extended stubs, SW south extensions and `sw-south-cross`/`stub1`/`stub2`. Styles: `LOCAL` (4.9 / 0.2 / 1.4), `ARTERIAL` (5.2 / 0.22 / 2.0), `SW_LOCAL` (3.9 / 0.2 / 1.2), `SW_ARTERIAL` (4.6 / 0.22 / 1.6).
   - `ROUNDABOUTS`: West Roundabout at (-631.686, 323.697), radius 11.22 m (20 px), half-width 3.5 m, kerb 0.22, sidewalk 1.4.
-  - `LAKE_SHORE`, `lakeShoreXAt(z)`, `inLake(x, z, margin)`: west-boundary lake running from `[-762, -407]` down the main-map coast to the south-west shore `[-863.4, 695]`.
+  - `LAKE_SHORE`, `lakeShoreXAt(z)`, `inLake(x, z, margin)`: west-boundary lake running from `[-832, -830]` (north-west map) down to `[swX(69), 1185]` (southern shore).
   - `PARKS` → 11 named parks (Atharav, Janta, Singh, Cluster 4, Vrindavani, Lalji, Sahara Garden, Durga, Bahubali, Cluster 5, Malhar). Every park rect is kept at least 0.35 m clear of all road corridors (asphalt + kerb + pavement) and the roundabout.
-  - `LANDMARKS` → 8 landmarks: NHAI office, Saumya's Sugarplum, Solarova Energy, Henry Harvin, The Indian Revolutionary School, Bharat Mata Mandir, 7Taxi, Sahara Sunset Point.
+  - `LANDMARKS` → 13 landmarks: NHAI office, Saumya's Sugarplum, Solarova Energy, Henry Harvin, HP Children's Academy (`landmark-hp-academy`), Bharat Mata Mandir, 7Taxi, Sahara Sunset Point, F.F.P. Play School, Lake View Studio, Sahara Estate Cricket Ground, Sahara Estate Lake View Club & Hotel, Lake View Swimming Pool.
   - `GATEWAY` → RINY LAND arch on the northern arterial at (-273.8, -382.0).
   - `distanceToSegment`, `distanceToRoundabout`, `insideCity`, `inPark`, `mapX`, `mapZ`, `swX`, `swZ`.
-- `mapBuildings.ts` (679 main-map rects) and `swBuildings.ts` (31 south-west rects, filtered from 80 decomposed raw rects with ≥8 px sides/area ≥120 and label/icon artefact removal). `CityDistrict` re-checks `footprintClear`, `inLake` and bounds at runtime.
+- `mapBuildings.ts` (718 rects: 679 main + 39 north-west) and `swBuildings.ts` (43 rects: 31 south-west + 12 southern), filtered against roads/roundabout/parks/lake/landmarks/bounds/labels with ≥8–9 px sides/area ≥120–140 and label/icon artefact removal. `CityDistrict` re-checks `footprintClear`, `inLake` and bounds at runtime.
 
 ## Terrain & configuration
 
 `src/config.ts`:
-- `world`: terrainSize 2900, terrainSegments 360, townPadRadius 1290, townPadBlend 60, fog 180–1000 m.
+- `world`: terrainSize 3500, terrainSegments 400, townPadRadius 1650, townPadBlend 60, fog 200–1200 m.
 - `track`: halfWidth 5.2 (debug/reference), sidewalkWidth 1.4, kerbWidth 0.22, road/sidewalk lift 0.13, markingLift 0.008.
-- `car`: spawn (-357.9, -382.1, yaw π/2), handling, nitrous, drift, collision tuning; `camera.far 2400`.
+- `car`: spawn (-357.9, -382.1, yaw π/2), handling, nitrous, drift, collision tuning; `camera.far 2800`.
 
 `Terrain` builds one vertex-coloured low-poly height field; `World` passes one flat pad covering the expanded rectangle. Ground/road heights are flat inside the city, rolling hills outside the pad.
 
 ## Track
 
-- Builds `edges: StreetEdge[]` from `ROADS` (373) and concatenated segments for `closestPoint`/`frameAt`.
+- Builds `edges: StreetEdge[]` from `ROADS` (482) and concatenated segments for `closestPoint`/`frameAt`.
 - `buildSurfaceMeshes()`: per road full-width pavement slab + kerb strips at `roadY - 0.006` (+tiny lifts), four asphalt shading bands at `roadY + (index % 5) * 0.00022`, dashed centre lines (yellow for arterials/Boulevard, white for locals) at `roadY + markingLift`.
 - Roundabout: ring pavement/apron, kerb, two asphalt bands, dashed centre circle, grass island ring + sand centre disc; triangle winding face-up (fixed so ring/island/markings render from above).
 - `surfaceInfoAt(x, z, out)`: checks all roads (road wins over pavement) then roundabout (ring = road, island and outer apron = pavement), else grass at `terrain.getHeightAt`.
@@ -59,8 +59,8 @@ main.ts ──► Game
 
 Owns `group`, `colliders`, `cameraColliders`, `reservedBoxes`, `reservedCircles`, `geometries`. `CityKit` provides shared geometry, cached flat-shaded materials and canvas sign textures. Construction order:
 1. **Parks** — lawn plane, 2.2 m cross paths, hedge/stone perimeter fence inset 0.9 m, pillars at corners/gate jambs, gate openings on all four sides aligned to the cross paths (south gate widened around the sign), English/Hindi sign board (`park-sign-<id>` blocksCamera=false), fence colliders `park-fence-<id>-<n>` (blocksCamera=false, reserved). 11 parks → 88 fence colliders.
-2. **Landmarks** — 8 signposted landmarks. Generic landmark builder: plinth/body/cornice/roof/windows on front/back, facade sign; school adds wings + portico; temple adds stepped shikhara + gold finial + orange portico; taxi adds blue bands/door; bakery adds awnings. Viewpoint (Sahara Sunset Point) builds a stone deck, low parapet, bench and sign on two posts (`landmark-sahara-sunset-sign`, blocksCamera=false).
-3. **Traced buildings** — main-map rects (`grid-b-*`, 679 placed) and south-west rects (`grid-sw-*`, 31 placed): converts to world boxes, checks `footprintClear` (all corners/centre vs every road corridor, roundabout, parks, lake), bounds inset, derives 1–4 storeys from footprint area, hashes wall/roof colours, adds all-side windows, doors, pent roof or flat roof/parapet/tank, collider.
+2. **Landmarks** — 13 signposted landmarks. Generic landmark builder: plinth/body/cornice/roof/windows on front/back, facade sign; school adds wings + portico (HP Children's Academy, F.F.P. Play School); temple adds stepped shikhara + finial + orange portico; taxi adds blue bands/door; bakery awnings; hotel cream/maroon palette and `#fff3e0` sign. Viewpoint builds stone deck + bench + sign. Ground (cricket ground) builds grass field, centre pitch/creases, stumps, boundary posts and sign + reserved box + `landmark-cricket-ground-sign`. Pool builds stone deck, tile rim, blue water, lane lines, ladder rails, sign and basin/sign colliders (`landmark-swimming-pool-basin`, `landmark-swimming-pool-sign`).
+3. **Traced buildings (Indian house style)** — main-map rects (`grid-b-*`, 718 placed incl. north-west) and south-west rects (`grid-sw-*`, 43 placed incl. southern): converts to world boxes, checks `footprintClear` (all corners/centre vs every road corridor, roundabout, parks, lake) + bounds inset. Storeys: `5` if `cx > mapX(1846)` (right of the vertical road beside Malhar Park, 110 blocks, collider ~19 m tall) else `1` if areaPx < 380 or `2`. Walls use pastel plaster palette (cream/pale green/beige/peach/off-white), trim palette (brown/maroon/white/tan), concrete roof palette. Each house gets plinth, storey trim bands, flat roof slab, 4 parapet walls + caps, front terrace iron railing (top/mid bars + 5 posts), stair bulkhead + slab, rooftop cylinder tank (if width/depth > 4.2 m), all-side windows with warm/cool glass, plaster sills/lintels and two front iron grille bars per front window, framed door, and a projecting porch (pillars + canopy slab + triangular pediment prism + cornice; 2-storey houses get upper porch railing) that projects 0.55 m only when extra clearance `footprintClear(..., halfD+0.62, 0.12)` and bounds permit, otherwise 0.16 m; collider depth includes porch projection. Window/door colours, heights and trims hash from building index.
 4. **Lake** — water surface built as a triangle strip from `CITY_BOUNDS.minX` to `LAKE_SHORE` at groundY+0.05 (teal `MeshStandardMaterial`, face-up winding); stone embankment/coping boxes + `lake-bank-*` colliders along each shoreline segment (blocksCamera=false, reserved). West wall is absent; Streetscape skips wall segments/pillars inside/over the lake.
 5. **Roundabout planters** — stone ring, soil disc, 8 flower cones and `roundabout-planter-*` collider.
 6. `mergeStaticGroup(this.group)` merges all meshes by material.
@@ -69,15 +69,15 @@ Owns `group`, `colliders`, `cameraColliders`, `reservedBoxes`, `reservedCircles`
 
 ## Streetscape
 
-Merged by material: 900 trees (park grids, alternating-side street trees, open-plot/boundary fill, never in lake/paving/reserved), 420 flowering bushes, 320 flower clusters, benches/bins along selected roads, 6 pillar boxes, bus shelter + sign on Main Boulevard, 7 parked cars, RINY LAND gateway arch at `GATEWAY` (two `gateway-post-*` colliders), welcome board near spawn, and the rectangular stone city wall on north/east/south (skipping lake segments; west side open lake).
+Merged by material: 900 trees (park grids, alternating-side street trees, open-plot/boundary fill, never in lake/paving/reserved), 420 flowering bushes, 320 flower clusters, benches/bins along selected roads, 6 pillar boxes, bus shelter + sign on Main Boulevard, 7 parked cars, RINY LAND gateway arch at `GATEWAY`, welcome board near spawn, and the rectangular stone city wall on north/east/south (skipping lake segments; west side open lake).
 
 ## BreakableLamps
 
-Two `InstancedMesh` (iron body + glass lantern). Sites: both kerbs of every road segment (38 m spacing, edges ≥20 m), 6 around the roundabout, 5 per park; skips roads shorter than 20 m and any site inside the lake (+1 m). Each lamp creates a `lamp-<n>` collider. `World.onCarCollisions` calls `breakFromCollider`, removes the collider, and `fixedUpdate` integrates the toppling animation. Current count 908 → 2 draw calls.
+Two `InstancedMesh` (iron body + glass lantern). Sites: both kerbs of every road segment (38 m spacing, edges ≥20 m), 6 around the roundabout, 5 per park; skips roads shorter than 20 m and any site inside the lake (+1 m). Each lamp creates a `lamp-<n>` collider. `World.onCarCollisions` calls `breakFromCollider`, removes the collider, and `fixedUpdate` integrates the toppling animation. Current count 1,188 → 2 draw calls.
 
 ## NPCs
 
-8 types with merged outfit/body geometry (`vertexColors`), two `InstancedMesh` per type (16 draw calls). Routes: one pavement route per road edge (alternating side, trimmed), roundabout perimeter loop, and three routes per park (internal loop, cross paths, south promenade). One walker per route (298) with deterministic speeds/directions/phases and 512-colour HSL outfit palette; heights from `track.surfaceInfoAt` (+4 cm on grass). No car collision.
+8 types with merged outfit/body geometry (`vertexColors`), two `InstancedMesh` per type (16 draw calls). Routes: one pavement route per road edge (alternating side, trimmed), roundabout perimeter loop, and three routes per park (internal loop, cross paths, south promenade). One walker per route (403) with deterministic speeds/directions/phases and 512-colour HSL outfit palette; heights from `track.surfaceInfoAt` (+4 cm on grass). No car collision.
 
 ## Physics, input & game loop
 
@@ -96,10 +96,10 @@ Two `InstancedMesh` (iron body + glass lantern). Sites: both kerbs of every road
 
 ## Debug API (`window.__game`, DEV only)
 
-`getState()` exposes car, camera, input, `paused`, `mapOpen`, `audioMuted`, world counts (`bounds` -1032..700 / -407..695, `edgeCount` 373, `roadHalfWidth` 5.2, tree/bush/flower counts, species, parkedCarCount 7, lampCount 908, brokenLamps, npcCount 298, npcTypes 8, clothingPaletteSize 512, uniqueClothingColors, cameraColliderCount 717, vehicleColliderCount 2700, terrain heights, spawn), renderer stats (~376 calls, ~2.77M triangles at 1440×900). Methods: `teleportCar`, `resetCar`, `getColliders`, `setCamera`, `getCarScreenPosition`.
+`getState()` exposes car, camera, input, `paused`, `mapOpen`, `audioMuted`, world counts (`bounds` -1032..700 / -830..1185, `edgeCount` 482, `roadHalfWidth` 5.2, tree/bush/flower counts, species, parkedCarCount 7, lampCount 1188, brokenLamps, npcCount 403, npcTypes 8, clothingPaletteSize 512, uniqueClothingColors (~293), cameraColliderCount 771, vehicleColliderCount 3065, terrain heights, spawn), renderer stats (~413 calls, ~4.16M triangles at 1440×900). Methods: `teleportCar`, `resetCar`, `getColliders`, `setCamera`, `getCarScreenPosition`.
 
 ## Testing & performance
 
 - Unit (`tests/unit/*.test.ts`, native TS stripping, explicit `.ts` imports in Node-tested files): driveMath 5, carCollision 5, surface 2 (network/bounds/lake/parks + every road midpoint road + pavement/grass/park/roundabout classification). Track/Terrain run headless.
-- E2E (`tests/game.spec.ts`, Playwright/Chrome 1440×900, one worker): 17 tests covering HUD/local minimap, free roam, pedals/brakes, nitrous on Shift & X, drift, collisions + city bounds, pause/reset/mute (`N`) + map modal (`M`/`Esc`, borderless, pauses sim), camera suite + pointer lock + obstruction, stall, resize, traced street map/roundabout/Singh Park/landmarks, lamp break, traced city tour (11 parks + fences, landmarks, buildings, road surfaces, minimap + modal pixels + modal screenshot, views), full road-network surface sampling + roundabout drive + school collision + lake boundary stop + SW landmarks + screenshots, quality low, WebGL fallback. 41 screenshots in git-ignored `screenshots/`.
-- Typical scene: ~376 draw calls, ~2.77M triangles at 1440×900, 60 FPS in test Chrome; load ~2–3 s.
+- E2E (`tests/game.spec.ts`, Playwright/Chrome 1440×900, one worker): 17 tests covering HUD/local minimap, free roam, pedals/brakes, nitrous on Shift & X, drift, collisions + city bounds, pause/reset/mute (`N`) + map modal (`M`/`Esc`, borderless, pauses sim), camera suite + pointer lock + obstruction, stall, resize, traced street map/roundabout/Singh Park/landmarks, lamp break, traced city tour (11 parks + fences, landmarks, buildings, road surfaces, minimap + modal pixels + modal screenshot, views), full road-network surface sampling + roundabout drive + school collision + lake boundary stop + SW landmarks + screenshots, quality low, WebGL fallback. 48 screenshots in git-ignored `screenshots/`.
+- Typical scene: ~413 draw calls, ~4.16M triangles at 1440×900, 60 FPS in test Chrome; load ~3 s.

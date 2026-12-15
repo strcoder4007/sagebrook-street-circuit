@@ -1,8 +1,8 @@
 {
   "name": "riny-land",
   "private": true,
-  "version": "0.11.0",
-  "description": "Riny Land: third-person open-world city driving game on a traced real-city map (1732 x 1102 m) with a west-boundary lake, south-west Sahara Estate extension, roundabout, 11 fenced parks, landmarks, traced buildings, zoomed local minimap, full-map modal, drift and collisions. Built with Three.js and TypeScript.",
+  "version": "0.12.0",
+  "description": "Riny Land: third-person open-world city driving game on a 1732 x 2015 m traced real-city map with a west-boundary lake, north-west and Sahara Estate extensions, 13 landmarks, 11 fenced parks, Indian-house-style buildings, a 5-storey Malhar-right zone, zoomed local minimap, full-map modal, drift and collisions. Built with Three.js and TypeScript.",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",

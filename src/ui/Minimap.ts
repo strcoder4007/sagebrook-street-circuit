@@ -149,11 +149,11 @@ export class Minimap {
     for (const lm of LANDMARKS) {
       const px = this.fullToX(lm.x);
       const pz = this.fullToY(lm.z);
-      const up = lm.id === 'landmark-school' ? -26 : -18;
+      const up = lm.kind === 'school' ? -26 : lm.kind === 'ground' ? -42 : -18;
       ctx.lineWidth = 3.5;
       ctx.strokeStyle = 'rgba(255,250,240,0.95)';
       ctx.strokeText(lm.name, px, pz + up);
-      ctx.fillStyle = lm.kind === 'school' ? '#b84a1c' : '#1b3a2d';
+      ctx.fillStyle = lm.kind === 'school' ? '#b84a1c' : lm.kind === 'pool' ? '#1c5d8c' : lm.kind === 'ground' ? '#1f6b3f' : '#1b3a2d';
       ctx.fillText(lm.name, px, pz + up);
     }
 
@@ -276,7 +276,9 @@ export class Minimap {
     // Building footprints.
     for (const b of this.data.buildings) {
       let color = '#d4d5da';
-      if (b.id.startsWith('landmark-school')) color = '#e7b56a';
+      if (b.id.startsWith('landmark-hp-academy') || b.id.startsWith('landmark-ffp')) color = '#e7b56a';
+      else if (b.id.startsWith('landmark-cricket-ground')) color = '#9fd49a';
+      else if (b.id.startsWith('landmark-swimming-pool')) color = '#7bc4e0';
       else if (b.id.startsWith('landmark-')) color = '#e7a08c';
       ctx.save();
       ctx.translate(xOf(b.x), zOf(b.z));
@@ -327,7 +329,7 @@ export class Minimap {
 
     // Landmark markers.
     for (const lm of LANDMARKS) {
-      ctx.fillStyle = lm.kind === 'school' ? '#c65a25' : lm.kind === 'viewpoint' ? '#8e5ac8' : '#2f7a5a';
+      ctx.fillStyle = lm.kind === 'school' ? '#c65a25' : lm.kind === 'viewpoint' || lm.kind === 'hotel' ? '#8e5ac8' : lm.kind === 'pool' ? '#2d7fb8' : lm.kind === 'ground' ? '#2e8b57' : '#2f7a5a';
       ctx.beginPath();
       ctx.arc(xOf(lm.x), zOf(lm.z), 5, 0, Math.PI * 2);
       ctx.fill();

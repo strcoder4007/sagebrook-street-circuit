@@ -1213,7 +1213,7 @@ test('traced street map, roundabout and named landmarks are drivable and detaile
     'landmark-saumya-',
     'landmark-solarova-',
     'landmark-henry-',
-    'landmark-school-',
+    'landmark-hp-academy-',
     'park-sign-atharav-',
     'park-sign-singh-',
     'roundabout-planter-',
@@ -1314,7 +1314,7 @@ test('traced city: eleven fenced parks, NPC crowd, plants, landmarks, local mini
     'landmark-saumya-',
     'landmark-solarova-',
     'landmark-henry-',
-    'landmark-school-',
+    'landmark-hp-academy-',
     'roundabout-planter-',
     'gateway-post-',
     'welcome-board-',
@@ -1341,6 +1341,22 @@ test('traced city: eleven fenced parks, NPC crowd, plants, landmarks, local mini
       ids.some((id: string) => id.startsWith(`park-fence-${park.id}-`)),
       `missing park boundary for ${park.id}`,
     ).toBe(true);
+  }
+
+  // Every building to the right of the vertical road beside Malhar Park is 5 storeys.
+  const rightZone = colliders.filter(
+    (box: any) => box.id.startsWith('grid-b-') && box.centerX > mapX(1846),
+  );
+  expect(rightZone.length).toBeGreaterThan(50);
+  for (const box of rightZone) {
+    expect(box.maxY - box.minY, `right-zone building ${box.id} height`).toBeGreaterThan(18);
+  }
+  const leftZone = colliders.filter(
+    (box: any) => box.id.startsWith('grid-b-') && box.centerX < mapX(1846),
+  );
+  expect(leftZone.length).toBeGreaterThan(300);
+  for (const box of leftZone) {
+    expect(box.maxY - box.minY, `house ${box.id} storey height`).toBeLessThan(13);
   }
 
   const minimapCheck = async (
@@ -1448,11 +1464,11 @@ test('traced city: eleven fenced parks, NPC crowd, plants, landmarks, local mini
   await page.waitForTimeout(450);
   await page.screenshot({ path: 'screenshots/23-cluster4-park.png' });
 
-  // The Indian Revolutionary School in the south-east.
+  // HP Children's Academy in the south-east.
   await teleport(page, 407.8, 362, { yaw: 0, speed: 0 });
   await setCamera(page, 0, 0.24, 13);
   await page.waitForTimeout(450);
-  await page.screenshot({ path: 'screenshots/24-indian-school.png' });
+  await page.screenshot({ path: 'screenshots/24-hp-childrens-academy.png' });
 
   // Saumya's Sugarplum bakery.
   const bakery = LANDMARKS.find((l) => l.id === 'landmark-saumya')!;
@@ -1495,7 +1511,7 @@ test('parks, roundabout, traced colony streets and landmarks are built and driva
     'landmark-saumya-',
     'landmark-solarova-',
     'landmark-henry-',
-    'landmark-school-',
+    'landmark-hp-academy-',
     'roundabout-planter-west-roundabout-',
     'park-sign-atharav-',
     'park-sign-durga-',
@@ -1610,6 +1626,45 @@ test('parks, roundabout, traced colony streets and landmarks are built and driva
   await setCamera(page, 0, 0.32, 12);
   await page.waitForTimeout(450);
   await page.screenshot({ path: 'screenshots/40-park-boundary.png' });
+
+  // North-west extension: F.F.P. Play School and Lake View Studio.
+  const ffp = LANDMARKS.find((l) => l.id === 'landmark-ffp-school')!;
+  await teleport(page, ffp.x, ffp.z + 32, { yaw: Math.PI, speed: 0 });
+  await setCamera(page, 0, 0.24, 13);
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: 'screenshots/42-ffp-play-school.png' });
+  const studio = LANDMARKS.find((l) => l.id === 'landmark-lake-view-studio')!;
+  await teleport(page, studio.x, studio.z + 24, { yaw: Math.PI, speed: 0 });
+  await setCamera(page, 0, 0.24, 13);
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: 'screenshots/43-lake-view-studio.png' });
+
+  // Southern Sahara Estate extension: cricket ground, lake view club & hotel, swimming pool.
+  const cricket = LANDMARKS.find((l) => l.id === 'landmark-cricket-ground')!;
+  await teleport(page, cricket.x, cricket.z + 44, { yaw: Math.PI, speed: 0 });
+  await setCamera(page, 0, 0.28, 14);
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: 'screenshots/44-cricket-ground.png' });
+  const club = LANDMARKS.find((l) => l.id === 'landmark-lake-view-club')!;
+  await teleport(page, club.x, club.z + 30, { yaw: Math.PI, speed: 0 });
+  await setCamera(page, 0, 0.24, 13);
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: 'screenshots/45-lake-view-hotel.png' });
+  const pool = LANDMARKS.find((l) => l.id === 'landmark-swimming-pool')!;
+  await teleport(page, pool.x, pool.z + 26, { yaw: Math.PI, speed: 0 });
+  await setCamera(page, 0, 0.26, 13);
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: 'screenshots/46-swimming-pool.png' });
+
+  // Indian house style in the residential blocks, and 5-storey buildings right of Malhar Park road.
+  await teleport(page, mapX(1780), mapZ(835), { yaw: Math.PI / 2, speed: 0 });
+  await setCamera(page, 0, 0.2, 10);
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: 'screenshots/47-house-style.png' });
+  await teleport(page, mapX(2000), mapZ(954), { yaw: Math.PI / 2, speed: 0 });
+  await setCamera(page, 0, 0.26, 13);
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: 'screenshots/48-right-five-storeys.png' });
 
   expect(messages).toEqual([]);
 });

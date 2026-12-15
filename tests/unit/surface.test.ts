@@ -34,7 +34,7 @@ function makeTrack(): Track {
 
 test('traced city has a dense real-city street network and rectangular limits', () => {
   const track = makeTrack();
-  assert.ok(ROADS.length > 150, `expected a dense road network, got ${ROADS.length}`);
+  assert.ok(ROADS.length > 400, `expected a dense road network, got ${ROADS.length}`);
   assert.equal(track.edges.length, ROADS.length);
   let total = 0;
   for (const edge of track.edges) {
@@ -42,11 +42,11 @@ test('traced city has a dense real-city street network and rectangular limits', 
     total += edge.length;
   }
   assert.ok(total > 8000, `expected a large city road network, got ${total.toFixed(0)} m`);
-  assert.deepEqual(CITY_BOUNDS, { minX: -1032, maxX: 700, minZ: -407, maxZ: 695 });
-  assert.equal(insideCity(699, 694), true);
-  assert.equal(insideCity(-1031, -406), true);
+  assert.deepEqual(CITY_BOUNDS, { minX: -1032, maxX: 700, minZ: -830, maxZ: 1185 });
+  assert.equal(insideCity(699, 1184), true);
+  assert.equal(insideCity(-1031, -829), true);
   assert.equal(insideCity(701, 0), false);
-  assert.equal(insideCity(0, 696), false);
+  assert.equal(insideCity(0, 1186), false);
   // Lake covers the west boundary from north to south.
   assert.ok(PARKS.length === 11);
   const first = LAKE_SHORE[0]!;

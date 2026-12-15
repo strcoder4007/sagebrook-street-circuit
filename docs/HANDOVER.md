@@ -6,17 +6,29 @@
 | --- | --- |
 | Game | **Riny Land** — third-person open-world city driving; no racing, laps or rivals |
 | Stack | Three.js 0.187, TypeScript 7, Vite 8, Playwright (dev only) |
-| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name `riny-land` v0.11.0 |
-| Map | **Traced real-city layout (1,732 × 1,102 m)**: bounds x -1032..700, z -407..695; west boundary is a north-south lake (`LAKE_SHORE`, water mesh, stone embankment + 28 `lake-bank-*` colliders); 373 road segments (~17.6 km) across the main traced city and the south-west **Sahara Estate** extension; West Roundabout (11.22 m centreline radius); 11 fenced named parks; 8 signposted landmarks; 710 placed traced buildings (679 main + 31 south-west) |
+| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name `riny-land` v0.12.0 |
+| Map | **Traced real-city layout (1,732 × 2,015 m)**: bounds x -1032..700, z -830..1185; west boundary is a north-south lake (`LAKE_SHORE`, water mesh, stone embankment + 56 `lake-bank-*` colliders) extending from the north-west map to the southern Sahara Estate map; 482 road segments (~22.2 km) across the main city, north-west extension and south-west/southern Sahara Estate extension; West Roundabout (11.22 m centreline radius); 11 fenced named parks; 13 signposted landmarks; 761 placed traced buildings (718 main+north-west + 43 south-west+southern) in Indian-house style, 110 five-storey blocks right of Malhar Park road |
 | Nature | **900 trees** across 5 species, **420 flowering bushes**, **320 flower clusters** |
-| People | **8 NPC types**; 512-colour HSL palette; ~298 walkers in 16 instanced draw calls |
-| Lamps | **908 breakable cast-iron lamps** (2 instanced draw calls); hit → collider removed, lamp topples |
+| People | **8 NPC types**; 512-colour HSL palette; ~403 walkers in 16 instanced draw calls |
+| Lamps | **1,188 breakable cast-iron lamps** (2 instanced draw calls); hit → collider removed, lamp topples |
 | HUD | Minimal counters, speedometer, **zoomed local minimap** (280 × 163 m window around the car), **borderless full-map modal on M/Esc**, PAUSED overlay |
 | Controls | Shift **or X** nitrous, M full map, Esc close map, **N** mute (mute moved off M) |
 | Build | `npm run build` passes (Vite advisory chunk-size warning only) |
 | Unit tests | `npm run test:unit` — **12/12 passed** |
 | Browser tests | `npm run test:e2e` — **17/17 passed** in Google Chrome, no console errors/warnings |
-| Screenshots | 41 verification PNGs in git-ignored `screenshots/` |
+| Screenshots | 48 verification PNGs in git-ignored `screenshots/` |
+
+## Latest pass — HP Children's Academy, north-west & southern extensions, Indian house style, 5-storey Malhar-right zone
+
+- **School rename** — `landmark-school` → `landmark-hp-academy`; name "HP Children's Academy", sub "Gorakhpur"; sign and minimap label updated; screenshot renamed `24-hp-childrens-academy.png`; test prefixes updated.
+- **North-west extension (Image 1)** — the 1064×1188 map is the same Google-Maps area as the main map at 0.57143 scale (matched against Singh/Atharav/Durga park rectangles): transform `oldX=(ix-292.3)/0.57143`, `oldY=(iy-425.7)/0.57143`. Added old-pixel traces with negative coordinates: `nw-lake-loop` (Ramgarh Taal Rd U-loop joining R1 coastal road and R2 extended west spine), extended `north-stub-1/2/3`, `nw-janta-ext`, `nw-top-lane`, `nw-curve-stub`, `nw-tr-stub1`, `nw-tr-stub2`; expanded `CITY_BOUNDS.minZ` to -830. Added landmarks **F.F.P. Play School** (`landmark-ffp-school`, -491.3, -530.1) and **Lake View Studio** (`landmark-lake-view-studio`, -388.2, -788.3); 39 filtered traced buildings appended to `mapBuildings.ts` (now 718 rects). Lake shoreline north part updated to image1's coast (`-832,-830` → `-791,-407`).
+- **Southern Sahara Estate extension (Image 2)** — same zoom as the south-west screenshot, offset SW px = image2 px + (69, 238); extends SW ny to 1805 (world z=1185). Extended `sw-ramgarh`, `sw-sahara-main`, `sw-v713-south` south; added `sw-south-cross`, `sw-south-stub1`, `sw-south-stub2`; extended lake shoreline down the new coast; added landmarks **Sahara Estate Cricket Ground** (ground/pitch/stumps/boundary posts/sign), **Sahara Estate Lake View Club & Hotel** (two-storey hotel landmark) and **Lake View Swimming Pool** (blue pool, deck, lane lines, ladder rails, basin + sign colliders); 12 filtered buildings appended to `swBuildings.ts` (now 43 rects).
+- **Google-Maps info added for Sahara Estate** — landmarks/colliders/markers/labels for the five places above plus existing Sahara Sunset Point, 7Taxi and Bharat Mata Mandir; minimap/full-map labels and colours updated (`Minimap.ts`).
+- **Buildings: Indian house style** — `CityBuildings.buildMapBuildings` rewritten: 1–2 storey plastered houses except the Malhar-right zone; pastel wall palette (cream/pale green/beige/peach/off-white), brown/maroon/white trim palette; plinth + storey bands; flat concrete roof slab with parapet walls/caps, front terrace iron railing (bars + 5 posts), stair bulkhead + slab, rooftop cylinder water tank; all-side windows with plaster sills/lintels and front iron grille bars; framed doors; projecting porch with two pillars, canopy slab, triangular pediment prism and cornice (2-storey houses also get porch railing). Porch projects 0.55 m only when extra road/lake/bounds clearance succeeds, else 0.16 m; collider includes projection.
+- **5-storey right-side zone** — every `grid-b-*` building with centerX > `mapX(1846)` (right of the vertical road beside Malhar Park; 110 buildings) is forced to 5 storeys (collider height ~19 m). All other traced houses are 7 m (1 storey) or 10 m (2 storeys).
+- **World/config** — bounds x -1032..700, z -830..1185 (1,732 × 2,015 m); terrain 3500 m / 400 segments, flat pad radius 1650 + 60 blend, fog 200–1200 m, camera far 2800 m. Counts: 482 road segments (~22.2 km), 900 trees, 420 bushes, 320 flowers, 1,188 lamps, 403 NPCs, 3065 vehicle colliders, 771 camera colliders, 413 draw calls, 4.16M triangles, ~3 s load.
+- **Tests** — `surface.test.ts` bounds updated (11 parks, lake extent, every road midpoint). E2E asserts 5-storey right-zone buildings vs low houses, new landmark colliders, HP Children's Academy, all new NW/SW/southern landmarks + screenshots 42–48, full-map modal pixels. Screenshot clean-up removes stale `24-indian-school.png`; new set has 48 images.
+- **Verification** — geometric audit: 0 building/road, building/park, building/lake and fence/road offenders; build passes; unit 12/12; E2E 17/17 clean console.
 
 ## Latest pass — west lake, south-west Sahara Estate extension, park fences, controls, minimap/modal
 

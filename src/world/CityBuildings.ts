@@ -261,8 +261,9 @@ export interface ReservedBox {
   rotation: number;
 }
 
-const WALL_COLORS = [0xd7c3a6, 0xc9a985, 0xbb876a, 0xe0d4bd, 0xb3bdb5, 0xd9b79a, 0xc7b299, 0xa9b7bf] as const;
-const ROOF_COLORS = [0x4b5057, 0x5a5e64, 0x8a5a45, 0x9b6b52, 0x555a60] as const;
+const HOUSE_WALLS = [0xdfd8ba, 0xe9dfc4, 0xd7ceb6, 0xccc0af, 0xe3c9ab, 0xefe9db, 0xcdd2bd, 0xd9c6a8, 0xd8d4b6, 0xe5d3b3] as const;
+const HOUSE_TRIMS = [0x7a4a32, 0x6e3d2d, 0xf2ede0, 0x8a5a3e, 0x9b6b4f, 0xb7a58c] as const;
+const HOUSE_ROOFS = [0xb8b3a8, 0xc4beb2, 0xa8a397, 0xcfc9bd] as const;
 
 function hashSeed(a: number, b: number): number {
   const s = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453;
@@ -273,7 +274,7 @@ function hashSeed(a: number, b: number): number {
  * Riny Land city district traced from the reference map:
  * - ten named neighbourhood parks with lawns, signs and planted borders,
  * - signposted landmarks (NHAI office, Saumya's Sugarplum, Solarova Energy,
- *   Henry Harvin, The Indian Revolutionary School),
+ *   Henry Harvin, HP Children's Academy, Bharat Mata Mandir, 7Taxi, Sahara Sunset Point, F.F.P. Play School, Lake View Studio, Sahara Estate Cricket Ground, Sahara Estate Lake View Club & Hotel, Lake View Swimming Pool),
  * - hundreds of low-rise residential and commercial buildings placed on the
  *   exact footprints from the reference map,
  * - the south-west roundabout planter.
@@ -562,9 +563,145 @@ export class CityDistrict {
     this.addCollider(`landmark-sahara-sunset-sign`, lm.x, signZ, signW / 2 + 0.3, 0.35, rotation, baseY, baseY + 3.2, false, false);
   }
 
+  private buildSignBoard(lm: LandmarkDef, parent: Group, width: number, height: number, y: number, z: number, postMat: Material): void {
+    const kit = this.kit;
+    const signH = Math.min(2.6, (width * 160) / 768);
+    kit.addBox(parent, postMat, 0.2, y + 0.6, 0.2, -width * 0.42, (y + 0.6) / 2, z);
+    kit.addBox(parent, postMat, 0.2, y + 0.6, 0.2, width * 0.42, (y + 0.6) / 2, z);
+    kit.addBox(parent, postMat, width + 0.28, signH + 0.24, 0.16, 0, y, z);
+    const signStyle =
+      lm.kind === 'ground'
+        ? { bg: '#1b4a2f', fg: '#fff3d8', border: '#d8b45c' }
+        : lm.kind === 'pool'
+          ? { bg: '#eaf6ff', fg: '#1c5d8c', border: '#3f8fc4' }
+          : { bg: '#1b3a2d', fg: '#fff3d8', border: '#d8b45c' };
+    const signMat = kit.sign({
+      text: lm.name.toUpperCase(),
+      sub: lm.sub?.toUpperCase(),
+      background: signStyle.bg,
+      foreground: signStyle.fg,
+      border: signStyle.border,
+    });
+    kit.addPlane(parent, signMat, width, signH, 0, y, z + 0.09);
+    void height;
+  }
+
+  private buildCricketGround(lm: LandmarkDef): void {
+    const kit = this.kit;
+    const baseY = this.track.groundY;
+    const g = new Group();
+    g.name = lm.id;
+    g.position.set(lm.x, baseY, lm.z);
+    this.group.add(g);
+    const grass = kit.material(0x74a95c, 0.95);
+    const pitchMat = kit.material(0xd9cda8, 0.93);
+    const white = kit.material(0xf3f0e6, 0.85);
+    const wood = kit.material(0x8a6a45, 0.86);
+    const stone = kit.material(0xcfc6b2, 0.93);
+    const w = lm.width + 12;
+    const d = lm.depth + 6;
+    kit.addPlane(g, grass, w, d, 0, 0.04, 0, 0, -Math.PI / 2, 0, true);
+    // Circular-ish outfield ring and central pitch strip.
+    kit.addCylinder(g, grass, w * 0.48, 0.035, 0, 0.055, 0);
+    kit.addBox(g, pitchMat, 3.4, 0.035, d * 0.55, 0, 0.075, 0, 0, 0, 0, false);
+    kit.addBox(g, white, 3.6, 0.02, 0.18, 0, 0.085, -d * 0.2, 0, 0, 0, false);
+    kit.addBox(g, white, 3.6, 0.02, 0.18, 0, 0.085, d * 0.2, 0, 0, 0, false);
+    for (const side of [-1, 1]) {
+      for (const sx of [-1.2, 0, 1.2]) {
+        kit.addBox(g, wood, 0.08, 0.72, 0.08, sx, 0.36, side * d * 0.2, 0, 0, 0, false);
+      }
+    }
+    // Low boundary rope posts around the field.
+    const postCount = 18;
+    for (let i = 0; i < postCount; i++) {
+      const a = (i / postCount) * Math.PI * 2;
+      kit.addCylinder(g, white, 0.09, 0.75, Math.cos(a) * w * 0.49, 0.38, Math.sin(a) * d * 0.48, 0);
+    }
+    const signW = lm.signWidth;
+    const signZ = lm.depth / 2 + 4.5;
+    this.buildSignBoard(lm, g, signW, 2.2, 2.45, signZ, stone);
+    this.reservedBoxes.push({ x: lm.x, z: lm.z, halfWidth: w / 2, halfDepth: d / 2, rotation: 0 });
+    this.addCollider(
+      `${lm.id}-sign`,
+      lm.x,
+      lm.z + signZ,
+      signW / 2 + 0.3,
+      0.35,
+      0,
+      baseY,
+      baseY + 3.2,
+      false,
+      false,
+    );
+  }
+
+  private buildSwimmingPool(lm: LandmarkDef): void {
+    const kit = this.kit;
+    const baseY = this.track.groundY;
+    const g = new Group();
+    g.name = lm.id;
+    g.position.set(lm.x, baseY, lm.z);
+    this.group.add(g);
+    const deck = kit.material(0xd8d2c2, 0.92);
+    const tile = kit.material(0x6aa7bd, 0.7);
+    const water = new MeshStandardMaterial({ color: 0x3b9bc4, roughness: 0.18, metalness: 0.1 });
+    kit.disposables.push(water);
+    const white = kit.material(0xf3f0e6, 0.85);
+    const stone = kit.material(0xcfc6b2, 0.93);
+    const w = lm.width;
+    const d = lm.depth;
+    kit.addBox(g, deck, w + 7, 0.12, d + 7, 0, 0.06, 0);
+    kit.addBox(g, tile, w + 0.8, 0.16, d + 0.8, 0, 0.05, 0);
+    const waterMesh = kit.addBox(g, water, w, 0.06, d, 0, 0.135, 0, 0, 0, 0, false);
+    waterMesh.receiveShadow = true;
+    for (let i = -1; i <= 1; i++) {
+      kit.addBox(g, white, w - 1.2, 0.02, 0.22, 0, 0.175, i * (d * 0.28), 0, 0, 0, false);
+    }
+    // Pool steps / ladder rails on the north edge.
+    for (const sx of [-0.55, 0.55]) {
+      kit.addCylinder(g, white, 0.045, 0.85, sx, 0.5, -d / 2 - 0.25, 0);
+    }
+    const signW = lm.signWidth;
+    const signZ = d / 2 + 5.6;
+    this.buildSignBoard(lm, g, signW, 2.2, 2.45, signZ, stone);
+    this.reservedBoxes.push({ x: lm.x, z: lm.z, halfWidth: (w + 8) / 2, halfDepth: (d + 8) / 2, rotation: 0 });
+    this.addCollider(
+      `${lm.id}-basin`,
+      lm.x,
+      lm.z,
+      (w + 7) / 2,
+      (d + 7) / 2,
+      0,
+      baseY - 0.4,
+      baseY + 1.1,
+      true,
+      false,
+    );
+    this.addCollider(
+      `${lm.id}-sign`,
+      lm.x,
+      lm.z + signZ,
+      signW / 2 + 0.3,
+      0.35,
+      0,
+      baseY,
+      baseY + 3.2,
+      false,
+      false,
+    );
+  }
+
   private buildLandmark(lm: LandmarkDef): void {
     if (lm.kind === 'viewpoint') {
       this.buildViewpoint(lm);
+      return;
+    }
+    if (lm.kind === 'ground') {
+      this.buildCricketGround(lm);
+      return;
+    }
+    if (lm.kind === 'pool') {
+      this.buildSwimmingPool(lm);
       return;
     }
     const kit = this.kit;
@@ -583,6 +720,9 @@ export class CityDistrict {
       temple: { wall: 0xf0dfc4, trim: 0xd9772b, roof: 0xc0562a, floors: 1 },
       taxi: { wall: 0xf1e8d2, trim: 0x3f58c4, roof: 0xd6cfc0, floors: 2 },
       viewpoint: { wall: 0xcfc6b2, trim: 0x5a4a36, roof: 0x8a5a45, floors: 1 },
+      ground: { wall: 0x74a95c, trim: 0xd9cda8, roof: 0x74a95c, floors: 1 },
+      hotel: { wall: 0xf0dfc0, trim: 0x8f4a32, roof: 0x8f4a32, floors: 2 },
+      pool: { wall: 0xd8d2c2, trim: 0x6aa7bd, roof: 0xd8d2c2, floors: 1 },
     };
     const spec = palette[lm.kind];
     const wall = kit.material(spec.wall, 0.88);
@@ -647,7 +787,9 @@ export class CityDistrict {
           ? { bg: '#fff3e0', fg: '#a63d16', border: '#d9772b' }
           : lm.kind === 'taxi'
             ? { bg: '#eef1ff', fg: '#2438a8', border: '#3f58c4' }
-            : { bg: '#1b3a2d', fg: '#fff3d8', border: '#d8b45c' };
+            : lm.kind === 'hotel'
+              ? { bg: '#fff3e0', fg: '#8f2f1f', border: '#8f4a32' }
+              : { bg: '#1b3a2d', fg: '#fff3d8', border: '#d8b45c' };
     const signMat = kit.sign({
       text: lm.name.toUpperCase(),
       sub: lm.sub?.toUpperCase(),
@@ -681,13 +823,16 @@ export class CityDistrict {
   private buildMapBuildings(): void {
     const kit = this.kit;
     const baseY = this.track.groundY;
-    const roofs = ROOF_COLORS.map((c) => kit.material(c, 0.84));
-    const walls = WALL_COLORS.map((c) => kit.material(c, 0.9));
-    const creamWall = kit.material(0xefe2c4, 0.88);
-    const glass = kit.material(0x2d4a5d, 0.18, 0.28);
-    const doorMat = kit.material(0x40352c, 0.85);
-    const trim = kit.material(0xe3dac8, 0.86);
-    const roofSlab = kit.material(0x474b50, 0.88);
+    const roofs = HOUSE_ROOFS.map((c) => kit.material(c, 0.9));
+    const walls = HOUSE_WALLS.map((c) => kit.material(c, 0.93));
+    const trims = HOUSE_TRIMS.map((c) => kit.material(c, 0.86));
+    const creamWall = kit.material(0xe9dfc5, 0.93);
+    const glass = kit.material(0x253c4b, 0.16, 0.25);
+    const glassWarm = kit.material(0x516b70, 0.18, 0.2);
+    const iron = kit.material(0x2a2f33, 0.6, 0.3);
+    const doorMat = kit.material(0x4a3628, 0.85);
+    const tankMat = kit.material(0x2c3135, 0.7, 0.1);
+    const rightZoneX = mapX(1846);
 
     const sets: ReadonlyArray<{
       rects: typeof MAP_BUILDINGS | typeof SW_BUILDINGS;
@@ -719,35 +864,60 @@ export class CityDistrict {
       }
 
       const seed = hashSeed(buildIndex + 1, rx * 0.013 + ry * 0.007);
+      const seed2 = hashSeed(buildIndex + 7, ry * 0.011 + rx * 0.004);
       const areaPx = rw * rh;
-      const floors = areaPx < 320 ? 1 : areaPx < 1100 ? 2 : areaPx < 2600 ? 3 : 4;
+      const isRightZone = cx > rightZoneX;
+      // Independent houses stay 1-2 storeys; every building right of the Malhar Park road is 5 storeys.
+      const floors = isRightZone ? 5 : areaPx < 380 ? 1 : 2;
       const groundH = 3.15;
       const floorH = 3.0;
       const h = groundH + (floors - 1) * floorH;
-      const bodyH = h + 0.35;
+      const bodyH = h + 0.32;
       const wall = cream ? creamWall : walls[Math.floor(seed * walls.length) % walls.length]!;
-      const roof = roofs[Math.floor(hashSeed(buildIndex + 7, ry * 0.011) * roofs.length) % roofs.length]!;
+      const trim = trims[Math.floor(seed2 * trims.length) % trims.length]!;
+      const roof = roofs[Math.floor(hashSeed(buildIndex + 13, rx * 0.006 + ry * 0.009) * roofs.length) % roofs.length]!;
 
       const g = new Group();
       g.name = `${set.prefix}-building-${index}`;
       g.position.set(cx, baseY, cz);
       this.group.add(g);
 
+      // Plastered walls, plinth and storey bands.
       kit.addBox(g, wall, width, bodyH, depth, 0, bodyH / 2, 0);
-      kit.addBox(g, trim, width + 0.14, 0.32, depth + 0.14, 0, bodyH + 0.02, 0);
-      if (seed > 0.45) {
-        // Pitched roof.
-        const roofH = Math.min(2.0, Math.max(1.1, Math.min(width, depth) * 0.16));
-        kit.addPrism(g, roof, width + 0.35, roofH, depth + 0.35, 0, bodyH + 0.16, 0);
-      } else {
-        // Flat roof with parapet slab + rooftop tank box.
-        kit.addBox(g, roofSlab, width + 0.2, 0.2, depth + 0.2, 0, bodyH + 0.2, 0);
-        if (width > 5 && depth > 5) {
-          kit.addBox(g, roof, Math.min(2.2, width * 0.25), 0.9, Math.min(1.8, depth * 0.25), -width * 0.2, bodyH + 0.75, -depth * 0.15);
-        }
+      kit.addBox(g, trim, width + 0.16, 0.38, depth + 0.16, 0, 0.19, 0);
+      kit.addBox(g, trim, width + 0.1, 0.16, depth + 0.1, 0, bodyH - 0.02, 0);
+      for (let f = 1; f < floors; f++) {
+        kit.addBox(g, trim, width + 0.12, 0.16, depth + 0.12, 0, f * floorH + 0.04, 0);
       }
 
-      // Facade windows on all four sides.
+      // Flat concrete roof with parapet, front terrace railing, stair bulkhead and water tank.
+      const roofBase = bodyH;
+      kit.addBox(g, roof, width + 0.24, 0.2, depth + 0.24, 0, roofBase + 0.1, 0);
+      const parH = 0.55;
+      const parT = 0.2;
+      for (const side of [-1, 1]) {
+        kit.addBox(g, wall, width + 0.2, parH, parT, 0, roofBase + 0.2 + parH / 2, side * (halfD - 0.02));
+        kit.addBox(g, trim, width + 0.28, 0.1, parT + 0.12, 0, roofBase + 0.2 + parH + 0.05, side * (halfD - 0.02));
+        kit.addBox(g, wall, parT, parH, depth + 0.2, side * (halfW - 0.02), roofBase + 0.2 + parH / 2, 0);
+        kit.addBox(g, trim, parT + 0.12, 0.1, depth + 0.28, side * (halfW - 0.02), roofBase + 0.2 + parH + 0.05, 0);
+      }
+      const railY = roofBase + 0.2 + parH + 0.1;
+      const railW = Math.max(1.4, width * 0.86);
+      kit.addBox(g, iron, railW, 0.07, 0.07, 0, railY + 0.55, halfD - 0.02);
+      kit.addBox(g, iron, railW, 0.06, 0.06, 0, railY + 0.28, halfD - 0.02);
+      for (let k = 0; k <= 4; k++) {
+        const px = -railW / 2 + (k * railW) / 4;
+        kit.addBox(g, iron, 0.06, 0.6, 0.06, px, railY + 0.3, halfD - 0.02);
+      }
+      const bulkW = Math.min(2.8, width * 0.3);
+      const bulkD = Math.min(2.4, depth * 0.35);
+      if (width > 4.2 && depth > 4.2) {
+        kit.addBox(g, wall, bulkW, 1.9, bulkD, -width * 0.18, roofBase + 0.2 + 0.95, -depth * 0.18);
+        kit.addBox(g, roof, bulkW + 0.22, 0.14, bulkD + 0.22, -width * 0.18, roofBase + 0.2 + 1.95, -depth * 0.18);
+        kit.addCylinder(g, tankMat, 0.55, 1.25, width * 0.22, roofBase + 0.2 + 0.63, -depth * 0.15);
+      }
+
+      // Windows on all four sides with plaster sills/lintels and iron grilles on the front.
       const bays = Math.max(1, Math.floor(width / 3.8));
       const bayW = width / bays;
       const sideBays = Math.max(1, Math.floor(depth / 3.8));
@@ -757,10 +927,18 @@ export class CityDistrict {
         for (let b = 0; b < bays; b++) {
           if (floor === 0 && b === Math.floor(bays / 2)) continue;
           const bx = -width / 2 + bayW * (b + 0.5);
-          const winW = Math.min(1.25, bayW * 0.5);
+          const winW = Math.min(1.25, bayW * 0.52);
           if (width > 3.4) {
-            kit.addBox(g, glass, winW, 1.3, 0.08, bx, wy, halfD + 0.02, 0, 0, 0, false);
-            kit.addBox(g, glass, winW, 1.3, 0.08, bx, wy, -halfD - 0.02, 0, 0, 0, false);
+            const winMat = floor === 0 && b % 2 === 0 ? glassWarm : glass;
+            kit.addBox(g, winMat, winW, 1.3, 0.08, bx, wy, halfD + 0.02, 0, 0, 0, false);
+            kit.addBox(g, winMat, winW, 1.3, 0.08, bx, wy, -halfD - 0.02, 0, 0, 0, false);
+            // Front plaster frame, decorative grille bars; back simple frame.
+            kit.addBox(g, trim, winW + 0.34, 0.12, 0.16, bx, wy - 0.8, halfD + 0.04, 0, 0, 0, false);
+            kit.addBox(g, trim, winW + 0.34, 0.1, 0.16, bx, wy + 0.8, halfD + 0.04, 0, 0, 0, false);
+            for (const sx of [-0.24, 0.24]) {
+              kit.addBox(g, iron, 0.055, 1.28, 0.055, bx + sx * winW, wy, halfD + 0.1, 0, 0, 0, false);
+            }
+            kit.addBox(g, trim, winW + 0.3, 0.1, 0.14, bx, wy - 0.78, -halfD - 0.04, 0, 0, 0, false);
           }
         }
         if (depth > 3.4) {
@@ -769,25 +947,51 @@ export class CityDistrict {
             const winD = Math.min(1.25, sideBayD * 0.5);
             kit.addBox(g, glass, 0.08, 1.3, winD, halfW + 0.02, wy, bz, 0, 0, 0, false);
             kit.addBox(g, glass, 0.08, 1.3, winD, -halfW - 0.02, wy, bz, 0, 0, 0, false);
+            kit.addBox(g, trim, 0.14, 0.1, winD + 0.28, halfW + 0.02, wy - 0.78, bz, 0, 0, 0, false);
           }
         }
       }
-      // Door on the south face (and north face for wider buildings).
+      // Front door and side lights.
       kit.addBox(g, doorMat, Math.min(1.05, width * 0.3), 2.05, 0.1, 0, 1.03, halfD + 0.03, 0, 0, 0, false);
+      kit.addBox(g, trim, Math.min(1.4, width * 0.36), 0.14, 0.18, 0, 2.15, halfD + 0.05, 0, 0, 0, false);
       if (width > 6) {
         kit.addBox(g, glass, 1.0, 1.2, 0.08, -width * 0.25, 1.75, halfD + 0.02, 0, 0, 0, false);
         kit.addBox(g, glass, 1.0, 1.2, 0.08, width * 0.25, 1.75, halfD + 0.02, 0, 0, 0, false);
+      }
+
+      // Indian house facade: projecting porch with pillars and a triangular pediment.
+      const canProject =
+        cz + halfD + 0.62 < CITY_BOUNDS.maxZ - 0.5 &&
+        this.footprintClear(cx, cz, halfW + 0.25, halfD + 0.62, 0.12);
+      const proj = canProject ? 0.55 : 0.16;
+      const porchW = Math.min(Math.max(2.7, width * 0.42), 5.0);
+      const canopyY = floors === 1 ? 2.95 : groundH + 0.03;
+      const porchZ = halfD + proj * 0.62;
+      for (const sx of [-1, 1]) {
+        kit.addBox(g, trim, 0.3, canopyY, 0.26, sx * porchW * 0.5, canopyY / 2, porchZ);
+      }
+      kit.addBox(g, trim, porchW + 0.52, 0.2, proj + 0.34, 0, canopyY + 0.02, halfD + (proj + 0.12) / 2);
+      const pedBase = canopyY + 0.14;
+      const pedZ = halfD + (proj + 0.12) / 2;
+      kit.addPrism(g, trim, porchW + 0.64, 0.88, proj + 0.24, 0, pedBase, pedZ);
+      kit.addBox(g, trim, porchW + 0.66, 0.1, proj + 0.3, 0, pedBase + 0.84, pedZ);
+      if (floors >= 2 && canopyY < bodyH - 1) {
+        kit.addBox(g, iron, porchW, 0.06, 0.06, 0, canopyY + 0.98, halfD + proj + 0.14);
+        for (let k = 0; k <= 3; k++) {
+          const px = -porchW * 0.45 + (k * porchW * 0.9) / 3;
+          kit.addBox(g, iron, 0.055, 0.8, 0.055, px, canopyY + 0.58, halfD + proj + 0.14);
+        }
       }
 
       this.addCollider(
         `${set.prefix}-${index}`,
         cx,
         cz,
-        halfW + 0.05,
-        halfD + 0.05,
+        halfW + 0.08,
+        halfD + (canProject ? proj + 0.16 : 0.05),
         0,
         baseY - 0.8,
-        baseY + bodyH + 2.2,
+        baseY + bodyH + 2.4,
         true,
         true,
       );
