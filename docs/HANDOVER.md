@@ -6,8 +6,8 @@
 | --- | --- |
 | Game | **Riny Land** — third-person open-world city driving; no racing, laps or rivals |
 | Stack | Three.js 0.187, TypeScript 7, Vite 8, Playwright (dev only) |
-| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name `riny-land` v0.14.1 |
-| Map | **Traced real-city layout (1,732 × 2,015 m)**: bounds x -1032..700, z -830..1185; west boundary is a north-south lake (`LAKE_SHORE`, water mesh, stone embankment + 56 `lake-bank-*` colliders) extending from the north-west map to the southern Sahara Estate map; 482 road segments (~22.2 km) across the main city, north-west extension and south-west/southern Sahara Estate extension; West Roundabout (11.22 m centreline radius); 11 fenced named parks; 13 signposted landmarks; 761 placed traced buildings (718 main+north-west + 43 south-west+southern) in Indian-house style, 110 five-storey blocks right of Malhar Park road |
+| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name `riny-land` v0.15.0 |
+| Map | **Traced real-city layout (1,732 × 2,015 m)**: bounds x -1032..700, z -830..1185; west boundary is a north-south lake (`LAKE_SHORE`, water mesh, stone embankment + 56 `lake-bank-*` colliders) extending from the north-west map to the southern Sahara Estate map; 482 road segments (~22.2 km) across the main city, north-west extension and south-west/southern Sahara Estate extension; West Roundabout (11.22 m centreline radius); 11 fenced named parks; 13 signposted landmarks; 8 numbered + 3 New Yaman clusters with roadside banners and packed 1-storey houses; 1,080 placed buildings (761 traced + 319 cluster infill) in Indian-house style, 110 five-storey blocks right of Malhar Park road |
 | Nature | **900 trees** across 5 species, **420 flowering bushes**, **320 flower clusters** |
 | People | **8 NPC types**; 512-colour HSL palette; ~403 walkers in 16 instanced draw calls; car impacts throw pedestrians with speed-scaled impulse |
 | Lamps | **119 breakable cast-iron lamps** (90% reduced, 2 instanced draw calls); hit → collider removed, lamp topples |
@@ -16,15 +16,23 @@
 | Build | `npm run build` passes (Vite advisory chunk-size warning only) |
 | Unit tests | `npm run test:unit` — **13/13 passed** |
 | Browser tests | `npm run test:e2e` — **18/18 passed** in Google Chrome, no console errors/warnings |
-| Screenshots | 48 verification PNGs in git-ignored `screenshots/` |
+| Screenshots | 49 verification PNGs in git-ignored `screenshots/` |
 
-## Latest pass — full-map modal aspect ratio
+## Latest pass — clustered layout with banners and packed one-storey houses
+
+- **Cluster data** — `Layout.ts` adds `CLUSTERS` (8 numbered clusters + 3 New Yaman clusters) as old-pixel zones mapped to world bounds, with `clusterAt(x,z)` and explicit banner positions/yaw. Main zones map Atharav→Cluster 1, Janta→2, Singh→3, Cluster 4 Park→4, Cluster 5 Park→5, Bahubali→6, Durga→7, Lalji→8; Yaman 1–3 cover the north-west extension around F.F.P. Play School. Zones stop at old px x=1680 so the Malhar-right 5-storey zone is untouched.
+- **Banners** — `CityDistrict.buildClusterBanners` builds a green/gold two-post roadside banner at every cluster entrance: `CLUSTER 1` … `CLUSTER 8`, `NEW YAMAN CLUSTER 1/2/3`; each has a `cluster-banner-<id>` collider (blocksCamera=false) and a 6 m tree-free reserve circle.
+- **One-storey + packed houses** — existing `grid-b-*`/`grid-sw-*` houses centred inside a cluster are forced to 1 storey. `buildClusterInfill` adds up to 30 compact 12×10 m one-storey houses per cluster (319 placed) on a 13×11 m grid with 0.55 m building clearance and full road/park/lake/bounds/banner clearance, so free plots inside clusters become packed rows of houses.
+- **Tests** — E2E city tour now asserts every cluster banner collider exists, ≥280 `cluster-house-*` colliders are ≤8 m tall, and ≥250 existing cluster buildings are ≤7 m tall. New screenshot `49-cluster-banner.png`; audit of all cluster houses/banners shows 0 road/park/lake/bounds offenders. Build, unit 13/13, E2E 18/18 clean console.
+- **Counts** — 1,080 placed buildings, 429 draw calls, 3.80M triangles, 2,326 vehicle colliders, 1,090 camera colliders; version **0.15.0**.
+
+## Previous pass — full-map modal aspect ratio
 
 - **Bug** — the full-city bitmap is now 1600×1861 (world 1732×2015 m) but the modal CSS still forced the old 1600×1018 ratio and a width of `min(96vw, 96vh*1600/1018)`. The explicit width plus `max-height:96vh` squashed the map vertically and left it short on normal resolutions.
 - **Fix** — `.map-modal canvas` is now `width:auto; height:auto; max-width:96vw; max-height:96vh`; `HUD.fitFullMap()` measures the actual rendered full-map canvas and sets CSS width/height from `min(96vw/canvasW, 96vh/canvasH)`, preserving the exact map aspect ratio and filling the available height. It re-fits every HUD frame, so resizing the window while the modal is open stays correct.
 - **Test** — pause/reset/modal E2E now asserts the displayed canvas aspect equals the canvas pixel aspect, fits inside 96vw×96vh, and fills ~96% of the viewport height at 1440×900. Build, unit 13/13, E2E 18/18 pass; full-map screenshot re-checked.
 
-## Previous pass — pedestrian car impacts
+## Earlier pass — pedestrian car impacts
 
 - **Pedestrian throw** — `NPCManager.handleCarImpact` runs after each car fixed step: tests the car OBB expanded by 0.35 m against every standing pedestrian, and on contact applies a one-shot throw. Direction blends car velocity (72%) with the car→person radial (28%); `npcThrowForSpeed` in `src/world/npcImpact.ts` scales horizontal speed (`min(38, 2.5 + 0.7·|v|)`), vertical lift (`min(8, 0.8 + 0.16·|v|)`) and tumble spin with car speed. `fixedUpdate` then integrates gravity, drag, a ground bounce, sliding friction and a tumble to 90°, leaving the person lying on the pavement/grass. Hits are ignored below 1 m/s and each pedestrian is only thrown once.
 - **Debug/test API** — `world.npcHits` count added to `getState()`, plus `window.__game.getNpcs()` returning `{x, z, knocked}` for tests.

@@ -518,6 +518,70 @@ export function inPark(x: number, z: number, margin = 0): ParkDef | null {
   return null;
 }
 
+export interface ClusterDef {
+  id: string;
+  name: string;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  cx: number;
+  cz: number;
+  bannerX: number;
+  bannerZ: number;
+  bannerYaw: number;
+}
+
+interface ClusterTrace {
+  id: string;
+  name: string;
+  rect: readonly [number, number, number, number];
+  /** Roadside banner position in old-map pixels and the direction it faces. */
+  banner: readonly [number, number, number];
+}
+
+const CLUSTER_TRACES: readonly ClusterTrace[] = [
+  { id: 'cluster-1', name: 'Cluster 1', rect: [140, 100, 650, 620], banner: [520, 604, -1.571] },
+  { id: 'cluster-2', name: 'Cluster 2', rect: [660, 100, 980, 620], banner: [912, 116, -1.571] },
+  { id: 'cluster-3', name: 'Cluster 3', rect: [990, 100, 1340, 620], banner: [1234, 604, 2.57] },
+  { id: 'cluster-4', name: 'Cluster 4', rect: [1350, 100, 1680, 620], banner: [1530, 604, 1.571] },
+  { id: 'cluster-5', name: 'Cluster 5', rect: [1350, 630, 1680, 1240], banner: [1514, 1226, 1.55] },
+  { id: 'cluster-6', name: 'Cluster 6', rect: [990, 630, 1340, 1240], banner: [1326, 1134, 3.133] },
+  { id: 'cluster-7', name: 'Cluster 7', rect: [660, 630, 980, 1240], banner: [864, 1226, 1.543] },
+  { id: 'cluster-8', name: 'Cluster 8', rect: [140, 630, 650, 1240], banner: [384, 1226, 1.571] },
+  { id: 'new-yaman-cluster-1', name: 'New Yaman Cluster 1', rect: [650, -240, 900, 0], banner: [686, -16, -1.603] },
+  { id: 'new-yaman-cluster-2', name: 'New Yaman Cluster 2', rect: [250, -360, 480, -100], banner: [290, -116, -1.571] },
+  { id: 'new-yaman-cluster-3', name: 'New Yaman Cluster 3', rect: [500, -560, 760, -260], banner: [692, -276, -1.581] },
+];
+
+/** Eight numbered clusters plus the three New Yaman clusters in the north-west extension. */
+export const CLUSTERS: readonly ClusterDef[] = CLUSTER_TRACES.map((cluster) => {
+  const [x0, y0, x1, y1] = cluster.rect;
+  const [bannerX, bannerZ, bannerYaw] = cluster.banner;
+  return {
+    id: cluster.id,
+    name: cluster.name,
+    minX: mapX(x0),
+    maxX: mapX(x1),
+    minZ: mapZ(y0),
+    maxZ: mapZ(y1),
+    cx: mapX((x0 + x1) / 2),
+    cz: mapZ((y0 + y1) / 2),
+    bannerX: mapX(bannerX),
+    bannerZ: mapZ(bannerZ),
+    bannerYaw,
+  };
+});
+
+export function clusterAt(x: number, z: number): ClusterDef | null {
+  for (const cluster of CLUSTERS) {
+    if (x >= cluster.minX && x <= cluster.maxX && z >= cluster.minZ && z <= cluster.maxZ) {
+      return cluster;
+    }
+  }
+  return null;
+}
+
 export interface LandmarkDef {
   id: string;
   name: string;

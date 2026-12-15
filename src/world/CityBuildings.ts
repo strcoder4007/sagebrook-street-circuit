@@ -20,12 +20,14 @@ import type { BoxCollider } from '../physics/CollisionWorld';
 import { mergeStaticGroup } from '../utils/StaticMerge';
 import {
   CITY_BOUNDS,
+  CLUSTERS,
   LANDMARKS,
   LAKE_SHORE,
   MAP_SCALE,
   PARKS,
   ROADS,
   ROUNDABOUTS,
+  clusterAt,
   distanceToRoundabout,
   distanceToSegment,
   inLake,
@@ -297,7 +299,9 @@ export class CityDistrict {
 
     this.buildParks();
     this.buildLandmarks();
+    this.buildClusterBanners();
     this.buildMapBuildings();
+    this.buildClusterInfill();
     this.buildLake();
     this.buildRoundaboutPlanters();
 
@@ -514,6 +518,149 @@ export class CityDistrict {
       false,
       false,
     );
+  }
+
+  // ---- Clusters ------------------------------------------------------------
+
+  private buildClusterBanners(): void {
+    const kit = this.kit;
+    const baseY = this.track.groundY;
+    const post = kit.material(0x1f3b2d, 0.86);
+    const trim = kit.material(0xd8b45c, 0.55, 0.2);
+    for (const cluster of CLUSTERS) {
+      const width = cluster.id.startsWith('new-yaman') ? 8.4 : 6.4;
+      const boardH = width * 0.21;
+      const g = new Group();
+      g.name = `cluster-banner-${cluster.id}`;
+      g.position.set(cluster.bannerX, baseY, cluster.bannerZ);
+      g.rotation.y = cluster.bannerYaw;
+      this.group.add(g);
+      for (const side of [-1, 1]) {
+        kit.addBox(g, post, 0.22, 3.25, 0.22, side * width * 0.44, 1.62, 0);
+        kit.addBox(g, trim, 0.34, 0.12, 0.34, side * width * 0.44, 3.28, 0);
+      }
+      kit.addBox(g, post, width + 0.4, boardH + 0.3, 0.18, 0, 2.72, 0);
+      const signMat = kit.sign({
+        text: cluster.name.toUpperCase(),
+        background: '#1b4634',
+        foreground: '#fff3d8',
+        border: '#d8b45c',
+      });
+      kit.addPlane(g, signMat, width, boardH, 0, 2.72, 0.1);
+      this.addCollider(
+        `cluster-banner-${cluster.id}`,
+        cluster.bannerX,
+        cluster.bannerZ,
+        width / 2 + 0.3,
+        0.28,
+        cluster.bannerYaw,
+        baseY,
+        baseY + 3.5,
+        true,
+        false,
+      );
+      this.reservedCircles.push({ x: cluster.bannerX, z: cluster.bannerZ, r: 6 });
+    }
+  }
+
+  /** Small one-storey infill houses pack the numbered cluster blocks. */
+  private buildClusterInfill(): void {
+    const kit = this.kit;
+    const baseY = this.track.groundY;
+    const walls = HOUSE_WALLS.map((c) => kit.material(c, 0.93));
+    const trims = HOUSE_TRIMS.map((c) => kit.material(c, 0.86));
+    const roofs = HOUSE_ROOFS.map((c) => kit.material(c, 0.9));
+    const glass = kit.material(0x253c4b, 0.16, 0.25);
+    const iron = kit.material(0x2a2f33, 0.6, 0.3);
+    const door = kit.material(0x4a3628, 0.85);
+    let serial = 0;
+    for (let c = 0; c < CLUSTERS.length; c++) {
+      const cluster = CLUSTERS[c]!;
+      const width = 12;
+      const depth = 10;
+      const stepX = width + 1.0;
+      const stepZ = depth + 1.0;
+      let placed = 0;
+      for (let z = cluster.minZ + 3; z + depth < cluster.maxZ - 2 && placed < 30; z += stepZ) {
+        for (let x = cluster.minX + 3; x + width < cluster.maxX - 2 && placed < 30; x += stepX) {
+          const cx = x + width / 2;
+          const cz = z + depth / 2;
+          if (!this.footprintClear(cx, cz, width / 2, depth / 2, 0.35)) continue;
+          if (this.overlapsCollider(cx, cz, width / 2, depth / 2, 0.55)) continue;
+          const seed = hashSeed(serial + 1, c * 17.3);
+          const seed2 = hashSeed(serial + 7, c * 11.7);
+          const wall = walls[Math.floor(seed * walls.length) % walls.length]!;
+          const trim = trims[Math.floor(seed2 * trims.length) % trims.length]!;
+          const roof = roofs[Math.floor(hashSeed(serial + 13, c * 7.1) * roofs.length) % roofs.length]!;
+          const bodyH = 3.35;
+          const g = new Group();
+          g.name = `cluster-house-${cluster.id}-${serial}`;
+          g.position.set(cx, baseY, cz);
+          this.group.add(g);
+          kit.addBox(g, wall, width, bodyH, depth, 0, bodyH / 2, 0);
+          kit.addBox(g, trim, width + 0.14, 0.32, depth + 0.14, 0, 0.16, 0);
+          kit.addBox(g, trim, width + 0.1, 0.14, depth + 0.1, 0, bodyH - 0.02, 0);
+          kit.addBox(g, roof, width + 0.24, 0.18, depth + 0.24, 0, bodyH + 0.09, 0);
+          for (const side of [-1, 1]) {
+            kit.addBox(g, wall, width + 0.2, 0.32, 0.18, 0, bodyH + 0.34, side * (depth / 2 - 0.01));
+            kit.addBox(g, wall, 0.18, 0.32, depth + 0.2, side * (width / 2 - 0.01), bodyH + 0.34, 0);
+          }
+          // Front door with a small porch slab and two pillars.
+          kit.addBox(g, door, 1.05, 2.05, 0.09, 0, 1.025, depth / 2 + 0.03);
+          kit.addBox(g, trim, 3.0, 0.16, 0.9, 0, 2.82, depth / 2 + 0.32);
+          for (const side of [-1, 1]) {
+            kit.addBox(g, trim, 0.22, 2.7, 0.22, side * 1.2, 1.35, depth / 2 + 0.55);
+          }
+          // Front windows with plaster frames and iron bars.
+          for (const bx of [-width * 0.29, width * 0.29]) {
+            kit.addBox(g, glass, 1.35, 1.25, 0.08, bx, 1.75, depth / 2 + 0.02);
+            kit.addBox(g, trim, 1.62, 0.1, 0.14, bx, 1.06, depth / 2 + 0.04);
+            kit.addBox(g, trim, 1.62, 0.1, 0.14, bx, 2.42, depth / 2 + 0.04);
+            for (const sx of [-0.22, 0.22]) {
+              kit.addBox(g, iron, 0.05, 1.24, 0.05, bx + sx, 1.75, depth / 2 + 0.1);
+            }
+          }
+          // Simple side/back windows so infill houses read from every street.
+          for (const bx of [-width * 0.22, width * 0.22]) {
+            kit.addBox(g, glass, 1.05, 1.1, 0.08, bx, 1.8, -depth / 2 - 0.02);
+          }
+          for (const bz of [-depth * 0.22, depth * 0.22]) {
+            kit.addBox(g, glass, 0.08, 1.1, 1.05, width / 2 + 0.02, 1.8, bz);
+            kit.addBox(g, glass, 0.08, 1.1, 1.05, -width / 2 - 0.02, 1.8, bz);
+          }
+          this.addCollider(
+            `cluster-house-${cluster.id}`,
+            cx,
+            cz,
+            width / 2 + 0.08,
+            depth / 2 + 0.08,
+            0,
+            baseY - 0.8,
+            baseY + bodyH + 0.9,
+            true,
+            true,
+          );
+          serial += 1;
+          placed += 1;
+        }
+      }
+    }
+  }
+
+  private overlapsCollider(x: number, z: number, halfW: number, halfD: number, margin: number): boolean {
+    for (const box of this.colliders) {
+      const cos = Math.abs(box.cosRotation);
+      const sin = Math.abs(box.sinRotation);
+      const ex = box.halfWidth * cos + box.halfDepth * sin;
+      const ez = box.halfWidth * sin + box.halfDepth * cos;
+      if (
+        Math.abs(x - box.centerX) < halfW + ex + margin &&
+        Math.abs(z - box.centerZ) < halfD + ez + margin
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   // ---- Landmarks -----------------------------------------------------------
@@ -867,8 +1014,9 @@ export class CityDistrict {
       const seed2 = hashSeed(buildIndex + 7, ry * 0.011 + rx * 0.004);
       const areaPx = rw * rh;
       const isRightZone = cx > rightZoneX;
-      // Independent houses stay 1-2 storeys; every building right of the Malhar Park road is 5 storeys.
-      const floors = isRightZone ? 5 : areaPx < 380 ? 1 : 2;
+      const inCluster = clusterAt(cx, cz) !== null;
+      // Cluster houses are one storey; the Malhar-right zone stays 5 storeys.
+      const floors = inCluster ? 1 : isRightZone ? 5 : areaPx < 380 ? 1 : 2;
       const groundH = 3.15;
       const floorH = 3.0;
       const h = groundH + (floors - 1) * floorH;

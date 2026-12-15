@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import {
   CITY_BOUNDS,
+  CLUSTERS,
   LANDMARKS,
   PARKS,
   ROADS,
@@ -1455,6 +1456,34 @@ test('traced city: eleven fenced parks, NPC crowd, plants, landmarks, local mini
     expect(box.maxY - box.minY, `house ${box.id} storey height`).toBeLessThan(13);
   }
 
+  // Every numbered/Yaman cluster has a roadside banner and packed one-storey houses.
+  for (const cluster of CLUSTERS) {
+    expect(
+      ids.some((id: string) => id.startsWith(`cluster-banner-${cluster.id}-`)),
+      `missing banner for ${cluster.id}`,
+    ).toBe(true);
+  }
+  const clusterHouses = colliders.filter((box: any) => box.id.startsWith('cluster-house-'));
+  expect(clusterHouses.length).toBeGreaterThanOrEqual(280);
+  for (const box of clusterHouses) {
+    expect(box.maxY - box.minY, `cluster house ${box.id} height`).toBeLessThan(8);
+  }
+  const clusterBuildings = colliders.filter(
+    (box: any) =>
+      box.id.startsWith('grid-b-') &&
+      CLUSTERS.some(
+        (cluster) =>
+          box.centerX >= cluster.minX &&
+          box.centerX <= cluster.maxX &&
+          box.centerZ >= cluster.minZ &&
+          box.centerZ <= cluster.maxZ,
+      ),
+  );
+  expect(clusterBuildings.length).toBeGreaterThan(250);
+  for (const box of clusterBuildings) {
+    expect(box.maxY - box.minY, `cluster building ${box.id} height`).toBeLessThan(7);
+  }
+
   const minimapCheck = async (
     readPixels: boolean,
   ): Promise<{ data: string; colored: number; alpha: number; width: number; height: number }> =>
@@ -1772,6 +1801,17 @@ test('parks, roundabout, traced colony streets and landmarks are built and driva
   await setCamera(page, 0, 0.26, 13);
   await page.waitForTimeout(450);
   await page.screenshot({ path: 'screenshots/48-right-five-storeys.png' });
+
+  const cluster3 = CLUSTERS.find((c) => c.id === 'cluster-3')!;
+  await teleport(
+    page,
+    cluster3.bannerX + Math.sin(cluster3.bannerYaw) * 9,
+    cluster3.bannerZ + Math.cos(cluster3.bannerYaw) * 9,
+    { yaw: cluster3.bannerYaw + Math.PI, speed: 0 },
+  );
+  await setCamera(page, 0, 0.28, 13);
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: 'screenshots/49-cluster-banner.png' });
 
   expect(messages).toEqual([]);
 });
