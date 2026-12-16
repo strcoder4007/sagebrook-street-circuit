@@ -104,7 +104,7 @@ const ROAD_TRACES: readonly RoadTrace[] = [
   {
     id: 'west-spine-north',
     name: 'West Edge Road',
-    points: [[134, 0], [131, 250], [128, 500], [123, 800], [122.3, 1021]],
+    points: [[134, 22], [131, 250], [128, 500], [123, 800], [122.3, 1021]],
   },
   {
     id: 'sw-north-coast',
@@ -158,6 +158,7 @@ const ROAD_TRACES: readonly RoadTrace[] = [
   // ---- Janta, Singh and Cluster 4 blocks ----------------------------------
   { id: 'janta-top', name: 'Janta Park Road', points: [[722, 228], [810, 228], [897, 228]] },
   { id: 'janta-left', name: 'Janta Park Road', points: [[722, 228], [722, 350], [722, 550]] },
+  { id: 'janta-bottom', name: 'Janta Park Road', points: [[722, 550], [805, 554], [887, 557]] },
   {
     id: 'janta-right',
     name: 'Janta Park Road',
@@ -314,10 +315,8 @@ interface SwRoadTrace {
 
 /** Roads traced from the south-west screenshot (pixels in that image's 1178 x 938 frame). */
 const SW_ROAD_TRACES: readonly SwRoadTrace[] = [
-  { id: 'sw-north', name: 'Sahara North Road', points: [[713, -4], [714, 0], [714, 60], [713, 160], [712, 230], [713, 257]] },
   { id: 'sw-east-upper', name: 'Main Boulevard Eastbound', points: [[730, 267], [760, 268], [850, 268], [950, 270], [1050, 272], [1178, 275]], style: SW_ARTERIAL },
   { id: 'sw-east-lower', name: 'Main Boulevard Westbound', points: [[730, 292], [770, 294], [850, 294], [950, 295], [1050, 297], [1178, 302]], style: SW_ARTERIAL },
-  { id: 'sw-north-colony', name: 'Sahara Colony Lane', points: [[921, -23], [860, -23], [860, 110], [868, 124], [882, 130], [988, 130]] },
   { id: 'sw-colony-v988', name: 'Sahara Colony Road', points: [[988, -23], [988, 140], [988, 269]] },
   { id: 'sw-colony-v1128', name: 'Sahara Garden Road', points: [[1128, 0], [1128, 132], [1140, 146], [1178, 150], [1178, 275]] },
   {
@@ -556,8 +555,8 @@ const CLUSTER_TRACES: readonly ClusterTrace[] = [
   { id: 'cluster-1', name: 'Cluster 1', rect: [140, 100, 650, 620], banner: [520, 604, -1.571] },
   { id: 'cluster-2', name: 'Cluster 2', rect: [660, 100, 980, 620], banner: [912, 116, -1.571] },
   { id: 'cluster-3', name: 'Cluster 3', rect: [990, 100, 1340, 620], banner: [1234, 604, 2.57] },
-  { id: 'cluster-4', name: 'Cluster 4', rect: [1350, 100, 1680, 620], banner: [1530, 604, 1.571] },
-  { id: 'cluster-5', name: 'Cluster 5', rect: [1350, 630, 1680, 1240], banner: [1514, 1226, 1.55] },
+  { id: 'cluster-4', name: 'Cluster 4', rect: [1350, 100, 1702, 620], banner: [1530, 604, 1.571] },
+  { id: 'cluster-5', name: 'Cluster 5', rect: [1350, 630, 1702, 1240], banner: [1514, 1226, 1.55] },
   { id: 'cluster-6', name: 'Cluster 6', rect: [990, 630, 1340, 1240], banner: [1326, 1134, 3.133] },
   { id: 'cluster-7', name: 'Cluster 7', rect: [660, 630, 980, 1240], banner: [864, 1226, 1.543] },
   { id: 'cluster-8', name: 'Cluster 8', rect: [140, 630, 650, 1240], banner: [384, 1226, 1.571] },

@@ -57,11 +57,17 @@ test('traced city has a dense real-city street network and rectangular limits', 
   assert.ok(touches(southLoop.at(-1)!.bx, southLoop.at(-1)!.bz, 'sw-v713-south'));
   // Cluster 8 roads connect continuously through Lalji Park and down to the boulevard.
   assert.equal(touches(trace('west-spine-upper').at(-1)!.bx, trace('west-spine-upper').at(-1)!.bz, 'west-spine-lower'), true);
-  const colonyLane = trace('sw-north-colony');
-  assert.ok(touches(colonyLane[0]!.ax, colonyLane[0]!.az, 'lalji-bottom'));
-  assert.ok(touches(colonyLane.at(-1)!.bx, colonyLane.at(-1)!.bz, 'sw-colony-v988'));
+  assert.equal(trace('sw-north-colony').length, 0);
+  assert.equal(ROADS.some((road) => /^sw-north-\d/.test(road.id)), false);
   assert.ok(touches(trace('sw-colony-v988')[0]!.ax, trace('sw-colony-v988')[0]!.az, 'lalji-bottom'));
   assert.ok(touches(trace('sw-colony-v1128').at(-1)!.bx, trace('sw-colony-v1128').at(-1)!.bz, 'main-upper'));
+  // West Spine is trimmed at the top arterial and Janta loop is closed at the bottom.
+  const westStart = trace('west-spine-north')[0]!;
+  const topStart = trace('top-arterial')[0]!;
+  assert.ok(Math.hypot(westStart.ax - topStart.ax, westStart.az - topStart.az) < 0.05);
+  const jantaBottom = trace('janta-bottom');
+  assert.ok(touches(jantaBottom[0]!.ax, jantaBottom[0]!.az, 'janta-left'));
+  assert.ok(touches(jantaBottom.at(-1)!.bx, jantaBottom.at(-1)!.bz, 'janta-right'));
   // Streets inside cluster zones are single-lane: half-width asphalt, normal footpaths.
   const clusterLane = ROADS.find((road) => road.id === 'janta-right-2')!;
   assert.ok(Math.abs(clusterLane.halfWidth - 4.41 * 0.5) < 1e-6, 'cluster road half-width');

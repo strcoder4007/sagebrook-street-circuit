@@ -894,13 +894,25 @@ export class CityDistrict {
     const frontLawn = 1.25;
     const rearLawn = 0.9;
     const plotW = width + sideLawn * 2;
-    const plotD = depth + frontLawn + rearLawn;
     const plotGap = 0.45;
     const pitch = plotW + plotGap;
     const frontSetback = 0.28;
     const plotFrontZ = halfD + frontLawn;
-    const plotRearZ = -halfD - rearLawn;
-    const plotCz = (plotFrontZ + plotRearZ) / 2;
+    // Adjacent clusters meet back-to-back: outward plots extend to a shared seam line.
+    const seams = new Map<string, { axis: 'x' | 'z'; value: number }>();
+    const addSeam = (ids: string[], axis: 'x' | 'z', value: number): void => {
+      for (const id of ids) seams.set(id, { axis, value });
+    };
+    addSeam(['atharav-south', 'lalji-top'], 'z', (-52.8 + 19.9) / 2);
+    addSeam(['janta-bottom', 'durga-top'], 'z', (-57.7 + 6.4) / 2);
+    addSeam(['singh-bottom', 'bahubali-top'], 'z', (-51.2 + 7.1) / 2);
+    addSeam(['cluster4-bottom', 'cluster5-top'], 'z', (-47.8 + 15.5) / 2);
+    addSeam(['west-spine-upper', 'janta-left'], 'x', (-250.0 - 177.1) / 2);
+    addSeam(['janta-right', 'singh-left'], 'x', (-120.8 - 61.3) / 2);
+    addSeam(['singh-right', 'cluster4-left'], 'x', (-2.5 + 53.3) / 2);
+    addSeam(['west-spine-lower', 'sw-colony-v1128', 'durga-left'], 'x', (-239.3 - 179.7) / 2);
+    addSeam(['durga-right', 'bahubali-left'], 'x', (-122.5 - 66.6) / 2);
+    addSeam(['bahubali-right', 'cluster5-left'], 'x', (-6.5 + 48.0) / 2);
     const wallH = 0.68;
     const wallT = 0.16;
     const gateHalf = 0.62;
@@ -909,6 +921,7 @@ export class CityDistrict {
     const traces = new Map<
       string,
       {
+        key: string;
         minX: number;
         maxX: number;
         minZ: number;
@@ -929,7 +942,7 @@ export class CityDistrict {
       const key = road.id.replace(/-\d+$/, '');
       let trace = traces.get(key);
       if (!trace) {
-        trace = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity, length: 0, segs: [] };
+        trace = { key, minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity, length: 0, segs: [] };
         traces.set(key, trace);
       }
       const len = Math.hypot(road.bx - road.ax, road.bz - road.az);
@@ -949,10 +962,9 @@ export class CityDistrict {
       trace.minZ = Math.min(trace.minZ, road.az, road.bz);
       trace.maxZ = Math.max(trace.maxZ, road.az, road.bz);
     }
-    const placedPlots: Array<{ x: number; z: number; c: number; s: number }> = [];
+    const placedPlots: Array<{ x: number; z: number; c: number; s: number; hw: number; hd: number }> = [];
     const plotHw = plotW / 2;
-    const plotHd = plotD / 2;
-    const plotOverlaps = (x: number, z: number, c: number, s: number): boolean => {
+    const plotOverlaps = (x: number, z: number, c: number, s: number, hd: number): boolean => {
       const axes1: ReadonlyArray<readonly [number, number]> = [
         [c, -s],
         [s, c],
@@ -968,12 +980,12 @@ export class CityDistrict {
         for (const [ax, az] of [axes1[0]!, axes1[1]!, axes2[0]!, axes2[1]!]) {
           const dist = Math.abs(dx * ax + dz * az);
           const r1 =
-            (plotHw + 0.12) * Math.abs(ax * axes1[0]![0] + az * axes1[0]![1]) +
-            (plotHd + 0.12) * Math.abs(ax * axes1[1]![0] + az * axes1[1]![1]);
+            plotHw * Math.abs(ax * axes1[0]![0] + az * axes1[0]![1]) +
+            hd * Math.abs(ax * axes1[1]![0] + az * axes1[1]![1]);
           const r2 =
-            plotHw * Math.abs(ax * axes2[0]![0] + az * axes2[0]![1]) +
-            plotHd * Math.abs(ax * axes2[1]![0] + az * axes2[1]![1]);
-          if (dist >= r1 + r2) {
+            plot.hw * Math.abs(ax * axes2[0]![0] + az * axes2[0]![1]) +
+            plot.hd * Math.abs(ax * axes2[1]![0] + az * axes2[1]![1]);
+          if (dist >= r1 + r2 - 0.06) {
             separated = true;
             break;
           }
@@ -995,6 +1007,7 @@ export class CityDistrict {
         ) {
           continue;
         }
+        const seamDef = seams.get(trace.key);
         const segs = trace.segs;
         const segAngle = (q: (typeof segs)[number]): number => Math.atan2(q.dirZ, q.dirX);
         const turnBetween = (a: (typeof segs)[number], b: (typeof segs)[number]): number => {
@@ -1037,35 +1050,57 @@ export class CityDistrict {
               // House sits perpendicular to the road, front (+Z) and gate facing the street.
               const outX = -seg.dirZ * side;
               const outZ = seg.dirX * side;
-              const frontX = -outX;
-              const frontZ = -outZ;
-              const yaw = Math.atan2(frontX, frontZ);
+              const frontDirX = -outX;
+              const frontDirZ = -outZ;
+              const yaw = Math.atan2(frontDirX, frontDirZ);
               const c = Math.cos(yaw);
               const sn = Math.sin(yaw);
               const targetDist = seg.full + halfD + frontSetback + frontLawn;
               const cx = px + outX * targetDist;
               const cz = pz + outZ * targetDist;
-              const plotX = cx + frontX * (halfD + frontLawn - plotHd);
-              const plotZ = cz + frontZ * (halfD + frontLawn - plotHd);
-            const inCluster =
-              clusterAt(plotX + c * plotHw + sn * plotHd, plotZ - sn * plotHw + c * plotHd) === cluster &&
-              clusterAt(plotX - c * plotHw + sn * plotHd, plotZ + sn * plotHw + c * plotHd) === cluster &&
-              clusterAt(plotX + c * plotHw - sn * plotHd, plotZ - sn * plotHw - c * plotHd) === cluster &&
-              clusterAt(plotX - c * plotHw - sn * plotHd, plotZ + sn * plotHw - c * plotHd) === cluster;
-            if (!inCluster) continue;
-            const ex = Math.abs(c) * plotHw + Math.abs(sn) * plotHd;
-            const ez = Math.abs(sn) * plotHw + Math.abs(c) * plotHd;
-            if (
-              plotX - ex < CITY_BOUNDS.minX + 0.5 ||
-              plotX + ex > CITY_BOUNDS.maxX - 0.5 ||
-              plotZ - ez < CITY_BOUNDS.minZ + 0.5 ||
-              plotZ + ez > CITY_BOUNDS.maxZ - 0.5
-            ) {
-              continue;
-            }
-            if (plotOverlaps(plotX, plotZ, c, sn)) continue;
-            if (!this.footprintClear(plotX, plotZ, plotHw, plotHd, 0.05, yaw)) continue;
-            if (this.overlapsCollider(plotX, plotZ, plotHw, plotHd, 0.16, yaw)) continue;
+              let houseRearLawn = rearLawn;
+              let seamPlot = false;
+              if (seamDef) {
+                if (seamDef.axis === 'z' && Math.abs(outZ) > 0.5) {
+                  const d = (seamDef.value - cz) / outZ - 0.09;
+                  if (d > halfD + 0.25 && d < 90) {
+                    houseRearLawn = d - halfD;
+                    seamPlot = true;
+                  }
+                } else if (seamDef.axis === 'x' && Math.abs(outX) > 0.5) {
+                  const d = (seamDef.value - cx) / outX - 0.09;
+                  if (d > halfD + 0.25 && d < 90) {
+                    houseRearLawn = d - halfD;
+                    seamPlot = true;
+                  }
+                }
+              }
+              const plotD = depth + frontLawn + houseRearLawn;
+              const plotHd = plotD / 2;
+              const plotRearZ = -halfD - houseRearLawn;
+              const plotCz = (plotFrontZ + plotRearZ) / 2;
+              const plotX = cx + frontDirX * plotCz;
+              const plotZ = cz + frontDirZ * plotCz;
+              const inCluster = seamPlot
+                ? clusterAt(cx, cz) === cluster
+                : clusterAt(plotX + c * plotHw + sn * plotHd, plotZ - sn * plotHw + c * plotHd) === cluster &&
+                  clusterAt(plotX - c * plotHw + sn * plotHd, plotZ + sn * plotHw + c * plotHd) === cluster &&
+                  clusterAt(plotX + c * plotHw - sn * plotHd, plotZ - sn * plotHw - c * plotHd) === cluster &&
+                  clusterAt(plotX - c * plotHw - sn * plotHd, plotZ + sn * plotHw - c * plotHd) === cluster;
+              if (!inCluster) continue;
+              const ex = Math.abs(c) * plotHw + Math.abs(sn) * plotHd;
+              const ez = Math.abs(sn) * plotHw + Math.abs(c) * plotHd;
+              if (
+                plotX - ex < CITY_BOUNDS.minX + 0.5 ||
+                plotX + ex > CITY_BOUNDS.maxX - 0.5 ||
+                plotZ - ez < CITY_BOUNDS.minZ + 0.5 ||
+                plotZ + ez > CITY_BOUNDS.maxZ - 0.5
+              ) {
+                continue;
+              }
+              if (plotOverlaps(plotX, plotZ, c, sn, plotHd)) continue;
+              if (!this.footprintClear(plotX, plotZ, plotHw, plotHd, 0.05, yaw)) continue;
+              if (this.overlapsCollider(plotX, plotZ, plotHw, plotHd, 0.16, yaw)) continue;
             const g = new Group();
             g.name = `cluster-house-${cluster.id}-${serial}`;
             g.position.set(cx, baseY, cz);
@@ -1167,7 +1202,7 @@ export class CityDistrict {
               true,
             );
             this.reservedBoxes.push({ x: plotX, z: plotZ, halfWidth: plotHw, halfDepth: plotHd, rotation: yaw });
-            placedPlots.push({ x: plotX, z: plotZ, c, s: sn });
+            placedPlots.push({ x: plotX, z: plotZ, c, s: sn, hw: plotHw, hd: plotHd });
             serial += 1;
             placed += 1;
             }

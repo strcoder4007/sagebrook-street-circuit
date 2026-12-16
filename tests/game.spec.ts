@@ -233,7 +233,7 @@ test('loads Riny Land open world with detailed streets and a minimal clean HUD',
   expect(state.world.lampCount).toBeLessThanOrEqual(130);
   expect(state.world.brokenLamps).toBe(0);
   expect(state.world.bounds).toEqual(CITY_BOUNDS);
-  expect(state.world.cameraColliderCount).toBeGreaterThanOrEqual(560);
+  expect(state.world.cameraColliderCount).toBeGreaterThanOrEqual(620);
   expect(state.world.vehicleColliderCount).toBeGreaterThan(1800);
   expect(state.world.npcCount).toBeGreaterThanOrEqual(180);
   expect(state.world.npcTypes).toBe(8);
@@ -1390,7 +1390,7 @@ test('car impacts throw pedestrians away from the road', async ({ page }) => {
     }
     if (!road || !road.id.startsWith('colony-h835')) continue;
     const length = Math.hypot(road.bx - road.ax, road.bz - road.az);
-    if (length < 100 * LAYOUT_SCALE || t < 0.25 || t > 0.75) continue;
+    if (length < 100 * LAYOUT_SCALE || t < 0.15 || t > 0.85) continue;
     const dirX = (road.bx - road.ax) / length;
     const dirZ = (road.bz - road.az) / length;
     const rightX = -dirZ;
@@ -1604,6 +1604,11 @@ test('traced city: eleven fenced parks, NPC crowd, plants, landmarks, local mini
   for (const box of cluster8Houses) {
     expect(Math.abs(Math.sin(box.rotation * 2)), `${box.id} cluster 8 alignment`).toBeLessThan(0.25);
   }
+  // Houses on the east-spine strip face east toward that road.
+  const eastSpineRow = clusterHouses.filter(
+    (box: any) => box.centerX > 130 && box.centerX < 155 && Math.sin(box.rotation) > 0.9,
+  );
+  expect(eastSpineRow.length).toBeGreaterThanOrEqual(20);
 
   const minimapCheck = async (
     readPixels: boolean,
