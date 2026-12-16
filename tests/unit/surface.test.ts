@@ -54,6 +54,13 @@ test('traced city has a dense real-city street network and rectangular limits', 
   const southLoop = trace('sw-south-branch');
   assert.ok(touches(southLoop[0]!.ax, southLoop[0]!.az, 'sw-h720'));
   assert.ok(touches(southLoop.at(-1)!.bx, southLoop.at(-1)!.bz, 'sw-v713-south'));
+  // Cluster 8 roads connect continuously through Lalji Park and down to the boulevard.
+  assert.equal(touches(trace('west-spine-upper').at(-1)!.bx, trace('west-spine-upper').at(-1)!.bz, 'west-spine-lower'), true);
+  const colonyLane = trace('sw-north-colony');
+  assert.ok(touches(colonyLane[0]!.ax, colonyLane[0]!.az, 'lalji-bottom'));
+  assert.ok(touches(colonyLane.at(-1)!.bx, colonyLane.at(-1)!.bz, 'sw-colony-v988'));
+  assert.ok(touches(trace('sw-colony-v988')[0]!.ax, trace('sw-colony-v988')[0]!.az, 'lalji-bottom'));
+  assert.ok(touches(trace('sw-colony-v1128').at(-1)!.bx, trace('sw-colony-v1128').at(-1)!.bz, 'main-upper'));
   assert.ok(Math.abs(CITY_BOUNDS.minX - -619.2) < 1e-6);
   assert.ok(Math.abs(CITY_BOUNDS.maxX - 420) < 1e-6);
   assert.ok(Math.abs(CITY_BOUNDS.minZ - -498) < 1e-6);

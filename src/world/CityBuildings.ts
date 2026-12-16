@@ -877,7 +877,7 @@ export class CityDistrict {
     for (const cluster of CLUSTERS) {
       let placed = 0;
       for (const road of ROADS) {
-        if (placed >= 90) break;
+        if (placed >= 150) break;
         if (
           Math.max(road.ax, road.bx) < cluster.minX - 24 ||
           Math.min(road.ax, road.bx) > cluster.maxX + 24 ||
@@ -895,12 +895,12 @@ export class CityDistrict {
         const count = Math.floor((len - width - 1.2) / step) + 1;
         if (count < 1) continue;
         const first = len / 2 - ((count - 1) * step) / 2;
-        for (let i = 0; i < count && placed < 90; i++) {
+        for (let i = 0; i < count && placed < 150; i++) {
           const along = first + i * step;
           const px = road.ax + dirX * along;
           const pz = road.az + dirZ * along;
           for (const side of [-1, 1] as const) {
-            if (placed >= 90) break;
+            if (placed >= 150) break;
             // Houses sit on both sides of the street, front facing the road.
             const outX = -dirZ * side;
             const outZ = dirX * side;

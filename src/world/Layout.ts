@@ -152,7 +152,7 @@ const ROAD_TRACES: readonly RoadTrace[] = [
   {
     id: 'west-spine-lower',
     name: 'West Spine Road',
-    points: [[505, 724], [507, 900], [511, 990], [524, 1014], [537, 1024]],
+    points: [[505, 651], [505, 724], [507, 900], [511, 990], [524, 1014], [537, 1024]],
   },
 
   // ---- Janta, Singh and Cluster 4 blocks ----------------------------------
@@ -317,9 +317,9 @@ const SW_ROAD_TRACES: readonly SwRoadTrace[] = [
   { id: 'sw-north', name: 'Sahara North Road', points: [[713, -4], [714, 0], [714, 60], [713, 160], [712, 230], [713, 257]] },
   { id: 'sw-east-upper', name: 'Main Boulevard Eastbound', points: [[730, 267], [760, 268], [850, 268], [950, 270], [1050, 272], [1178, 275]], style: SW_ARTERIAL },
   { id: 'sw-east-lower', name: 'Main Boulevard Westbound', points: [[730, 292], [770, 294], [850, 294], [950, 295], [1050, 297], [1178, 302]], style: SW_ARTERIAL },
-  { id: 'sw-north-colony', name: 'Sahara Colony Lane', points: [[860, 0], [860, 110], [868, 124], [882, 130], [980, 130]] },
-  { id: 'sw-colony-v988', name: 'Sahara Colony Road', points: [[988, 0], [988, 140], [988, 269]] },
-  { id: 'sw-colony-v1128', name: 'Sahara Garden Road', points: [[1128, 0], [1128, 132], [1140, 146], [1178, 150]] },
+  { id: 'sw-north-colony', name: 'Sahara Colony Lane', points: [[921, -23], [860, -23], [860, 110], [868, 124], [882, 130], [988, 130]] },
+  { id: 'sw-colony-v988', name: 'Sahara Colony Road', points: [[988, -23], [988, 140], [988, 269]] },
+  { id: 'sw-colony-v1128', name: 'Sahara Garden Road', points: [[1128, 0], [1128, 132], [1140, 146], [1178, 150], [1178, 275]] },
   {
     id: 'sw-sahara-west',
     name: 'Sahara Estate Club Road',

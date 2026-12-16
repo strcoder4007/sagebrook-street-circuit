@@ -1352,6 +1352,7 @@ test('car impacts throw pedestrians away from the road', async ({ page }) => {
   let targetRoad: (typeof ROADS)[number] | null = null;
   let targetAlong = 0;
   let targetApproach = 6;
+  let targetInset = 0.1;
   for (let i = 0; i < npcs.length; i++) {
     const npc = npcs[i];
     if (Math.abs(npc.z - STREET_Z) > 8 || npc.x < mapX(1200) || npc.x > mapX(2300)) continue;
@@ -1376,17 +1377,19 @@ test('car impacts throw pedestrians away from the road', async ({ page }) => {
     const centerX = road.ax + dirX * (t * length);
     const centerZ = road.az + dirZ * (t * length);
     const lateral = (npc.x - centerX) * rightX + (npc.z - centerZ) * rightZ;
-    const carLateral = Math.sign(lateral) * (road.halfWidth - 0.1);
     // Swept car path from 6 m behind the walker to 1 m past it.
     const sweepAlong = -targetApproach / 2 + 0.5;
     const sweepHalfAlong = targetApproach / 2 + 0.5;
-    const pathBlocked = colliders.some((col: any) => {
+    const clearLateral = [0.1, 0.3, 0.45, 0.5, 0.55].find((inset) => {
+      const testLateral = Math.sign(lateral) * (road.halfWidth - inset);
+      if (Math.abs(lateral - testLateral) > CAR_HALF_WIDTH + 0.345) return false;
+      return !colliders.some((col: any) => {
       const ux = col.cosRotation;
       const uz = -col.sinRotation;
       const vx = col.sinRotation;
       const vz = col.cosRotation;
-      const dx = col.centerX - (centerX + dirX * sweepAlong + rightX * carLateral);
-      const dz = col.centerZ - (centerZ + dirZ * sweepAlong + rightZ * carLateral);
+      const dx = col.centerX - (centerX + dirX * sweepAlong + rightX * testLateral);
+      const dz = col.centerZ - (centerZ + dirZ * sweepAlong + rightZ * testLateral);
       const axes: Array<[number, number]> = [
         [dirX, dirZ],
         [rightX, rightZ],
@@ -1404,8 +1407,10 @@ test('car impacts throw pedestrians away from the road', async ({ page }) => {
         if (dist >= rCar + rBox) return false;
       }
       return true;
+      });
     });
-    if (pathBlocked) continue;
+    if (clearLateral === undefined) continue;
+    targetInset = clearLateral;
     targetIndex = i;
     targetRoad = road;
     targetAlong = t * length;
@@ -1423,7 +1428,7 @@ test('car impacts throw pedestrians away from the road', async ({ page }) => {
   const centerZ = road.az + dirZ * targetAlong;
   const client = npcs[targetIndex];
   const lateral = (client.x - centerX) * rightX + (client.z - centerZ) * rightZ;
-  const carLateral = Math.sign(lateral) * (road.halfWidth - 0.1);
+  const carLateral = Math.sign(lateral) * (road.halfWidth - targetInset);
   const startX = centerX - dirX * targetApproach + rightX * carLateral;
   const startZ = centerZ - dirZ * targetApproach + rightZ * carLateral;
   const carYaw = Math.atan2(dirX, dirZ);

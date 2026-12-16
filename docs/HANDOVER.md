@@ -6,11 +6,11 @@
 | --- | --- |
 | Game | **Riny Land** — third-person open-world city driving; no racing, laps or rivals |
 | Stack | Three.js 0.187, TypeScript 7, Vite 8, Playwright (dev only) |
-| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name `riny-land` v0.22.0 |
-| Map | **Scaled traced real-city layout (1,039.2 × 1,209 m, 60% linear scale, same aspect)**: bounds x -619.2..420, z -498..711; west boundary is a north-south lake (`LAKE_SHORE`, water mesh, stone embankment + 56 `lake-bank-*` colliders) extending from the north-west map to the southern Sahara Estate map; 424 road segments (~12.7 km) across the main city, north-west extension and south-west/southern Sahara Estate extension, all 50% wider with wider footpaths; south-west lakeside duplicates consolidated into one raised Ramgarh Taal Road with clean side-road junctions; West Roundabout (6.732 m centreline radius, 3.15 m half-width); 11 fenced named parks (inset 2.2 m from traced bounds); 13 signposted landmarks incl. Bharat Mata Mandir set back behind a front garden; 8 numbered + 3 New Yaman clusters with overhead entrance arches and 501 identical narrow road-fronting one-storey houses/walkways; 690 placed houses (167 main-map + 22 south-west/southern + 501 cluster houses), 87 five-storey blocks right of Malhar Park road; big central roundabout pole |
+| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name `riny-land` v0.23.0 |
+| Map | **Scaled traced real-city layout (1,039.2 × 1,209 m, 60% linear scale, same aspect)**: bounds x -619.2..420, z -498..711; west boundary is a north-south lake (`LAKE_SHORE`, water mesh, stone embankment + 56 `lake-bank-*` colliders) extending from the north-west map to the southern Sahara Estate map; 427 road segments (~12.8 km) across the main city, north-west extension and south-west/southern Sahara Estate extension, all 50% wider with wider footpaths; south-west lakeside duplicates consolidated into one raised Ramgarh Taal Road with clean side-road junctions; West Roundabout (6.732 m centreline radius, 3.15 m half-width); 11 fenced named parks (inset 2.2 m from traced bounds); 13 signposted landmarks incl. Bharat Mata Mandir set back behind a front garden; 8 numbered + 3 New Yaman clusters with overhead entrance arches and 512 identical narrow road-fronting one-storey houses/walkways; 701 placed houses (167 main-map + 22 south-west/southern + 512 cluster houses), 87 five-storey blocks right of Malhar Park road; big central roundabout pole |
 | Nature | **900 trees** across 5 species, **420 flowering bushes**, **320 flower clusters** |
-| People | **8 NPC types**; 512-colour HSL palette; ~329 walkers in 16 instanced draw calls; car impacts throw pedestrians with speed-scaled impulse |
-| Lamps | **112 breakable cast-iron lamps** (90% reduced, 2 instanced draw calls); hit → collider removed, lamp topples |
+| People | **8 NPC types**; 512-colour HSL palette; ~332 walkers in 16 instanced draw calls; car impacts throw pedestrians with speed-scaled impulse |
+| Lamps | **113 breakable cast-iron lamps** (90% reduced, 2 instanced draw calls); hit → collider removed, lamp topples |
 | HUD | Minimal counters, 0–360 km/h speedometer, **zoomed local minimap** (280 × 163 m window around the car), **borderless full-map modal on M/Esc**, PAUSED overlay |
 | Controls | Shift **or X** nitrous, M full map, Esc close map, **N** mute; R resets to spawn in front of Bharat Mata Mandir |
 | Build | `npm run build` passes (Vite advisory chunk-size warning only) |
@@ -18,7 +18,18 @@
 | Browser tests | `npm run test:e2e` — **18/18 passed** in Google Chrome, no console errors/warnings |
 | Screenshots | 50 verification PNGs in git-ignored `screenshots/` |
 
-## Latest pass — cluster banners at external entrances, boundary corners restored
+## Latest pass — Cluster 8 / Lalji Park road grid completed
+
+- **West Spine Road gap closed** — `west-spine-lower` now starts where `west-spine-upper` ends (old-map py651→724), removing the 25 m missing stretch north of Lalji Park and continuing the vertical road down along the park's east side.
+- **Cluster 8 internal streets completed:**
+  - `sw-colony-v988` now starts on `lalji-bottom` (extended north to SW py `-23`) and runs continuously south to the Main Boulevard.
+  - `sw-north-colony` now curves out of the west end of `lalji-bottom` (SW px `[921, -23]` → `[860, -23]` → down/east) into `sw-colony-v988`, removing its dead-end stub and forming a regular block loop.
+  - `sw-colony-v1128` continues past its former east-edge dead end to join `main-upper` / Sahara Colony Road at the boulevard (`[1178, 275]`), giving Cluster 8 a clean east-side street to the main road like other clusters.
+  - Cluster infill cap raised from 90 to 150 per zone, letting all of Cluster 8's completed streets front houses; Cluster 8 now has **101** houses, cluster total **512**.
+- **Counts** — 455 draw calls, 2.87M triangles, 427 edges (~12.8 km), 1,938 vehicle colliders, 711 camera colliders, 512 cluster houses, 701 houses (167 main + 22 SW/southern + 512 cluster), 113 lamps, 332 NPCs, 900 trees, 420 bushes, 320 flowers, 50 screenshots; version **0.23.0**.
+- **Tests** — unit 13/13 (added Cluster 8 connection assertions in `surface.test.ts`), Playwright 18/18 clean console on a fresh server; audit 0 road overlaps and all non-cluster houses face their road. Inspected the full-map crop around Lalji Park / Sahara Garden and Cluster 8 before/after.
+
+## Previous pass — cluster banners at external entrances, boundary corners restored
 
 - **Cluster banners moved outside to street entrances** — `findClusterBannerSite` now finds where the cluster road meets its external bounding road outside the cluster rectangle (with 12 m line tolerance for corridor-overlap joins) and places the arch just outside the cross-road corridor at the street mouth (`crossRoad.full / sin(angle) + 0.8` toward the zone). Example: Cluster 8's arch moved from z≈168.6 inside the zone to z≈185.5 at the Main Boulevard mouth (the car position in the screenshot); Cluster 2/7/8 sit just off the top arterial / boulevard, Cluster 6 sits at the mid-lower / Cluster 5 road mouth, and the northern/new-yaman clusters sit at their actual external arterial entrances. Banners remain double-sided overhead arches with one post collider, 7 m tree-free circle and a new arch-clear reserved box. Moving the arches out also freed interior road frontage, so cluster houses rose from 497 to **501**.
 - **Boundary kerb corners closed** — replaced the 4 m chunk skipping in `BoundaryWalls` with a 0.25 m run scan per edge side; kerb runs now stop only 0.02 m from other road/roundabout corridors instead of being dropped for an entire chunk, so the low stone pavement boundary wraps around every junction corner continuously. Retaining walls on the lake causeway use the same tighter clearance test.
