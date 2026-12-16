@@ -497,20 +497,17 @@ export class Track {
     ) {
       return false;
     }
-    const ownTrace = edge.id.replace(/-\d+$/, '');
     for (let i = 0; i < ROADS.length; i++) {
       const road = ROADS[i]!;
       if (road.id === edge.id) continue;
-      const sameTrace = road.id.replace(/-\d+$/, '') === ownTrace;
       const d = distanceToSegment(x, z, road.ax, road.az, road.bx, road.bz).distance;
-      const clearance =
-        road.halfWidth + road.kerbWidth + road.sidewalkWidth + (sameTrace ? 0.15 : 0.4);
+      const clearance = road.halfWidth + road.kerbWidth + road.sidewalkWidth + 0.02;
       if (d < clearance) return false;
     }
     for (let i = 0; i < ROUNDABOUTS.length; i++) {
       const rb = ROUNDABOUTS[i]!;
       const outer = rb.radius + rb.halfWidth + rb.kerbWidth + rb.sidewalkWidth;
-      if (Math.hypot(x - rb.x, z - rb.z) < outer + 0.4) return false;
+      if (Math.hypot(x - rb.x, z - rb.z) < outer + 0.02) return false;
     }
     return true;
   }
@@ -758,13 +755,13 @@ export class Track {
         }
       }
 
-      // Lake causeway retaining walls and low pavement boundary kerbs.
-      const chunks = Math.max(1, Math.ceil(edge.length / 4));
-      for (let c = 0; c < chunks; c++) {
-        const s0 = (edge.length * c) / chunks;
-        const s1 = (edge.length * (c + 1)) / chunks;
-        const sm = (s0 + s1) / 2;
-        if (elevation) {
+      // Lake causeway retaining walls.
+      const chunks = Math.max(1, Math.ceil(edge.length / 2));
+      if (elevation) {
+        for (let c = 0; c < chunks; c++) {
+          const s0 = (edge.length * c) / chunks;
+          const s1 = (edge.length * (c + 1)) / chunks;
+          const sm = (s0 + s1) / 2;
           for (const side of [-1, 1] as const) {
             const lat = side * (full + 0.015);
             const [p0x, p0z] = pointOnEdge(edge, s0, lat);
@@ -785,35 +782,52 @@ export class Track {
             }
           }
         }
-        for (const side of [-1, 1] as const) {
-          const [p0x, p0z] = pointOnEdge(edge, s0, side * (full + boundaryW + 0.02));
-          const [pmx, pmz] = pointOnEdge(edge, sm, side * (full + boundaryW + 0.02));
-          const [p1x, p1z] = pointOnEdge(edge, s1, side * (full + boundaryW + 0.02));
-          if (
-            !this.boundaryAllowed(pmx, pmz, edge) ||
-            !this.boundaryAllowed(p0x, p0z, edge) ||
-            !this.boundaryAllowed(p1x, p1z, edge)
-          ) {
-            continue;
+      }
+
+      // Low pavement boundary kerbs: scan finely so corners close right up to
+      // each junction instead of skipping whole 4 m chunks.
+      const scanStep = 0.25;
+      for (const side of [-1, 1] as const) {
+        const latSample = side * (full + boundaryW + 0.02);
+        const latInner = side * (full + 0.015);
+        const latOuter = side * (full + boundaryW + 0.015);
+        const steps = Math.max(1, Math.ceil(edge.length / scanStep));
+        let runStart: number | null = null;
+        const emitRun = (a: number, b: number): void => {
+          if (b - a < 0.05) return;
+          const pieces = Math.max(1, Math.ceil((b - a) / 4));
+          for (let k = 0; k < pieces; k++) {
+            const s0 = a + ((b - a) * k) / pieces;
+            const s1 = a + ((b - a) * (k + 1)) / pieces;
+            const [oax, oaz] = pointOnEdge(edge, s0, latOuter);
+            const [obx, obz] = pointOnEdge(edge, s1, latOuter);
+            const [iax, iaz] = pointOnEdge(edge, s0, latInner);
+            const [ibx, ibz] = pointOnEdge(edge, s1, latInner);
+            const baseO0 = this.sidewalkY + elevAt(oax, oaz);
+            const baseO1 = this.sidewalkY + elevAt(obx, obz);
+            const baseI0 = this.sidewalkY + elevAt(iax, iaz);
+            const baseI1 = this.sidewalkY + elevAt(ibx, ibz);
+            const topO0 = baseO0 + boundaryH;
+            const topO1 = baseO1 + boundaryH;
+            const topI0 = baseI0 + boundaryH;
+            const topI1 = baseI1 + boundaryH;
+            pushQuad(boundaryPositions, boundaryColors, null, oax, oaz, iax, iaz, obx, obz, ibx, ibz, topO0, topI0, topO1, topI1, COLOR_BOUNDARY, 5);
+            pushVerticalQuad(boundaryPositions, boundaryColors, oax, oaz, obx, obz, baseO0, baseO1, topO0, topO1, COLOR_BOUNDARY);
+            pushVerticalQuad(boundaryPositions, boundaryColors, iax, iaz, ibx, ibz, baseI0, baseI1, topI0, topI1, COLOR_BOUNDARY);
           }
-          const latInner = side * (full + 0.015);
-          const latOuter = side * (full + boundaryW + 0.015);
-          const [oax, oaz] = pointOnEdge(edge, s0, latOuter);
-          const [obx, obz] = pointOnEdge(edge, s1, latOuter);
-          const [iax, iaz] = pointOnEdge(edge, s0, latInner);
-          const [ibx, ibz] = pointOnEdge(edge, s1, latInner);
-          const baseO0 = this.sidewalkY + elevAt(oax, oaz);
-          const baseO1 = this.sidewalkY + elevAt(obx, obz);
-          const baseI0 = this.sidewalkY + elevAt(iax, iaz);
-          const baseI1 = this.sidewalkY + elevAt(ibx, ibz);
-          const topO0 = baseO0 + boundaryH;
-          const topO1 = baseO1 + boundaryH;
-          const topI0 = baseI0 + boundaryH;
-          const topI1 = baseI1 + boundaryH;
-          pushQuad(boundaryPositions, boundaryColors, null, oax, oaz, iax, iaz, obx, obz, ibx, ibz, topO0, topI0, topO1, topI1, COLOR_BOUNDARY, 5);
-          pushVerticalQuad(boundaryPositions, boundaryColors, oax, oaz, obx, obz, baseO0, baseO1, topO0, topO1, COLOR_BOUNDARY);
-          pushVerticalQuad(boundaryPositions, boundaryColors, iax, iaz, ibx, ibz, baseI0, baseI1, topI0, topI1, COLOR_BOUNDARY);
+        };
+        for (let j = 0; j < steps; j++) {
+          const s0 = (edge.length * j) / steps;
+          const s1 = (edge.length * (j + 1)) / steps;
+          const [px, pz] = pointOnEdge(edge, (s0 + s1) / 2, latSample);
+          if (this.boundaryAllowed(px, pz, edge)) {
+            if (runStart === null) runStart = s0;
+          } else if (runStart !== null) {
+            emitRun(runStart, s0);
+            runStart = null;
+          }
         }
+        if (runStart !== null) emitRun(runStart, edge.length);
       }
     }
 

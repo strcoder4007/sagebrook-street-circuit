@@ -690,6 +690,110 @@ export class CityDistrict {
 
   // ---- Clusters ------------------------------------------------------------
 
+  /** Banner site at the cluster's external entrance junction, just outside the zone. */
+  private findClusterBannerSite(cluster: (typeof CLUSTERS)[number]): {
+    px: number;
+    pz: number;
+    dirX: number;
+    dirZ: number;
+    full: number;
+  } | null {
+    const traceOf = (id: string): string => id.replace(/-\d+$/, '');
+    const insideTraces = new Set<string>();
+    for (const road of ROADS) {
+      const minX = Math.min(road.ax, road.bx);
+      const maxX = Math.max(road.ax, road.bx);
+      const minZ = Math.min(road.az, road.bz);
+      const maxZ = Math.max(road.az, road.bz);
+      if (
+        maxX >= cluster.minX - 2 &&
+        minX <= cluster.maxX + 2 &&
+        maxZ >= cluster.minZ - 2 &&
+        minZ <= cluster.maxZ + 2
+      ) {
+        insideTraces.add(traceOf(road.id));
+      }
+    }
+    const segments: Array<{
+      x: number;
+      z: number;
+      dist: number;
+      a: (typeof ROADS)[number];
+      b: (typeof ROADS)[number];
+      dirAX: number;
+      dirAZ: number;
+      dirBX: number;
+      dirBZ: number;
+    }> = [];
+    const tolerance = 12;
+    for (const a of ROADS) {
+      if (!insideTraces.has(traceOf(a.id))) continue;
+      const arx = a.bx - a.ax;
+      const arz = a.bz - a.az;
+      const alen = Math.hypot(arx, arz) || 1;
+      for (const b of ROADS) {
+        if (traceOf(b.id) === traceOf(a.id)) continue;
+        const brx = b.bx - b.ax;
+        const brz = b.bz - b.az;
+        const blen = Math.hypot(brx, brz) || 1;
+        const den = arx * brz - arz * brx;
+        if (Math.abs(den) < 1e-7) continue;
+        const t = ((b.ax - a.ax) * brz - (b.az - a.az) * brx) / den;
+        const u = ((b.ax - a.ax) * arz - (b.az - a.az) * arx) / den;
+        const da = Math.max(0, -t, t - 1) * alen;
+        const db = Math.max(0, -u, u - 1) * blen;
+        if (da > tolerance || db > tolerance) continue;
+        const x = a.ax + arx * t;
+        const z = a.az + arz * t;
+        const dx = Math.max(cluster.minX - x, 0, x - cluster.maxX);
+        const dz = Math.max(cluster.minZ - z, 0, z - cluster.maxZ);
+        const outside = Math.hypot(dx, dz);
+        if (outside < 0.05 || outside > 100) continue;
+        if (segments.some((q) => Math.hypot(q.x - x, q.z - z) < 2.5)) continue;
+        segments.push({
+          x,
+          z,
+          dist: Math.hypot(x - cluster.bannerX, z - cluster.bannerZ),
+          a,
+          b,
+          dirAX: arx / alen,
+          dirAZ: arz / alen,
+          dirBX: brx / blen,
+          dirBZ: brz / blen,
+        });
+      }
+    }
+    segments.sort((p, q) => p.dist - q.dist);
+    const site = segments[0];
+    if (!site) {
+      // Fallback to the nearest road point just outside the zone along its road.
+      const road = this.nearestRoad(cluster.bannerX, cluster.bannerZ);
+      if (!road) return null;
+      const len = Math.hypot(road.bx - road.ax, road.bz - road.az) || 1;
+      return {
+        px: road.px,
+        pz: road.pz,
+        dirX: (road.bx - road.ax) / len,
+        dirZ: (road.bz - road.az) / len,
+        full: road.full,
+      };
+    }
+    const towardCenter =
+      (cluster.cx - site.x) * site.dirAX + (cluster.cz - site.z) * site.dirAZ >= 0 ? 1 : -1;
+    const dirX = site.dirAX * towardCenter;
+    const dirZ = site.dirAZ * towardCenter;
+    const crossAngle = Math.max(0.35, Math.abs(dirX * site.dirBZ - dirZ * site.dirBX));
+    const crossFull = site.b.halfWidth + site.b.kerbWidth + site.b.sidewalkWidth;
+    const move = Math.min(crossFull / crossAngle, 16) + 0.8;
+    return {
+      px: site.x + dirX * move,
+      pz: site.z + dirZ * move,
+      dirX,
+      dirZ,
+      full: site.a.halfWidth + site.a.kerbWidth + site.a.sidewalkWidth,
+    };
+  }
+
   private buildClusterBanners(): void {
     const kit = this.kit;
     const baseY = this.track.groundY;
@@ -697,19 +801,19 @@ export class CityDistrict {
     const trim = kit.material(0xd8b45c, 0.55, 0.2);
     const dark = kit.material(0x14251d, 0.8);
     for (const cluster of CLUSTERS) {
-      const road = this.nearestRoad(cluster.bannerX, cluster.bannerZ);
-      if (!road) continue;
-      const length = Math.hypot(road.bx - road.ax, road.bz - road.az);
+      const site = this.findClusterBannerSite(cluster);
+      if (!site) continue;
+      const length = Math.hypot(site.dirX, site.dirZ);
       if (length < 1e-4) continue;
-      const dirX = (road.bx - road.ax) / length;
-      const dirZ = (road.bz - road.az) / length;
-      const halfSpan = road.full + 0.55;
+      const dirX = site.dirX / length;
+      const dirZ = site.dirZ / length;
+      const halfSpan = site.full + 0.55;
       const signWidth = Math.min(12, halfSpan * 2 - 0.5);
       const boardH = signWidth * 0.16;
       const yaw = Math.atan2(dirX, dirZ);
       const g = new Group();
       g.name = `cluster-banner-${cluster.id}`;
-      g.position.set(road.px, baseY, road.pz);
+      g.position.set(site.px, baseY, site.pz);
       g.rotation.y = yaw;
       this.group.add(g);
       for (const side of [-1, 1]) {
@@ -730,8 +834,8 @@ export class CityDistrict {
       kit.addPlane(g, signMat, signWidth, boardH, 0, 5.6, -0.13, Math.PI);
       this.addCollider(
         `cluster-banner-${cluster.id}`,
-        road.px + Math.cos(yaw) * halfSpan,
-        road.pz - Math.sin(yaw) * halfSpan,
+        site.px + Math.cos(yaw) * halfSpan,
+        site.pz - Math.sin(yaw) * halfSpan,
         0.3,
         0.3,
         yaw,
@@ -740,7 +844,14 @@ export class CityDistrict {
         true,
         false,
       );
-      this.reservedCircles.push({ x: road.px, z: road.pz, r: 7 });
+      this.reservedCircles.push({ x: site.px, z: site.pz, r: 7 });
+      this.reservedBoxes.push({
+        x: site.px,
+        z: site.pz,
+        halfWidth: halfSpan + 0.4,
+        halfDepth: 0.5,
+        rotation: yaw,
+      });
     }
   }
 
