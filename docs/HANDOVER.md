@@ -6,19 +6,30 @@
 | --- | --- |
 | Game | **Riny Land** — third-person open-world city driving; no racing, laps or rivals |
 | Stack | Three.js 0.187, TypeScript 7, Vite 8, Playwright (dev only) |
-| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name `riny-land` v0.18.0 |
-| Map | **Scaled traced real-city layout (1,039.2 × 1,209 m, 60% linear scale, same aspect)**: bounds x -619.2..420, z -498..711; west boundary is a north-south lake (`LAKE_SHORE`, water mesh, stone embankment + 56 `lake-bank-*` colliders) extending from the north-west map to the southern Sahara Estate map; 482 road segments (~13.3 km) across the main city, north-west extension and south-west/southern Sahara Estate extension; West Roundabout (6.732 m centreline radius); 11 fenced named parks; 13 signposted landmarks; 8 numbered + 3 New Yaman clusters with overhead entrance arches and 688 identical narrow road-facing one-storey houses/walkways; 911 placed buildings (223 traced outside clusters + 688 cluster houses), 110 five-storey blocks right of Malhar Park road; big central roundabout pole |
+| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name `riny-land` v0.19.0 |
+| Map | **Scaled traced real-city layout (1,039.2 × 1,209 m, 60% linear scale, same aspect)**: bounds x -619.2..420, z -498..711; west boundary is a north-south lake (`LAKE_SHORE`, water mesh, stone embankment + 56 `lake-bank-*` colliders) extending from the north-west map to the southern Sahara Estate map; 482 road segments (~13.3 km) across the main city, north-west extension and south-west/southern Sahara Estate extension; West Roundabout (6.732 m centreline radius); 11 fenced named parks; 13 signposted landmarks; 8 numbered + 3 New Yaman clusters with overhead entrance arches and 506 identical narrow road-facing one-storey houses/walkways; 767 placed buildings (261 traced outside clusters + 506 cluster houses), 110 five-storey blocks right of Malhar Park road; big central roundabout pole |
 | Nature | **900 trees** across 5 species, **420 flowering bushes**, **320 flower clusters** |
 | People | **8 NPC types**; 512-colour HSL palette; ~341 walkers in 16 instanced draw calls; car impacts throw pedestrians with speed-scaled impulse |
 | Lamps | **119 breakable cast-iron lamps** (90% reduced, 2 instanced draw calls); hit → collider removed, lamp topples |
-| HUD | Minimal counters, 0–280 km/h speedometer, **zoomed local minimap** (280 × 163 m window around the car), **borderless full-map modal on M/Esc**, PAUSED overlay |
+| HUD | Minimal counters, 0–360 km/h speedometer, **zoomed local minimap** (280 × 163 m window around the car), **borderless full-map modal on M/Esc**, PAUSED overlay |
 | Controls | Shift **or X** nitrous, M full map, Esc close map, **N** mute; R resets to spawn in front of Bharat Mata Mandir |
 | Build | `npm run build` passes (Vite advisory chunk-size warning only) |
 | Unit tests | `npm run test:unit` — **13/13 passed** |
 | Browser tests | `npm run test:e2e` — **18/18 passed** in Google Chrome, no console errors/warnings |
 | Screenshots | 50 verification PNGs in git-ignored `screenshots/` |
 
-## Latest pass — map scaled to 60%, narrow/long row houses packed side-by-side
+## Latest pass — new nitrous sound + stronger boost, full-map screenshot/overlap audit
+
+- **Nitrous sound** — replaced the flat high-pass hiss with layered procedural synthesis: swept band-pass **turbo whoosh**, rising sawtooth **turbine whine** through a resonant band-pass, one-shot **valve hiss + low punch** on engagement, and extra engine pitch/filter/gain lift while active. Tuning: `nitroMaxSpeed` 77 → **95 m/s**, `nitroAcceleration` 8.12 → **14.5 m/s²**; HUD speedometer/gauge rescaled to **0–360 km/h**.
+- **Screenshot/overlap audit** — generated and inspected a broad review set (spawn, full map, gateway, roundabout, all cluster arches/rows, causeway/ramps, school, mandir, FFP, cricket, hotel, pool, colony, right-zone). Fixed:
+  - `footprintClear` now uses exact road-centerline segment-vs-expanded-OBB clipping plus OBB/roundabout and expanded park AABB/lake checks, eliminating the old corner-sampling misses.
+  - `overlapsCollider` now uses SAT with the candidate's own rotation, so rotated cluster houses and landmarks no longer overlap one another; cluster houses regenerated (688 → **506** placed, more accurate spacing with 0.8 m side gaps).
+  - Landmarks snap with their collider/portico padding (school/portico no longer clips main-lower road; mandir moved back 3 m from the spawn road edge so the temple is fully framed).
+  - Layout audit reports **0 road, park, lake or bounds overlaps** across all buildings/banners/landmarks; only one minor bin/road edge neighbour remains among props.
+- **Counts** — 446 draw calls, 3.01M triangles, 2,012 vehicle colliders, 777 camera colliders, 506 cluster houses, 767 total buildings, 341 NPCs, 119 lamps, 50 screenshots; version **0.19.0**.
+- **Tests** — driveMath 5, carCollision 5, surface 2, npcImpact 1 (13/13); Playwright 18/18 clean console including stronger nitrous gating and scaled-world coords.
+
+## Previous pass — map scaled to 60%, narrow/long row houses packed side-by-side
 
 - **Layout scale 40% smaller** — added `LAYOUT_SCALE = 0.6` in `Layout.ts`; `MAP_SCALE` is now `0.561 × 0.6 = 0.3366`, `SW_SCALE = MAP_SCALE`, so old-map and south-west positions shrink uniformly by 0.6. `CITY_BOUNDS` is now `x -619.2..420`, `z -498..711` (1,039.2 × 1,209 m, identical aspect ratio). Road widths/styles, roundabout radii, park rects, lake shoreline, landmark positions/footprints/signs and building footprints all scale together. Spawn moved to `(-396.8514, 189.66)`; terrain/pad/fog/camera remain the surrounding environment. Lake ramp length scaled to 14.4 m; electric-style minimap/full-map aspect unchanged.
 - **Narrow, long, side-by-side cluster houses** — uniform cluster homes are now **5.2 m wide × 13.5 m deep** (previously 10 × 9 m), placed on a 6.0 m column step (0.8 m side gaps, one by one) and 15.3 m row step, each facing its nearest road with a 1.2 m front walkway. 688 placed across 11 clusters; all one storey, same plaster/trim/roof/window/porch design.

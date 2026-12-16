@@ -32,6 +32,10 @@ export class GameAudio {
   private engineGain: GainNode | null = null;
   private tyreGain: GainNode | null = null;
   private nitroGain: GainNode | null = null;
+  private nitroFilter: BiquadFilterNode | null = null;
+  private nitroWhine: OscillatorNode | null = null;
+  private nitroWhineGain: GainNode | null = null;
+  private wasNitroActive = false;
   private surfaceGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
 
@@ -59,28 +63,41 @@ export class GameAudio {
     const speedRatio = clamp(state.speedRatio, 0, 1.2);
     const throttle = clamp(state.throttle, 0, 1);
 
+    const nitro = !state.paused && state.nitroActive;
     if (this.engineOscA && this.engineOscB) {
-      const frequency = 44 + 150 * Math.pow(speedRatio, 0.85) + 14 * throttle;
+      const frequency =
+        44 + 150 * Math.pow(speedRatio, 0.85) + 14 * throttle + (nitro ? 34 + 26 * speedRatio : 0);
       this.engineOscA.frequency.setTargetAtTime(frequency, t, 0.06);
       this.engineOscB.frequency.setTargetAtTime(frequency * 1.5 + 2, t, 0.06);
     }
     if (this.engineFilter) {
       this.engineFilter.frequency.setTargetAtTime(
-        230 + 1300 * speedRatio + 420 * throttle,
+        230 + 1300 * speedRatio + 420 * throttle + (nitro ? 720 : 0),
         t,
         0.08,
       );
     }
-    const engineLevel = state.paused ? 0.003 : 0.018 + 0.036 * throttle + 0.017 * speedRatio;
+    const engineLevel = state.paused
+      ? 0.003
+      : 0.018 + 0.036 * throttle + 0.017 * speedRatio + (nitro ? 0.018 : 0);
     this.engineGain.gain.setTargetAtTime(engineLevel, t, 0.07);
 
     const squeal = state.paused ? 0 : clamp((Math.abs(state.lateralSpeed) - 1.2) / 5, 0, 1);
     this.tyreGain?.gain.setTargetAtTime(squeal * 0.085, t, 0.06);
-    this.nitroGain?.gain.setTargetAtTime(
-      !state.paused && state.nitroActive ? 0.1 : 0,
+    if (nitro && !this.wasNitroActive) this.playNitroBurst();
+    this.wasNitroActive = nitro;
+    this.nitroGain?.gain.setTargetAtTime(nitro ? 0.17 : 0, t, 0.07);
+    this.nitroFilter?.frequency.setTargetAtTime(
+      nitro ? 720 + 1850 * speedRatio : 720,
       t,
-      0.08,
+      0.09,
     );
+    this.nitroWhine?.frequency.setTargetAtTime(
+      nitro ? 210 + 480 * speedRatio + 90 * throttle : 160,
+      t,
+      0.055,
+    );
+    this.nitroWhineGain?.gain.setTargetAtTime(nitro ? 0.042 : 0, t, 0.08);
     const rumble =
       !state.paused && state.offRoad
         ? clamp(0.12 + speedRatio * 0.9, 0, 1) * 0.075
@@ -135,6 +152,29 @@ export class GameAudio {
         // Context may already be closed during page teardown.
       });
     }
+  }
+
+  /** Short valve hiss + low punch fired when nitrous is first engaged. */
+  private playNitroBurst(): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || this.muted || !this.master || !this.noiseBuffer) return;
+    const start = ctx.currentTime;
+    const source = ctx.createBufferSource();
+    source.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.value = 1.4;
+    filter.frequency.setValueAtTime(2800, start);
+    filter.frequency.exponentialRampToValueAtTime(420, start + 0.4);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(0.22, start + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.48);
+    source.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.master);
+    source.start(start);
+    source.stop(start + 0.52);
   }
 
   private readonly unlock = (): void => {
@@ -218,7 +258,35 @@ export class GameAudio {
         return gain;
       };
       this.tyreGain = addNoiseLayer('bandpass', 950, 1.6);
-      this.nitroGain = addNoiseLayer('highpass', 1600, 0.7);
+      // Nitrous: turbo whoosh (swept band-pass noise) + rising turbine whine.
+      const nitroSource = noiseSource();
+      const nitroFilter = ctx.createBiquadFilter();
+      nitroFilter.type = 'bandpass';
+      nitroFilter.frequency.value = 950;
+      nitroFilter.Q.value = 1.1;
+      const nitroGain = ctx.createGain();
+      nitroGain.gain.value = 0;
+      nitroSource.connect(nitroFilter);
+      nitroFilter.connect(nitroGain);
+      nitroGain.connect(master);
+      nitroSource.start();
+      this.nitroFilter = nitroFilter;
+      this.nitroGain = nitroGain;
+      const whine = ctx.createOscillator();
+      whine.type = 'sawtooth';
+      whine.frequency.value = 160;
+      const whineFilter = ctx.createBiquadFilter();
+      whineFilter.type = 'bandpass';
+      whineFilter.frequency.value = 1150;
+      whineFilter.Q.value = 4.5;
+      const whineGain = ctx.createGain();
+      whineGain.gain.value = 0;
+      whine.connect(whineFilter);
+      whineFilter.connect(whineGain);
+      whineGain.connect(master);
+      whine.start();
+      this.nitroWhine = whine;
+      this.nitroWhineGain = whineGain;
       this.surfaceGain = addNoiseLayer('bandpass', 380, 0.65);
 
       window.removeEventListener('keydown', this.unlock);

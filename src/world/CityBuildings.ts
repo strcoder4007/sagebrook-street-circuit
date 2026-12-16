@@ -28,10 +28,8 @@ import {
   ROADS,
   ROUNDABOUTS,
   clusterAt,
-  distanceToRoundabout,
   distanceToSegment,
   inLake,
-  inPark,
   mapX,
   mapZ,
   swX,
@@ -414,6 +412,48 @@ export class CityDistrict {
     return { x, z };
   }
 
+  /** True when a road centerline segment enters the OBB expanded by a road corridor. */
+  private segmentNearObb(
+    ax: number,
+    az: number,
+    bx: number,
+    bz: number,
+    cx: number,
+    cz: number,
+    ex: number,
+    ez: number,
+    cos: number,
+    sin: number,
+  ): boolean {
+    const x0 = (ax - cx) * cos - (az - cz) * sin;
+    const z0 = (ax - cx) * sin + (az - cz) * cos;
+    const x1 = (bx - cx) * cos - (bz - cz) * sin;
+    const z1 = (bx - cx) * sin + (bz - cz) * cos;
+    const dx = x1 - x0;
+    const dz = z1 - z0;
+    let t0 = 0;
+    let t1 = 1;
+    const clip = (p: number, q: number): boolean => {
+      if (Math.abs(p) < 1e-9) return q >= 0;
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return false;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return false;
+        if (r < t1) t1 = r;
+      }
+      return true;
+    };
+    return (
+      clip(-dx, x0 + ex) &&
+      clip(dx, ex - x0) &&
+      clip(-dz, z0 + ez) &&
+      clip(dz, ez - z0) &&
+      t0 <= t1
+    );
+  }
+
   /** Footprint clearance test used to guarantee buildings never touch streets or parks. */
   private footprintClear(
     x: number,
@@ -425,29 +465,55 @@ export class CityDistrict {
   ): boolean {
     const cos = Math.cos(rotation);
     const sin = Math.sin(rotation);
-    const corners: Array<[number, number]> = [
-      [x - halfW, z - halfD],
-      [x + halfW, z - halfD],
-      [x - halfW, z + halfD],
-      [x + halfW, z + halfD],
-      [x, z],
-    ].map(([lx, lz]) => [
-      x + lx * cos + lz * sin,
-      z - lx * sin + lz * cos,
-    ]);
-    for (const [px, pz] of corners) {
-      for (const road of ROADS) {
-        const d = distanceToSegment(px, pz, road.ax, road.az, road.bx, road.bz).distance;
-        if (d < road.halfWidth + road.kerbWidth + road.sidewalkWidth + margin) return false;
+    for (const road of ROADS) {
+      const corridor = road.halfWidth + road.kerbWidth + road.sidewalkWidth;
+      if (
+        this.segmentNearObb(
+          road.ax,
+          road.az,
+          road.bx,
+          road.bz,
+          x,
+          z,
+          halfW + corridor + margin,
+          halfD + corridor + margin,
+          cos,
+          sin,
+        )
+      ) {
+        return false;
       }
-      for (const rb of ROUNDABOUTS) {
-        const radial = Math.hypot(px - rb.x, pz - rb.z);
-        const outer = rb.radius + rb.halfWidth + rb.kerbWidth + rb.sidewalkWidth;
-        if (radial < outer + margin) return false;
-        if (distanceToRoundabout(px, pz, rb) < rb.halfWidth + margin) return false;
+    }
+    for (const rb of ROUNDABOUTS) {
+      const outer = rb.radius + rb.halfWidth + rb.kerbWidth + rb.sidewalkWidth;
+      const dx = rb.x - x;
+      const dz = rb.z - z;
+      const lx = dx * cos - dz * sin;
+      const lz = dx * sin + dz * cos;
+      const qx = Math.max(Math.abs(lx) - halfW, 0);
+      const qz = Math.max(Math.abs(lz) - halfD, 0);
+      if (qx * qx + qz * qz < (outer + margin) * (outer + margin)) return false;
+    }
+    const worldHalfX = Math.abs(cos) * halfW + Math.abs(sin) * halfD;
+    const worldHalfZ = Math.abs(sin) * halfW + Math.abs(cos) * halfD;
+    for (const park of PARKS) {
+      if (
+        x + worldHalfX > park.minX - margin &&
+        x - worldHalfX < park.maxX + margin &&
+        z + worldHalfZ > park.minZ - margin &&
+        z - worldHalfZ < park.maxZ + margin
+      ) {
+        return false;
       }
-      if (inPark(px, pz, 0.15)) return false;
-      if (inLake(px, pz, margin + 0.6)) return false;
+    }
+    const lakeMargin = margin + 0.6;
+    if (
+      inLake(x - worldHalfX, z - worldHalfZ, lakeMargin) ||
+      inLake(x + worldHalfX, z - worldHalfZ, lakeMargin) ||
+      inLake(x - worldHalfX, z + worldHalfZ, lakeMargin) ||
+      inLake(x + worldHalfX, z + worldHalfZ, lakeMargin)
+    ) {
+      return false;
     }
     return true;
   }
@@ -697,7 +763,7 @@ export class CityDistrict {
           const frontZ = toRoadZ / toRoadLength;
           const yaw = Math.atan2(frontX, frontZ);
           if (!this.footprintClear(cx, cz, width / 2, depth / 2, 0.12, yaw)) continue;
-          if (this.overlapsCollider(cx, cz, width / 2, depth / 2, 0.24)) continue;
+          if (this.overlapsCollider(cx, cz, width / 2, depth / 2, 0.24, yaw)) continue;
           const g = new Group();
           g.name = `cluster-house-${cluster.id}-${serial}`;
           g.position.set(cx, baseY, cz);
@@ -752,18 +818,48 @@ export class CityDistrict {
     }
   }
 
-  private overlapsCollider(x: number, z: number, halfW: number, halfD: number, margin: number): boolean {
+  private overlapsCollider(
+    x: number,
+    z: number,
+    halfW: number,
+    halfD: number,
+    margin: number,
+    rotation = 0,
+  ): boolean {
+    const c1 = Math.cos(rotation);
+    const s1 = Math.sin(rotation);
+    const hw1 = halfW + margin;
+    const hd1 = halfD + margin;
+    const axes: ReadonlyArray<readonly [number, number]> = [
+      [c1, -s1],
+      [s1, c1],
+    ];
     for (const box of this.colliders) {
-      const cos = Math.abs(box.cosRotation);
-      const sin = Math.abs(box.sinRotation);
-      const ex = box.halfWidth * cos + box.halfDepth * sin;
-      const ez = box.halfWidth * sin + box.halfDepth * cos;
-      if (
-        Math.abs(x - box.centerX) < halfW + ex + margin &&
-        Math.abs(z - box.centerZ) < halfD + ez + margin
-      ) {
-        return true;
+      const c2 = box.cosRotation;
+      const s2 = box.sinRotation;
+      const dx = box.centerX - x;
+      const dz = box.centerZ - z;
+      const testAxes: ReadonlyArray<readonly [number, number]> = [
+        axes[0]!,
+        axes[1]!,
+        [c2, -s2],
+        [s2, c2],
+      ];
+      let separated = false;
+      for (const [ax, az] of testAxes) {
+        const dist = Math.abs(dx * ax + dz * az);
+        const r1 =
+          hw1 * Math.abs(ax * axes[0]![0] + az * axes[0]![1]) +
+          hd1 * Math.abs(ax * axes[1]![0] + az * axes[1]![1]);
+        const r2 =
+          box.halfWidth * Math.abs(ax * c2 + az * -s2) +
+          box.halfDepth * Math.abs(ax * s2 + az * c2);
+        if (dist >= r1 + r2) {
+          separated = true;
+          break;
+        }
       }
+      if (!separated) return true;
     }
     return false;
   }
@@ -944,7 +1040,8 @@ export class CityDistrict {
   }
 
   private buildLandmark(lm: LandmarkDef): void {
-    const snapped = this.snapTowardRoad(lm.x, lm.z, lm.width / 2, lm.depth / 2, 14);
+    const collisionDepth = lm.depth / 2 + (lm.kind === 'school' ? 2.6 : 0.55);
+    const snapped = this.snapTowardRoad(lm.x, lm.z, lm.width / 2 + 0.3, collisionDepth, 14);
     lm = { ...lm, x: snapped.x, z: snapped.z };
     if (lm.kind === 'viewpoint') {
       this.buildViewpoint(lm);

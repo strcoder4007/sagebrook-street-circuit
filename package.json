@@ -1,8 +1,8 @@
 {
   "name": "riny-land",
   "private": true,
-  "version": "0.18.0",
-  "description": "Riny Land: third-person open-world city driving game on a 1039 x 1209 m scaled traced real-city map (60% linear layout, same aspect) with narrow long road-facing cluster houses, west-boundary lake and raised causeway, Bharat Mata Mandir spawn, paved-only low kerb boundary, 40% faster Hilux, pedestrian car-impact throws, cluster entrance arches, roundabout pole, north-west and Sahara Estate extensions, 13 landmarks, 11 fenced parks, 5-storey Malhar-right zone, 119 breakable lamps, aspect-correct minimap/full-map modal, drift and collisions. Built with Three.js and TypeScript.",
+  "version": "0.19.0",
+  "description": "Riny Land: third-person open-world city driving game on a 1039 x 1209 m scaled traced real-city map with narrow long road-facing cluster houses, west-boundary lake and raised causeway, Bharat Mata Mandir spawn, paved-only low kerb boundary, 40% faster Hilux with stronger layered-nitrous boost, pedestrian car-impact throws, cluster entrance arches, roundabout pole, north-west and Sahara Estate extensions, 13 landmarks, 11 fenced parks, 5-storey Malhar-right zone, 119 breakable lamps, aspect-correct minimap/full-map modal, drift and collisions. Built with Three.js and TypeScript.",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",

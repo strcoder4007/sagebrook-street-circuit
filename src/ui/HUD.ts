@@ -27,7 +27,7 @@ export interface HudState {
 }
 
 const GAUGE_ARC_LENGTH = Math.PI * 86;
-const GAUGE_MAX_KMH = 280;
+const GAUGE_MAX_KMH = 360;
 
 /**
  * Minimal open-world HUD: a clean speedometer cluster (arc gauge, digital km/h,
@@ -100,7 +100,7 @@ export class HUD {
             </svg>
             <div class="hud__readout"><span class="hud__speed" data-speed>0</span><span class="hud__unit">km/h</span></div>
             <span class="hud__dial-end hud__dial-end--min">0</span>
-            <span class="hud__dial-end hud__dial-end--max">280</span>
+            <span class="hud__dial-end hud__dial-end--max">360</span>
           </div>
           <div class="hud__strip">
             <div class="hud__gear"><small>GEAR</small><span data-gear>N</span></div>

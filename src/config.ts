@@ -37,11 +37,11 @@ export const CONFIG = {
     wheelRadius: 0.405,
     /** Natural top speed in m/s (60.2 m/s ≈ 217 km/h, +40% over 43 m/s). */
     maxSpeed: 60.2,
-    nitroMaxSpeed: 77,
+    nitroMaxSpeed: 95,
     reverseMaxSpeed: 12.6,
     /** 4.2 m/s² gives ~7.8 s 0–100 km/h (+40% over the 3.0 m/s² pickup tune). */
     engineAcceleration: 4.2,
-    nitroAcceleration: 8.12,
+    nitroAcceleration: 14.5,
     /** 9.5 m/s² ≈ 0.97 g → about 40 m from 100 km/h. */
     brakeDeceleration: 9.5,
     reverseAcceleration: 3.64,
