@@ -25,14 +25,13 @@ const CANVAS_W = 512;
 const CANVAS_H = 298;
 /** The HUD minimap shows only a local window around the car. */
 const VIEW_WIDTH_M = 280;
-const VIEW_HEIGHT_M = (VIEW_WIDTH_M * CANVAS_H) / CANVAS_W;
 const FULL_W = 1600;
 const FULL_H = Math.round((FULL_W * (CITY_BOUNDS.maxZ - CITY_BOUNDS.minZ)) / (CITY_BOUNDS.maxX - CITY_BOUNDS.minX));
 const FULL_PAD = 14;
 
 /**
- * North-up local minimap (zoomed window around the player) and full-city map
- * renderer used by the borderless map modal. The full city map (land, lake,
+ * Rotating, heading-up local minimap (zoomed window around the player) and
+ * north-up full-city map renderer used by the borderless map modal. The full city map (land, lake,
  * parks, roads, roundabout, traced buildings, landmark markers) is painted
  * once to a high-resolution offscreen canvas; the HUD crops the area around
  * the car from it each frame and the modal displays the whole bitmap.
@@ -84,21 +83,22 @@ export class Minimap {
     ctx.fillStyle = '#e9e8e4';
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
-    const left = x - VIEW_WIDTH_M / 2;
-    const top = z - VIEW_HEIGHT_M / 2;
-    const sx = this.fullToX(left);
-    const sy = this.fullToY(top);
-    const sw = VIEW_WIDTH_M * this.fullScale;
-    const sh = VIEW_HEIGHT_M * this.fullScale;
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(this.fullCanvas, sx, sy, sw, sh, 0, 0, CANVAS_W, CANVAS_H);
-
-    // Player arrow at the centre of the local window.
-    const px = ((x - left) / VIEW_WIDTH_M) * CANVAS_W;
-    const pz = ((z - top) / VIEW_HEIGHT_M) * CANVAS_H;
+    // Heading-up local window: the map rotates around the car so forward is up.
+    const pixelsPerMeter = CANVAS_W / VIEW_WIDTH_M;
+    const zoom = pixelsPerMeter / this.fullScale;
+    const mapAngle = yaw - Math.PI;
     ctx.save();
-    ctx.translate(px, pz);
-    ctx.rotate(Math.PI - yaw);
+    ctx.translate(CANVAS_W / 2, CANVAS_H / 2);
+    ctx.rotate(mapAngle);
+    ctx.scale(zoom, zoom);
+    ctx.translate(-this.fullToX(x), -this.fullToY(z));
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(this.fullCanvas, 0, 0);
+    ctx.restore();
+
+    // Player arrow stays centred and points up.
+    ctx.save();
+    ctx.translate(CANVAS_W / 2, CANVAS_H / 2);
     ctx.beginPath();
     ctx.moveTo(0, -11);
     ctx.lineTo(8, 9);
@@ -112,12 +112,15 @@ export class Minimap {
     ctx.stroke();
     ctx.restore();
 
-    // Local compass marker.
+    // Compass marker orbits the rim as the map rotates.
+    const compassRadius = Math.min(CANVAS_W, CANVAS_H) / 2 - 20;
+    const compassX = CANVAS_W / 2 + Math.sin(mapAngle) * compassRadius;
+    const compassY = CANVAS_H / 2 - Math.cos(mapAngle) * compassRadius;
     ctx.fillStyle = '#1b3a2d';
     ctx.font = '700 15px Georgia, "Times New Roman", serif';
-    ctx.textAlign = 'right';
-    ctx.textBaseline = 'top';
-    ctx.fillText('N', CANVAS_W - 10, 8);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('N', compassX, compassY);
   }
 
   /** Renders the complete city map (with labels and the player marker) into a canvas. */

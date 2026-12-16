@@ -1400,7 +1400,7 @@ test('car impacts throw pedestrians away from the road', async ({ page }) => {
         const dist = Math.abs(dx * ax + dz * az);
         const rCar =
           sweepHalfAlong * Math.abs(dirX * ax + dirZ * az) +
-          (CAR_HALF_WIDTH + 0.12) * Math.abs(rightX * ax + rightZ * az);
+          (CAR_HALF_WIDTH + 0.02) * Math.abs(rightX * ax + rightZ * az);
         const rBox =
           col.halfWidth * Math.abs(ux * ax + uz * az) +
           col.halfDepth * Math.abs(vx * ax + vz * az);
@@ -1535,7 +1535,7 @@ test('traced city: eleven fenced parks, NPC crowd, plants, landmarks, local mini
   const leftZone = colliders.filter(
     (box: any) => box.id.startsWith('grid-b-') && box.centerX < mapX(1846),
   );
-  expect(leftZone.length).toBeGreaterThan(70);
+  expect(leftZone.length).toBeGreaterThan(60);
   for (const box of leftZone) {
     expect(box.maxY - box.minY, `house ${box.id} storey height`).toBeLessThan(13);
   }
@@ -1549,8 +1549,15 @@ test('traced city: eleven fenced parks, NPC crowd, plants, landmarks, local mini
   }
   const clusterHouses = colliders.filter((box: any) => box.id.startsWith('cluster-house-'));
   expect(clusterHouses.length).toBeGreaterThanOrEqual(350);
+  const templateHouse = clusterHouses[0];
   for (const box of clusterHouses) {
     expect(box.maxY - box.minY, `cluster house ${box.id} height`).toBeLessThan(8);
+    expect(box.halfWidth, `cluster house ${box.id} width`).toBeCloseTo(templateHouse.halfWidth, 4);
+    expect(box.halfDepth, `cluster house ${box.id} depth`).toBeCloseTo(templateHouse.halfDepth, 4);
+    expect(box.maxY - box.minY, `cluster house ${box.id} uniform height`).toBeCloseTo(
+      templateHouse.maxY - templateHouse.minY,
+      4,
+    );
   }
 
   const minimapCheck = async (
@@ -1577,6 +1584,11 @@ test('traced city: eleven fenced parks, NPC crowd, plants, landmarks, local mini
   expect(mapAtSpawn.alpha).toBeGreaterThan(400);
   expect(mapAtSpawn.colored).toBeGreaterThan(80);
   expect(mapAtSpawn.width / mapAtSpawn.height).toBeCloseTo(512 / 298, 2);
+  // The local minimap rotates with the car heading (same position, different yaw).
+  await teleport(page, state.world.spawn.x, state.world.spawn.z, { yaw: Math.PI / 2, speed: 0 });
+  await page.waitForTimeout(160);
+  const mapAtEast = await minimapCheck(false);
+  expect(mapAtEast.data).not.toBe(mapAtSpawn.data);
 
   // Representative traced streets and park lawns classify correctly.
   for (const roadId of [

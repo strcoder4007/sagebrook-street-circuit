@@ -870,9 +870,11 @@ export class CityDistrict {
     const depth = 13.5;
     const halfW = width / 2;
     const halfD = depth / 2;
-    const walkway = 1.2;
+    const gardenSideGap = 1.0;
+    const frontGarden = 1.5;
+    const gardenClearance = 0.8;
     const bodyH = 3.35;
-    const step = width + 0.8;
+    const step = width + gardenSideGap;
     let serial = 0;
     for (const cluster of CLUSTERS) {
       let placed = 0;
@@ -891,7 +893,7 @@ export class CityDistrict {
         const dirX = (road.bx - road.ax) / len;
         const dirZ = (road.bz - road.az) / len;
         const full = road.halfWidth + road.kerbWidth + road.sidewalkWidth;
-        const targetDist = full + halfD + 1.0;
+        const targetDist = full + halfD + frontGarden;
         const count = Math.floor((len - width - 1.2) / step) + 1;
         if (count < 1) continue;
         const first = len / 2 - ((count - 1) * step) / 2;
@@ -928,8 +930,8 @@ export class CityDistrict {
               clusterAt(cx + c * halfW - sn * halfD, cz - sn * halfW - c * halfD) === cluster &&
               clusterAt(cx - c * halfW - sn * halfD, cz + sn * halfW - c * halfD) === cluster;
             if (!cornersInCluster) continue;
-            if (!this.footprintClear(cx, cz, halfW, halfD, 0.12, yaw)) continue;
-            if (this.overlapsCollider(cx, cz, halfW, halfD, 0.24, yaw)) continue;
+            if (!this.footprintClear(cx, cz, halfW, halfD, 0.4, yaw)) continue;
+            if (this.overlapsCollider(cx, cz, halfW, halfD, gardenClearance, yaw)) continue;
             const g = new Group();
             g.name = `cluster-house-${cluster.id}-${serial}`;
             g.position.set(cx, baseY, cz);
@@ -949,7 +951,7 @@ export class CityDistrict {
             for (const sideZ of [-1, 1]) {
               kit.addBox(g, trim, 0.2, 2.7, 0.2, sideZ * 0.98, 1.35, depth / 2 + 0.5);
             }
-            kit.addBox(g, paving, 1.45, 0.06, walkway + 0.2, 0, 0.1, depth / 2 + walkway / 2);
+            kit.addBox(g, paving, 1.45, 0.06, frontGarden + 0.2, 0, 0.1, depth / 2 + frontGarden / 2);
             for (const bx of [-width * 0.31, width * 0.31]) {
               kit.addBox(g, glass, 0.92, 1.25, 0.08, bx, 1.75, depth / 2 + 0.02);
               kit.addBox(g, trim, 1.18, 0.1, 0.14, bx, 1.06, depth / 2 + 0.04);
@@ -1388,6 +1390,25 @@ export class CityDistrict {
 
   // ---- Traced residential / commercial buildings ---------------------------
 
+  /** True when an oriented footprint would touch any cluster zone. */
+  private overlapsCluster(x: number, z: number, halfW: number, halfD: number, yaw: number): boolean {
+    const c = Math.cos(yaw);
+    const sn = Math.sin(yaw);
+    const ex = Math.abs(c) * halfW + Math.abs(sn) * halfD;
+    const ez = Math.abs(sn) * halfW + Math.abs(c) * halfD;
+    for (const cluster of CLUSTERS) {
+      if (
+        x + ex > cluster.minX - 0.65 &&
+        x - ex < cluster.maxX + 0.65 &&
+        z + ez > cluster.minZ - 0.65 &&
+        z - ez < cluster.maxZ + 0.65
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private findHousePlacement(
     origX: number,
     origZ: number,
@@ -1425,7 +1446,7 @@ export class CityDistrict {
       const z = baseZ + tangentZ * offset;
       if (isRightZone && x <= rightZoneX) continue;
       if (!isRightZone && x > rightZoneX) continue;
-      if (clusterAt(x, z)) continue;
+      if (this.overlapsCluster(x, z, halfW, halfD, yaw)) continue;
       if (
         x - ex < CITY_BOUNDS.minX + 0.6 ||
         x + ex > CITY_BOUNDS.maxX - 0.6 ||
