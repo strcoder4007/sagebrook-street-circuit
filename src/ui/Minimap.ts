@@ -93,7 +93,18 @@ export class Minimap {
     ctx.scale(zoom, zoom);
     ctx.translate(-this.fullToX(x), -this.fullToY(z));
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(this.fullCanvas, 0, 0);
+    // Only blit the source square that can reach the rotated viewport.
+    const viewHeightM = (VIEW_WIDTH_M * CANVAS_H) / CANVAS_W;
+    const cropPx = (Math.hypot(VIEW_WIDTH_M / 2, viewHeightM / 2) + 8) * this.fullScale;
+    const cx = this.fullToX(x);
+    const cz = this.fullToY(z);
+    const sx = Math.max(0, cx - cropPx);
+    const sy = Math.max(0, cz - cropPx);
+    const ex = Math.min(FULL_W, cx + cropPx);
+    const ey = Math.min(FULL_H, cz + cropPx);
+    if (ex > sx && ey > sy) {
+      ctx.drawImage(this.fullCanvas, sx, sy, ex - sx, ey - sy, sx, sy, ex - sx, ey - sy);
+    }
     ctx.restore();
 
     // Player arrow stays centred and points up.

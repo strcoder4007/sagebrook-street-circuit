@@ -807,8 +807,26 @@ export class CityDistrict {
       if (length < 1e-4) continue;
       const dirX = site.dirX / length;
       const dirZ = site.dirZ / length;
-      const halfSpan = site.full + 0.55;
-      const signWidth = Math.min(12, halfSpan * 2 - 0.5);
+      let halfSpan = site.full + 0.55;
+      const postClear = (px: number, pz: number): boolean => {
+        for (const road of ROADS) {
+          const full = road.halfWidth + road.kerbWidth + road.sidewalkWidth;
+          if (distanceToSegment(px, pz, road.ax, road.az, road.bx, road.bz).distance - full < 0.32) {
+            return false;
+          }
+        }
+        return true;
+      };
+      for (let attempt = 0; attempt < 12; attempt++) {
+        if (
+          postClear(site.px + dirZ * halfSpan, site.pz - dirX * halfSpan) &&
+          postClear(site.px - dirZ * halfSpan, site.pz + dirX * halfSpan)
+        ) {
+          break;
+        }
+        halfSpan += 0.4;
+      }
+      const signWidth = Math.max(5, halfSpan * 2 - 0.5);
       const boardH = signWidth * 0.16;
       const yaw = Math.atan2(dirX, dirZ);
       const g = new Group();

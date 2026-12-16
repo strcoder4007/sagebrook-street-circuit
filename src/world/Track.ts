@@ -745,8 +745,8 @@ export class Track {
         const color = roadBands[band]![1];
         addEdgeStrip(roadPositions, roadColors, roadUvs, edge, stripFrom, stripTo, Math.min(a, b), Math.max(a, b), yRoad, color, elevation);
       }
-      // Centre dashes (skip very short connector segments and ends near junctions).
-      if (edge.length > 14) {
+      // Centre dashes (skip very short connector segments, ends near junctions and one-lane cluster streets).
+      if (edge.length > 14 && edge.halfWidth > 2.5) {
         const dashColor = edge.name.includes('Boulevard') || edge.name.includes('Arterial') ? COLOR_YELLOW : COLOR_ROAD_WHITE;
         const width = 0.14;
         const y = yRoad + markingLift;

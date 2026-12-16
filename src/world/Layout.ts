@@ -594,6 +594,14 @@ export function clusterAt(x: number, z: number): ClusterDef | null {
   return null;
 }
 
+/** Cluster interior streets are single-lane: half-width asphalt with normal footpaths. */
+export const CLUSTER_ROAD_WIDTH_FACTOR = 0.5;
+for (const road of ROADS) {
+  const mx = (road.ax + road.bx) / 2;
+  const mz = (road.az + road.bz) / 2;
+  if (clusterAt(mx, mz)) road.halfWidth *= CLUSTER_ROAD_WIDTH_FACTOR;
+}
+
 export interface LandmarkDef {
   id: string;
   name: string;

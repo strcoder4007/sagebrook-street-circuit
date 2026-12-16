@@ -62,6 +62,11 @@ test('traced city has a dense real-city street network and rectangular limits', 
   assert.ok(touches(colonyLane.at(-1)!.bx, colonyLane.at(-1)!.bz, 'sw-colony-v988'));
   assert.ok(touches(trace('sw-colony-v988')[0]!.ax, trace('sw-colony-v988')[0]!.az, 'lalji-bottom'));
   assert.ok(touches(trace('sw-colony-v1128').at(-1)!.bx, trace('sw-colony-v1128').at(-1)!.bz, 'main-upper'));
+  // Streets inside cluster zones are single-lane: half-width asphalt, normal footpaths.
+  const clusterLane = ROADS.find((road) => road.id === 'janta-right-2')!;
+  assert.ok(Math.abs(clusterLane.halfWidth - 4.41 * 0.5) < 1e-6, 'cluster road half-width');
+  const outerStreet = ROADS.find((road) => road.id === 'colony-h835-1')!;
+  assert.ok(outerStreet.halfWidth > 4, 'non-cluster street keeps full width');
   assert.ok(Math.abs(CITY_BOUNDS.minX - -619.2) < 1e-6);
   assert.ok(Math.abs(CITY_BOUNDS.maxX - 420) < 1e-6);
   assert.ok(Math.abs(CITY_BOUNDS.minZ - -498) < 1e-6);
