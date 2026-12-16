@@ -274,7 +274,7 @@ function hashSeed(a: number, b: number): number {
  * Riny Land city district traced from the reference map:
  * - ten named neighbourhood parks with lawns, signs and planted borders,
  * - signposted landmarks (NHAI office, Saumya's Sugarplum, Solarova Energy,
- *   Henry Harvin, HP Children's Academy, Bharat Mata Mandir, 7Taxi, Sahara Sunset Point, F.F.P. Play School, Lake View Studio, Sahara Estate Cricket Ground, Sahara Estate Lake View Club & Hotel, Lake View Swimming Pool),
+ *   Henry Harvin, HP Children's Academy, Bharat Mata Mandir, Complex (formerly 7Taxi), Sahara Sunset Point, F.F.P. Play School, Lake View Studio, Sahara Estate Cricket Ground, Sahara Estate Lake View Club & Hotel, Lake View Swimming Pool),
  * - hundreds of low-rise residential and commercial buildings placed on the
  *   exact footprints from the reference map,
  * - the south-west roundabout planter.
@@ -1274,7 +1274,7 @@ export class CityDistrict {
       shop: { wall: 0xdde3df, trim: 0x2e6c62, roof: 0x4b5057, floors: 1 },
       bakery: { wall: 0xf2d7ad, trim: 0xd8582f, roof: 0x8a5a45, floors: 1 },
       temple: { wall: 0xf0dfc4, trim: 0xd9772b, roof: 0xc0562a, floors: 1 },
-      taxi: { wall: 0xf1e8d2, trim: 0x3f58c4, roof: 0xd6cfc0, floors: 2 },
+      taxi: { wall: 0xb6382e, trim: 0xf3f0e6, roof: 0xf3f0e6, floors: 6 },
       viewpoint: { wall: 0xcfc6b2, trim: 0x5a4a36, roof: 0x8a5a45, floors: 1 },
       ground: { wall: 0x74a95c, trim: 0xd9cda8, roof: 0x74a95c, floors: 1 },
       hotel: { wall: 0xf0dfc0, trim: 0x8f4a32, roof: 0x8f4a32, floors: 2 },
@@ -1318,8 +1318,12 @@ export class CityDistrict {
       kit.addBox(g, roof, 5.2, 0.35, 1.7, 0, 3.55, d / 2 + 0.6);
     }
     if (lm.kind === 'taxi') {
-      kit.addBox(g, trim, w + 0.1, 0.45, d + 0.1, 0, 3.4, 0);
-      kit.addBox(g, trim, 2.6, 3.0, 0.18, 0, 1.5, d / 2 + 0.08);
+      // Six-storey red-and-white Complex: white storey bands and entrance surround.
+      for (let floor = 1; floor < spec.floors; floor++) {
+        kit.addBox(g, trim, w + 0.16, 0.26, d + 0.16, 0, floor * floorH + 0.04, 0);
+      }
+      kit.addBox(g, trim, 2.8, 3.1, 0.2, 0, 1.55, d / 2 + 0.08);
+      kit.addBox(g, wall, 1.5, 2.5, 0.12, 0, 1.45, d / 2 + 0.2);
     }
     // Windows along the front and rear facades.
     const bays = Math.max(2, Math.floor(w / 4.2));
@@ -1336,14 +1340,21 @@ export class CityDistrict {
     }
     // Signboard mounted on the front facade.
     const signH = Math.min(2.6, (lm.signWidth * 160) / 768);
-    const signY = lm.kind === 'bakery' ? h + 0.75 : lm.kind === 'temple' ? 4.6 : h - signH / 2 - 0.25;
+    const signY =
+      lm.kind === 'bakery'
+        ? h + 0.75
+        : lm.kind === 'temple'
+          ? 4.6
+          : lm.kind === 'taxi'
+            ? floorH + 0.35
+            : h - signH / 2 - 0.25;
     const signStyle =
       lm.kind === 'bakery'
         ? { bg: '#fff3e0', fg: '#b3411c', border: '#d8582f' }
         : lm.kind === 'temple'
           ? { bg: '#fff3e0', fg: '#a63d16', border: '#d9772b' }
           : lm.kind === 'taxi'
-            ? { bg: '#eef1ff', fg: '#2438a8', border: '#3f58c4' }
+            ? { bg: '#f7f2e8', fg: '#b3362c', border: '#b3362c' }
             : lm.kind === 'hotel'
               ? { bg: '#fff3e0', fg: '#8f2f1f', border: '#8f4a32' }
               : { bg: '#1b3a2d', fg: '#fff3d8', border: '#d8b45c' };

@@ -6,7 +6,7 @@
 | --- | --- |
 | Game | **Riny Land** — third-person open-world city driving; no racing, laps or rivals |
 | Stack | Three.js 0.187, TypeScript 7, Vite 8, Playwright (dev only) |
-| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name `riny-land` v0.23.0 |
+| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name `riny-land` v0.24.0 |
 | Map | **Scaled traced real-city layout (1,039.2 × 1,209 m, 60% linear scale, same aspect)**: bounds x -619.2..420, z -498..711; west boundary is a north-south lake (`LAKE_SHORE`, water mesh, stone embankment + 56 `lake-bank-*` colliders) extending from the north-west map to the southern Sahara Estate map; 427 road segments (~12.8 km) across the main city, north-west extension and south-west/southern Sahara Estate extension, all 50% wider with wider footpaths; south-west lakeside duplicates consolidated into one raised Ramgarh Taal Road with clean side-road junctions; West Roundabout (6.732 m centreline radius, 3.15 m half-width); 11 fenced named parks (inset 2.2 m from traced bounds); 13 signposted landmarks incl. Bharat Mata Mandir set back behind a front garden; 8 numbered + 3 New Yaman clusters with overhead entrance arches and 512 identical narrow road-fronting one-storey houses/walkways; 701 placed houses (167 main-map + 22 south-west/southern + 512 cluster houses), 87 five-storey blocks right of Malhar Park road; big central roundabout pole |
 | Nature | **900 trees** across 5 species, **420 flowering bushes**, **320 flower clusters** |
 | People | **8 NPC types**; 512-colour HSL palette; ~332 walkers in 16 instanced draw calls; car impacts throw pedestrians with speed-scaled impulse |
@@ -18,7 +18,13 @@
 | Browser tests | `npm run test:e2e` — **18/18 passed** in Google Chrome, no console errors/warnings |
 | Screenshots | 50 verification PNGs in git-ignored `screenshots/` |
 
-## Latest pass — Cluster 8 / Lalji Park road grid completed
+## Latest pass — 7Taxi landmark rebuilt as six-storey red-and-white "Complex"
+
+- **Complex landmark** — `landmark-7taxi` renamed from `7Taxi` to **Complex** (minimap/full-map label follows). Rebuilt as **6 storeys** (~19.7 m tall, 22.5 m collider) with red walls and white trim/storey bands/roof, a white entrance surround with red door and a white/red **COMPLEX** sign band mounted between the ground and first floors. Palette/sign colours changed from cream/blue to red/white; only the landmark display name changed, IDs (`landmark-7taxi`) and `7Taxi Lane` road names remain stable.
+- **Counts** — 455 draw calls, 2.87M triangles, 427 edges, 1,938 vehicle colliders, 711 camera colliders, 512 cluster houses, 701 houses, 113 lamps, 332 NPCs, 900 trees, 420 bushes, 320 flowers, 50 screenshots; version **0.24.0**.
+- **Tests** — unit 13/13 (asserts landmark name `Complex`), Playwright 18/18 clean console (asserts landmark-7taxi collider height > 20 m).
+
+## Previous pass — Cluster 8 / Lalji Park road grid completed
 
 - **West Spine Road gap closed** — `west-spine-lower` now starts where `west-spine-upper` ends (old-map py651→724), removing the 25 m missing stretch north of Lalji Park and continuing the vertical road down along the park's east side.
 - **Cluster 8 internal streets completed:**

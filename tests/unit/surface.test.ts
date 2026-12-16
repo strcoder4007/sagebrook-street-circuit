@@ -5,6 +5,7 @@ import { baseTerrainHeight, Terrain } from '../../src/world/Terrain.ts';
 import {
   CITY_BOUNDS,
   LAKE_SHORE,
+  LANDMARKS,
   PARKS,
   ROADS,
   ROUNDABOUTS,
@@ -74,6 +75,7 @@ test('traced city has a dense real-city street network and rectangular limits', 
   assert.equal(insideCity(0, CITY_BOUNDS.maxZ + 1), false);
   // Lake covers the west boundary from north to south.
   assert.ok(PARKS.length === 11);
+  assert.equal(LANDMARKS.find((landmark) => landmark.id === 'landmark-7taxi')?.name, 'Complex');
   const first = LAKE_SHORE[0]!;
   const last = LAKE_SHORE[LAKE_SHORE.length - 1]!;
   assert.equal(first[1], CITY_BOUNDS.minZ);

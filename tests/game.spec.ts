@@ -1520,6 +1520,10 @@ test('traced city: eleven fenced parks, NPC crowd, plants, landmarks, local mini
     ).toBe(true);
   }
 
+  const complex = colliders.find((box: any) => box.id.startsWith('landmark-7taxi-'));
+  expect(complex).toBeTruthy();
+  expect(complex.maxY - complex.minY).toBeGreaterThan(20);
+
   // Every building to the right of the vertical road beside Malhar Park is 5 storeys.
   const rightZone = colliders.filter(
     (box: any) => box.id.startsWith('grid-b-') && box.centerX > mapX(1846),

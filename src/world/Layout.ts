@@ -686,8 +686,7 @@ export const LANDMARKS: readonly LandmarkDef[] = [
   },
   {
     id: 'landmark-7taxi',
-    name: '7Taxi',
-    sub: 'Taxi Stand, Gorakhpur',
+    name: 'Complex',
     x: swX(813),
     z: swZ(447),
     width: 32 * LAYOUT_SCALE,
