@@ -341,12 +341,12 @@ export class Track {
     for (let i = 0; i < ROADS.length; i++) {
       const road = ROADS[i]!;
       const d = distanceToSegment(x, z, road.ax, road.az, road.bx, road.bz).distance;
-      if (d <= road.halfWidth) {
+      if (d <= road.halfWidth + 1e-7) {
         hasRoad = true;
         if (road.name === LAKE_ROAD_NAME) roadElevation = this.lakeElevationAt(x, z);
         break;
       }
-      if (d <= road.halfWidth + road.kerbWidth + road.sidewalkWidth) {
+      if (d <= road.halfWidth + road.kerbWidth + road.sidewalkWidth + 1e-7) {
         hasPavement = true;
         if (road.name === LAKE_ROAD_NAME) pavementElevation = Math.max(pavementElevation, this.lakeElevationAt(x, z));
       }
@@ -384,7 +384,7 @@ export class Track {
       const road = ROADS[i]!;
       const full = road.halfWidth + road.kerbWidth + road.sidewalkWidth;
       const info = distanceToSegment(x, z, road.ax, road.az, road.bx, road.bz);
-      if (info.distance <= full) {
+      if (info.distance <= full + 1e-7) {
         out.x = x;
         out.z = z;
         out.nx = 0;
@@ -419,7 +419,7 @@ export class Track {
       const dx = x - rb.x;
       const dz = z - rb.z;
       const dist = Math.hypot(dx, dz);
-      if (dist <= outer) {
+      if (dist <= outer + 1e-7) {
         out.x = x;
         out.z = z;
         out.nx = 0;

@@ -665,12 +665,12 @@ export class CityDistrict {
     const iron = kit.material(0x2a2f33, 0.6, 0.3);
     const door = kit.material(0x4a3628, 0.85);
     const paving = kit.material(0xa87f5f, 0.9);
-    const width = 10;
-    const depth = 9;
-    const walkway = 1.4;
+    const width = 5.2;
+    const depth = 13.5;
+    const walkway = 1.2;
     const bodyH = 3.35;
-    const stepX = width + 2.0;
-    const stepZ = depth + 2.0;
+    const stepX = width + 0.8;
+    const stepZ = depth + 1.8;
     let serial = 0;
     for (const cluster of CLUSTERS) {
       let placed = 0;
@@ -712,24 +712,24 @@ export class CityDistrict {
             kit.addBox(g, wall, width + 0.2, 0.32, 0.18, 0, bodyH + 0.34, sideY * (depth / 2 - 0.01));
             kit.addBox(g, wall, 0.18, 0.32, depth + 0.2, sideY * (width / 2 - 0.01), bodyH + 0.34, 0);
           }
-          kit.addBox(g, door, 1.05, 2.05, 0.09, 0, 1.025, depth / 2 + 0.03);
-          kit.addBox(g, trim, 3.0, 0.16, 0.9, 0, 2.82, depth / 2 + 0.32);
+          kit.addBox(g, door, 1.0, 2.05, 0.09, 0, 1.025, depth / 2 + 0.03);
+          kit.addBox(g, trim, 2.5, 0.16, 0.9, 0, 2.82, depth / 2 + 0.3);
           for (const sideZ of [-1, 1]) {
-            kit.addBox(g, trim, 0.22, 2.7, 0.22, sideZ * 1.2, 1.35, depth / 2 + 0.55);
+            kit.addBox(g, trim, 0.2, 2.7, 0.2, sideZ * 0.98, 1.35, depth / 2 + 0.5);
           }
-          kit.addBox(g, paving, 1.8, 0.06, walkway + 0.25, 0, 0.1, depth / 2 + walkway / 2);
-          for (const bx of [-width * 0.29, width * 0.29]) {
-            kit.addBox(g, glass, 1.35, 1.25, 0.08, bx, 1.75, depth / 2 + 0.02);
-            kit.addBox(g, trim, 1.62, 0.1, 0.14, bx, 1.06, depth / 2 + 0.04);
-            kit.addBox(g, trim, 1.62, 0.1, 0.14, bx, 2.42, depth / 2 + 0.04);
-            for (const sx of [-0.22, 0.22]) {
+          kit.addBox(g, paving, 1.45, 0.06, walkway + 0.2, 0, 0.1, depth / 2 + walkway / 2);
+          for (const bx of [-width * 0.31, width * 0.31]) {
+            kit.addBox(g, glass, 0.92, 1.25, 0.08, bx, 1.75, depth / 2 + 0.02);
+            kit.addBox(g, trim, 1.18, 0.1, 0.14, bx, 1.06, depth / 2 + 0.04);
+            kit.addBox(g, trim, 1.18, 0.1, 0.14, bx, 2.42, depth / 2 + 0.04);
+            for (const sx of [-0.2, 0.2]) {
               kit.addBox(g, iron, 0.05, 1.24, 0.05, bx + sx, 1.75, depth / 2 + 0.1);
             }
           }
           for (const bx of [-width * 0.22, width * 0.22]) {
-            kit.addBox(g, glass, 1.05, 1.1, 0.08, bx, 1.8, -depth / 2 - 0.02);
+            kit.addBox(g, glass, 0.85, 1.1, 0.08, bx, 1.8, -depth / 2 - 0.02);
           }
-          for (const bz of [-depth * 0.22, depth * 0.22]) {
+          for (const bz of [-depth * 0.32, 0, depth * 0.32]) {
             kit.addBox(g, glass, 0.08, 1.1, 1.05, width / 2 + 0.02, 1.8, bz);
             kit.addBox(g, glass, 0.08, 1.1, 1.05, -width / 2 - 0.02, 1.8, bz);
           }

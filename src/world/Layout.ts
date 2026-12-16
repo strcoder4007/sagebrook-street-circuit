@@ -6,7 +6,9 @@
  * world Z = (py - 725) * MAP_SCALE. X is east, Z is south.
  */
 
-export const MAP_SCALE = 0.561;
+/** Global linear scale of the city layout (0.6 = 40% smaller, same aspect ratio). */
+export const LAYOUT_SCALE = 0.6;
+export const MAP_SCALE = 0.561 * LAYOUT_SCALE;
 export const MAP_CENTER_X = 1248;
 export const MAP_CENTER_Y = 725;
 export const MAP_WIDTH_PX = 2496;
@@ -34,10 +36,10 @@ export function swZ(py: number): number {
 
 /** Rectangular city limits: old city plus the lake on the west and the south-west extension. */
 export const CITY_BOUNDS = {
-  minX: -1032,
-  maxX: 700,
-  minZ: -830,
-  maxZ: 1185,
+  minX: -1032 * LAYOUT_SCALE,
+  maxX: 700 * LAYOUT_SCALE,
+  minZ: -830 * LAYOUT_SCALE,
+  maxZ: 1185 * LAYOUT_SCALE,
 } as const;
 
 export interface CityBounds {
@@ -76,10 +78,15 @@ interface RoadStyle {
   sidewalkWidth: number;
 }
 
-const LOCAL: RoadStyle = { halfWidth: 4.9, kerbWidth: 0.2, sidewalkWidth: 1.4 };
-const ARTERIAL: RoadStyle = { halfWidth: 5.2, kerbWidth: 0.22, sidewalkWidth: 2.0 };
-const SW_LOCAL: RoadStyle = { halfWidth: 3.9, kerbWidth: 0.2, sidewalkWidth: 1.2 };
-const SW_ARTERIAL: RoadStyle = { halfWidth: 4.6, kerbWidth: 0.22, sidewalkWidth: 1.6 };
+const scaledStyle = (halfWidth: number, kerbWidth: number, sidewalkWidth: number): RoadStyle => ({
+  halfWidth: halfWidth * LAYOUT_SCALE,
+  kerbWidth: kerbWidth * LAYOUT_SCALE,
+  sidewalkWidth: sidewalkWidth * LAYOUT_SCALE,
+});
+const LOCAL: RoadStyle = scaledStyle(4.9, 0.2, 1.4);
+const ARTERIAL: RoadStyle = scaledStyle(5.2, 0.22, 2.0);
+const SW_LOCAL: RoadStyle = scaledStyle(3.9, 0.2, 1.2);
+const SW_ARTERIAL: RoadStyle = scaledStyle(4.6, 0.22, 1.6);
 
 type Pixel = readonly [number, number];
 
@@ -375,9 +382,9 @@ export const ROUNDABOUTS: readonly RoundaboutDef[] = [
     x: swX(713),
     z: swZ(277),
     radius: 20 * SW_SCALE,
-    halfWidth: 3.5,
-    kerbWidth: 0.22,
-    sidewalkWidth: 1.4,
+    halfWidth: 3.5 * LAYOUT_SCALE,
+    kerbWidth: 0.22 * LAYOUT_SCALE,
+    sidewalkWidth: 1.4 * LAYOUT_SCALE,
   },
 ];
 
@@ -392,8 +399,8 @@ const SW_SHORE_PX: readonly Pixel[] = [
 ];
 
 /** Lake shoreline from north (top) to south (bottom); land lies east of this line. */
-export const LAKE_SHORE: readonly (readonly [number, number])[] = [
-  [-832, CITY_BOUNDS.minZ],
+const NORTH_SHORE: readonly (readonly [number, number])[] = [
+  [-832, -830],
   [-821.5, -727],
   [-811.5, -628],
   [-801.5, -530],
@@ -404,6 +411,9 @@ export const LAKE_SHORE: readonly (readonly [number, number])[] = [
   [-776, 0],
   [-766, 100],
   [-758, 168],
+];
+export const LAKE_SHORE: readonly (readonly [number, number])[] = [
+  ...NORTH_SHORE.map(([x, z]) => [x * LAYOUT_SCALE, z * LAYOUT_SCALE] as const),
   ...SW_SHORE_PX.map(([nx, ny]) => [swX(nx), swZ(ny)] as const),
   [swX(69), CITY_BOUNDS.maxZ],
 ];
@@ -606,9 +616,9 @@ export const LANDMARKS: readonly LandmarkDef[] = [
     sub: 'National Highways Authority of India',
     x: mapX(1152),
     z: mapZ(146),
-    width: 38,
-    depth: 20,
-    signWidth: 14,
+    width: 38 * LAYOUT_SCALE,
+    depth: 20 * LAYOUT_SCALE,
+    signWidth: 14 * LAYOUT_SCALE,
     kind: 'office',
     facing: 1,
   },
@@ -618,9 +628,9 @@ export const LANDMARKS: readonly LandmarkDef[] = [
     sub: 'Homebakery',
     x: mapX(672),
     z: mapZ(602),
-    width: 12,
-    depth: 9,
-    signWidth: 9,
+    width: 12 * LAYOUT_SCALE,
+    depth: 9 * LAYOUT_SCALE,
+    signWidth: 9 * LAYOUT_SCALE,
     kind: 'bakery',
     facing: -1,
   },
@@ -630,9 +640,9 @@ export const LANDMARKS: readonly LandmarkDef[] = [
     sub: 'Solar panel installation',
     x: mapX(196),
     z: mapZ(748),
-    width: 14,
-    depth: 10,
-    signWidth: 11,
+    width: 14 * LAYOUT_SCALE,
+    depth: 10 * LAYOUT_SCALE,
+    signWidth: 11 * LAYOUT_SCALE,
     kind: 'shop',
     facing: 1,
   },
@@ -642,9 +652,9 @@ export const LANDMARKS: readonly LandmarkDef[] = [
     sub: 'Gorakhpur',
     x: mapX(2080),
     z: mapZ(655),
-    width: 20,
-    depth: 12,
-    signWidth: 13,
+    width: 20 * LAYOUT_SCALE,
+    depth: 12 * LAYOUT_SCALE,
+    signWidth: 13 * LAYOUT_SCALE,
     kind: 'office',
     facing: -1,
   },
@@ -654,9 +664,9 @@ export const LANDMARKS: readonly LandmarkDef[] = [
     sub: 'Gorakhpur',
     x: mapX(1975),
     z: mapZ(1420),
-    width: 86,
-    depth: 16,
-    signWidth: 18,
+    width: 86 * LAYOUT_SCALE,
+    depth: 16 * LAYOUT_SCALE,
+    signWidth: 18 * LAYOUT_SCALE,
     kind: 'school',
     facing: -1,
   },
@@ -666,9 +676,9 @@ export const LANDMARKS: readonly LandmarkDef[] = [
     sub: 'Sahara Estate, Gorakhpur',
     x: swX(660),
     z: swZ(233.5),
-    width: 26,
-    depth: 22,
-    signWidth: 12,
+    width: 26 * LAYOUT_SCALE,
+    depth: 22 * LAYOUT_SCALE,
+    signWidth: 12 * LAYOUT_SCALE,
     kind: 'temple',
     facing: 1,
   },
@@ -678,9 +688,9 @@ export const LANDMARKS: readonly LandmarkDef[] = [
     sub: 'Taxi Stand, Gorakhpur',
     x: swX(813),
     z: swZ(447),
-    width: 32,
-    depth: 70,
-    signWidth: 12,
+    width: 32 * LAYOUT_SCALE,
+    depth: 70 * LAYOUT_SCALE,
+    signWidth: 12 * LAYOUT_SCALE,
     kind: 'taxi',
     facing: 1,
   },
@@ -690,9 +700,9 @@ export const LANDMARKS: readonly LandmarkDef[] = [
     sub: 'Lake View Point',
     x: swX(326),
     z: swZ(558),
-    width: 16,
-    depth: 10,
-    signWidth: 10,
+    width: 16 * LAYOUT_SCALE,
+    depth: 10 * LAYOUT_SCALE,
+    signWidth: 10 * LAYOUT_SCALE,
     kind: 'viewpoint',
     facing: 1,
   },
@@ -702,9 +712,9 @@ export const LANDMARKS: readonly LandmarkDef[] = [
     sub: 'फ.फ.पी. प्ले स्कूल',
     x: mapX(372.2),
     z: mapZ(-220),
-    width: 24,
-    depth: 22,
-    signWidth: 15,
+    width: 24 * LAYOUT_SCALE,
+    depth: 22 * LAYOUT_SCALE,
+    signWidth: 15 * LAYOUT_SCALE,
     kind: 'school',
     facing: 1,
   },
@@ -714,9 +724,9 @@ export const LANDMARKS: readonly LandmarkDef[] = [
     sub: 'लेक व्यू स्टूडियो',
     x: mapX(556),
     z: mapZ(-682),
-    width: 22,
-    depth: 14,
-    signWidth: 11,
+    width: 22 * LAYOUT_SCALE,
+    depth: 14 * LAYOUT_SCALE,
+    signWidth: 11 * LAYOUT_SCALE,
     kind: 'shop',
     facing: 1,
   },
@@ -726,9 +736,9 @@ export const LANDMARKS: readonly LandmarkDef[] = [
     sub: 'सहारा राज्य क्रिकेट मैदान',
     x: swX(543),
     z: swZ(998),
-    width: 48,
-    depth: 62,
-    signWidth: 18,
+    width: 48 * LAYOUT_SCALE,
+    depth: 62 * LAYOUT_SCALE,
+    signWidth: 18 * LAYOUT_SCALE,
     kind: 'ground',
     facing: 1,
   },
@@ -738,9 +748,9 @@ export const LANDMARKS: readonly LandmarkDef[] = [
     sub: 'सहारा एस्टेट लेक व्यू क्लब & होटल',
     x: swX(404),
     z: swZ(1360),
-    width: 30,
-    depth: 22,
-    signWidth: 22,
+    width: 30 * LAYOUT_SCALE,
+    depth: 22 * LAYOUT_SCALE,
+    signWidth: 22 * LAYOUT_SCALE,
     kind: 'hotel',
     facing: 1,
   },
@@ -750,9 +760,9 @@ export const LANDMARKS: readonly LandmarkDef[] = [
     sub: 'लेक व्यू स्विमिंग पूल',
     x: swX(547),
     z: swZ(1538),
-    width: 26,
-    depth: 14,
-    signWidth: 16,
+    width: 26 * LAYOUT_SCALE,
+    depth: 14 * LAYOUT_SCALE,
+    signWidth: 16 * LAYOUT_SCALE,
     kind: 'pool',
     facing: 1,
   },

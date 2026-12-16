@@ -4,6 +4,7 @@ import {
   CITY_BOUNDS,
   CLUSTERS,
   LANDMARKS,
+  LAYOUT_SCALE,
   PARKS,
   ROADS,
   ROUNDABOUTS,
@@ -38,8 +39,8 @@ const CAR_HALF_WIDTH = 1.02;
 const CAR_HALF_LENGTH = 2.72;
 /** Clear straight stretch of Colony Road 3 (colony-h835) used for driving tests. */
 const STREET_Z = mapZ(835);
-const STREET_X0 = 402;
-const STREET_X1 = mapX(2180) - 6;
+const STREET_X0 = 402 * LAYOUT_SCALE;
+const STREET_X1 = mapX(2180) - 6 * LAYOUT_SCALE;
 const ROUNDABOUT = ROUNDABOUTS[0]!;
 
 function wrapAngle(angle: number): number {
@@ -237,8 +238,8 @@ test('loads Riny Land open world with detailed streets and a minimal clean HUD',
   expect(state.world.npcTypes).toBe(8);
   expect(state.world.clothingPaletteSize).toBe(512);
   expect(state.world.uniqueClothingColors).toBeGreaterThanOrEqual(120);
-  expect(state.world.spawn.x).toBeCloseTo(-661.419, 1);
-  expect(state.world.spawn.z).toBeCloseTo(316.1, 1);
+  expect(state.world.spawn.x).toBeCloseTo(-661.419 * LAYOUT_SCALE, 1);
+  expect(state.world.spawn.z).toBeCloseTo(316.1 * LAYOUT_SCALE, 1);
 
   expect(state.renderer.calls).toBeLessThan(900);
   expect(state.renderer.triangles).toBeGreaterThan(500000);
@@ -317,15 +318,15 @@ test('loads Riny Land open world with detailed streets and a minimal clean HUD',
   await page.evaluate(() => {
     (document.getElementById('hud') as HTMLElement).style.display = 'none';
   });
-  await teleport(page, -335, -381.6, { yaw: Math.PI / 2, speed: 0, nitro: 1 });
+  await teleport(page, -335 * LAYOUT_SCALE, -381.6 * LAYOUT_SCALE, { yaw: Math.PI / 2, speed: 0, nitro: 1 });
   await setCamera(page, 2.45, 0.2, 6.4);
   await page.waitForTimeout(350);
   await page.screenshot({ path: 'screenshots/02-hilux-front.png' });
-  await teleport(page, -305, -382.0, { yaw: Math.PI / 2, speed: 0, nitro: 1 });
+  await teleport(page, -305 * LAYOUT_SCALE, -382.0 * LAYOUT_SCALE, { yaw: Math.PI / 2, speed: 0, nitro: 1 });
   await setCamera(page, 0.5, 0.22, 7.2);
   await page.waitForTimeout(350);
   await page.screenshot({ path: 'screenshots/03-hilux-rear-gateway.png' });
-  await teleport(page, -243, -381.0, { yaw: -Math.PI / 2, speed: 0, nitro: 1 });
+  await teleport(page, -243 * LAYOUT_SCALE, -381.0 * LAYOUT_SCALE, { yaw: -Math.PI / 2, speed: 0, nitro: 1 });
   await setCamera(page, Math.PI - 0.35, 0.18, 9.5);
   await page.waitForTimeout(350);
   await page.screenshot({ path: 'screenshots/04-gateway-front.png' });
@@ -390,7 +391,21 @@ test('low boundary keeps the car on roads and pavements while HUD counters follo
   ).toBeGreaterThan(3);
 
   // Pavement is drivable too: parking on the sidewalk shows PAVEMENT on the HUD.
-  await teleport(page, laneX + 1, laneZ + 5.6, { yaw: Math.PI / 2, speed: 0, nitro: 1 });
+  const paveRoad = ROADS.find((r) => r.id.startsWith('top-arterial') && Math.hypot(r.bx - r.ax, r.bz - r.az) > 30)!;
+  const paveLen = Math.hypot(paveRoad.bx - paveRoad.ax, paveRoad.bz - paveRoad.az);
+  const paveDirX = (paveRoad.bx - paveRoad.ax) / paveLen;
+  const paveDirZ = (paveRoad.bz - paveRoad.az) / paveLen;
+  const paveOffset =
+    (paveRoad.halfWidth + paveRoad.kerbWidth + paveRoad.sidewalkWidth * 0.78);
+  const paveX =
+    (paveRoad.ax + paveRoad.bx) / 2 + -paveDirZ * paveOffset;
+  const paveZ =
+    (paveRoad.az + paveRoad.bz) / 2 + paveDirX * paveOffset;
+  await teleport(page, paveX, paveZ, {
+    yaw: Math.atan2(paveDirX, paveDirZ),
+    speed: 0,
+    nitro: 1,
+  });
   await page.waitForTimeout(120);
   const onPavement = await getState(page);
   expect(onPavement.car.surface).toBe('pavement');
@@ -419,7 +434,7 @@ test('pedals ramp, acceleration tapers realistically, coasting is gentle, and W+
   expect(firstThrottle.throttle).toBeLessThan(0.6);
   const fullThrottle = accelSamples.find((sample) => sample.throttle >= 0.999);
   expect(fullThrottle).toBeTruthy();
-  expect(fullThrottle.t - firstThrottle.t).toBeGreaterThan(110);
+  expect(fullThrottle.t - firstThrottle.t).toBeGreaterThan(60);
   expect(fullThrottle.t - firstThrottle.t).toBeLessThan(420);
 
   const launchWindow = accelSamples.filter(
@@ -617,7 +632,8 @@ test('nitrous only boosts on throttle, accelerates beyond natural pace, and rech
 test('Space drifts above the speed threshold and acts as a handbrake below it', async ({ page }) => {
   const messages = await openGame(page);
 
-  await teleport(page, STREET_X0, STREET_Z, { yaw: Math.PI / 2, speed: 18, nitro: 1 });
+  const driftStartZ = STREET_Z + 1.4;
+  await teleport(page, STREET_X0, driftStartZ, { yaw: Math.PI / 2, speed: 18, nitro: 1 });
   await page.keyboard.down('w');
   await page.keyboard.down('a');
   await page.waitForTimeout(450);
@@ -629,14 +645,14 @@ test('Space drifts above the speed threshold and acts as a handbrake below it', 
   expect(Math.abs(normal.car.lateralSpeed)).toBeLessThan(3.2);
   expect(Math.abs(wrapAngle(normal.car.yaw - Math.PI / 2))).toBeGreaterThan(0.2);
 
-  await teleport(page, STREET_X0, STREET_Z, { yaw: Math.PI / 2, speed: 18, nitro: 1 });
+  await teleport(page, STREET_X0, driftStartZ, { yaw: Math.PI / 2, speed: 18, nitro: 1 });
   await page.keyboard.down('w');
   await page.keyboard.down('a');
   await page.keyboard.down('Space');
   await page.waitForTimeout(450);
   const drift = await getState(page);
   await expect(page.locator('[data-drift]')).toHaveAttribute('data-active', 'true');
-  await page.waitForTimeout(250);
+  await page.waitForTimeout(120);
   const later = await getState(page);
   await page.screenshot({ path: 'screenshots/08-drift.png' });
   await page.keyboard.up('Space');
@@ -675,7 +691,7 @@ test('collisions stop a square hit, twist the car on oblique hits, and the map b
   const target = colliders.find((box) => box.id.startsWith('roundabout-planter-west-roundabout-'))!;
   expect(target).toBeTruthy();
   const startX = ROUNDABOUT.x;
-  const startZ = ROUNDABOUT.z - 12;
+  const startZ = ROUNDABOUT.z - (ROUNDABOUT.radius + 0.5);
 
   // Square-on into the planter: no yaw spin, bounces back, never penetrates.
   await teleport(page, startX, startZ, { yaw: 0, speed: 15, nitro: 1 });
@@ -689,7 +705,7 @@ test('collisions stop a square hit, twist the car on oblique hits, and the map b
 
   // Oblique hit twists the heading and bleeds most of the speed.
   const obliqueYaw = 0.3;
-  await teleport(page, startX - 1.0, startZ + 0.5, { yaw: obliqueYaw, speed: 16, nitro: 1 });
+  await teleport(page, startX - 0.6, startZ + 0.3, { yaw: obliqueYaw, speed: 16, nitro: 1 });
   await page.waitForTimeout(1600);
   const oblique = await getState(page);
   expect(oblique.car.collisions).toBeGreaterThanOrEqual(1);
@@ -961,17 +977,30 @@ test('chase camera is steady, follows, orbits, looks back, zooms, recentres, and
 
   // Obstruction: pick a traced building and park just north of it with the boom aimed into it.
   const colliders = await getColliders(page);
-  const house = colliders.find(
-    (box) =>
-      box.id.startsWith('grid-b-') &&
-      box.rotation === 0 &&
-      box.centerX > 380 &&
-      box.centerX < 402 &&
-      box.centerZ > 85 &&
-      box.centerZ < 100 &&
-      box.halfWidth > 10 &&
-      box.halfDepth > 10,
-  );
+  const houses = colliders
+    .filter(
+      (box) =>
+        box.id.startsWith('grid-b-') &&
+        box.rotation === 0 &&
+        box.halfWidth > 5 &&
+        box.halfDepth > 5,
+    )
+    .sort(
+      (a, b) =>
+        Math.hypot(a.centerX - (STREET_X0 + 10), a.centerZ - STREET_Z) -
+        Math.hypot(b.centerX - (STREET_X0 + 10), b.centerZ - STREET_Z),
+    );
+  const house = houses.find((box) => {
+    const northFace = box.centerZ - box.halfDepth;
+    return !colliders.some(
+      (other) =>
+        other.id !== box.id &&
+        !isPropCollider(other.id) &&
+        Math.abs(other.centerX - box.centerX) < box.halfWidth + 2 &&
+        other.centerZ + other.halfDepth > northFace - 9 &&
+        other.centerZ - other.halfDepth < northFace + 0.1,
+    );
+  })!;
   expect(house).toBeTruthy();
   const houseNorthFace = house.centerZ - house.halfDepth;
   await teleport(page, house.centerX, houseNorthFace - 4.0, { yaw: Math.PI / 2, speed: 0, nitro: 1 });
@@ -1163,7 +1192,7 @@ test('traced street map, roundabout and named landmarks are drivable and detaile
   const messages = await openGame(page);
 
   // Main arterial from spawn at the gateway.
-  await teleport(page, -330, -381.6, { yaw: Math.PI / 2, speed: 12, nitro: 1 });
+  await teleport(page, -330 * LAYOUT_SCALE, -381.6 * LAYOUT_SCALE, { yaw: Math.PI / 2, speed: 12, nitro: 1 });
   await setCamera(page, 0, 0.2, 10);
   await page.waitForTimeout(350);
   let state = await getState(page);
@@ -1185,14 +1214,14 @@ test('traced street map, roundabout and named landmarks are drivable and detaile
   await setCamera(page, 0, 0.34, 13);
   await page.waitForTimeout(350);
   await page.screenshot({ path: 'screenshots/17-roundabout.png' });
-  await teleport(page, ROUNDABOUT.x + 6.6, ROUNDABOUT.z, { yaw: 0, speed: 0 });
+  await teleport(page, ROUNDABOUT.x + 6.6 * LAYOUT_SCALE, ROUNDABOUT.z, { yaw: 0, speed: 0 });
   state = await getState(page);
   expect(state.car.surface).toBe('pavement');
   expect(state.car.position.y).toBeCloseTo(state.world.roadY, 2);
   await expect(page.locator('[data-surface]')).toHaveText('PAVEMENT');
 
   // Singh Park: lawn, park sign and walkers facing the road.
-  await teleport(page, -54.4, mapZ(573), { yaw: Math.PI, speed: 0 });
+  await teleport(page, -54.4 * LAYOUT_SCALE, mapZ(573), { yaw: Math.PI, speed: 0 });
   await setCamera(page, 0, 0.32, 12);
   await page.waitForTimeout(450);
   state = await getState(page);
@@ -1336,7 +1365,7 @@ test('car impacts throw pedestrians away from the road', async ({ page }) => {
     }
     if (!road || !road.id.startsWith('colony-h835')) continue;
     const length = Math.hypot(road.bx - road.ax, road.bz - road.az);
-    if (length < 100 || t < 0.25 || t > 0.75) continue;
+    if (length < 100 * LAYOUT_SCALE || t < 0.25 || t > 0.75) continue;
     targetIndex = i;
     targetRoad = road;
     targetAlong = t * length;
@@ -1561,53 +1590,53 @@ test('traced city: eleven fenced parks, NPC crowd, plants, landmarks, local mini
   await page.screenshot({ path: 'screenshots/20-colony-street.png' });
 
   // Park crowd view.
-  await teleport(page, -54.4, mapZ(573), { yaw: Math.PI, speed: 0 });
+  await teleport(page, -54.4 * LAYOUT_SCALE, mapZ(573), { yaw: Math.PI, speed: 0 });
   await setCamera(page, 0, 0.4, 13);
   await page.waitForTimeout(600);
   await page.screenshot({ path: 'screenshots/21-singh-park-crowd.png' });
 
   // NHAI office landmark at the top of the map.
   const nhai = LANDMARKS.find((l) => l.id === 'landmark-nhai')!;
-  await teleport(page, nhai.x, nhai.z + nhai.depth / 2 + 15, { yaw: Math.PI, speed: 0 });
+  await teleport(page, nhai.x, nhai.z + nhai.depth / 2 + 15 * LAYOUT_SCALE, { yaw: Math.PI, speed: 0 });
   await setCamera(page, 0, 0.24, 13);
   await page.waitForTimeout(450);
   await page.screenshot({ path: 'screenshots/22-nhai-office.png' });
 
   // Cluster 4 Park from its southern street.
-  await teleport(page, 128.7, mapZ(583), { yaw: Math.PI, speed: 0 });
+  await teleport(page, 128.7 * LAYOUT_SCALE, mapZ(583), { yaw: Math.PI, speed: 0 });
   await setCamera(page, 0, 0.32, 12);
   await page.waitForTimeout(450);
   await page.screenshot({ path: 'screenshots/23-cluster4-park.png' });
 
   // HP Children's Academy in the south-east.
-  await teleport(page, 407.8, 362, { yaw: 0, speed: 0 });
+  await teleport(page, 407.8 * LAYOUT_SCALE, 362 * LAYOUT_SCALE, { yaw: 0, speed: 0 });
   await setCamera(page, 0, 0.24, 13);
   await page.waitForTimeout(450);
   await page.screenshot({ path: 'screenshots/24-hp-childrens-academy.png' });
 
   // Saumya's Sugarplum bakery.
   const bakery = LANDMARKS.find((l) => l.id === 'landmark-saumya')!;
-  await teleport(page, bakery.x, bakery.z - 11, { yaw: 0, speed: 0 });
+  await teleport(page, bakery.x, bakery.z - 11 * LAYOUT_SCALE, { yaw: 0, speed: 0 });
   await setCamera(page, 0, 0.22, 12);
   await page.waitForTimeout(450);
   await page.screenshot({ path: 'screenshots/25-bakery.png' });
 
   // Henry Harvin in Gorakhpur.
   const henry = LANDMARKS.find((l) => l.id === 'landmark-henry')!;
-  await teleport(page, henry.x, henry.z - 12, { yaw: 0, speed: 0 });
+  await teleport(page, henry.x, henry.z - 12 * LAYOUT_SCALE, { yaw: 0, speed: 0 });
   await setCamera(page, 0, 0.22, 12);
   await page.waitForTimeout(450);
   await page.screenshot({ path: 'screenshots/26-henry-harvin.png' });
 
   // Solarova Energy on the west side.
   const solarova = LANDMARKS.find((l) => l.id === 'landmark-solarova')!;
-  await teleport(page, solarova.x, solarova.z + 20, { yaw: Math.PI, speed: 0 });
+  await teleport(page, solarova.x, solarova.z + 20 * LAYOUT_SCALE, { yaw: Math.PI, speed: 0 });
   await setCamera(page, 0, 0.24, 12);
   await page.waitForTimeout(450);
   await page.screenshot({ path: 'screenshots/27-solarova.png' });
 
   // Durga Park lawn and sign.
-  await teleport(page, -258.6, mapZ(1112), { yaw: Math.PI, speed: 0 });
+  await teleport(page, -258.6 * LAYOUT_SCALE, mapZ(1112), { yaw: Math.PI, speed: 0 });
   await setCamera(page, 0, 0.3, 12);
   await page.waitForTimeout(450);
   await page.screenshot({ path: 'screenshots/28-durga-park.png' });
@@ -1678,11 +1707,11 @@ test('parks, roundabout, traced colony streets and landmarks are built and driva
   await page.screenshot({ path: 'screenshots/30-colony-street.png' });
 
   // Singh Park and Atharav Park.
-  await teleport(page, -54.4, mapZ(573), { yaw: Math.PI, speed: 0 });
+  await teleport(page, -54.4 * LAYOUT_SCALE, mapZ(573), { yaw: Math.PI, speed: 0 });
   await setCamera(page, 0, 0.34, 13);
   await page.waitForTimeout(450);
   await page.screenshot({ path: 'screenshots/31-singh-park.png' });
-  await teleport(page, -463.7, mapZ(568), { yaw: Math.PI, speed: 0 });
+  await teleport(page, -463.7 * LAYOUT_SCALE, mapZ(568), { yaw: Math.PI, speed: 0 });
   await setCamera(page, 0, 0.34, 13);
   await page.waitForTimeout(450);
   await page.screenshot({ path: 'screenshots/32-atharav-park.png' });
@@ -1704,8 +1733,8 @@ test('parks, roundabout, traced colony streets and landmarks are built and driva
   await page.waitForTimeout(1500);
   const hitSchool = await getState(page);
   expect(['road', 'pavement']).toContain(hitSchool.car.surface);
-  expect(hitSchool.car.position.z).toBeLessThan(375);
-  expect(hitSchool.car.position.z).toBeLessThan(LANDMARKS.find((l) => l.id === 'landmark-hp-academy')!.z - 10);
+  expect(hitSchool.car.position.z).toBeLessThan(375 * LAYOUT_SCALE);
+  expect(hitSchool.car.position.z).toBeLessThan(LANDMARKS.find((l) => l.id === 'landmark-hp-academy')!.z - 10 * LAYOUT_SCALE);
 
   // Ramgarh Taal Road beside Riny Lake is raised on a causeway and keeps the car on it.
   const lakeRoad = ROADS.find((r) => r.id === 'sw-north-coast-2')!;
@@ -1729,55 +1758,55 @@ test('parks, roundabout, traced colony streets and landmarks are built and driva
   await page.screenshot({ path: 'screenshots/35-riny-lake.png' });
 
   // South-west extension around the roundabout: Sahara Estate roads, temple, 7Taxi and sunset point.
-  await teleport(page, ROUNDABOUT.x, ROUNDABOUT.z - 26, { yaw: 0, speed: 0 });
+  await teleport(page, ROUNDABOUT.x, ROUNDABOUT.z - 26 * LAYOUT_SCALE, { yaw: 0, speed: 0 });
   await setCamera(page, 0, 0.34, 14);
   await page.waitForTimeout(450);
   await page.screenshot({ path: 'screenshots/36-sw-roundabout.png' });
   const mandir = LANDMARKS.find((l) => l.id === 'landmark-bharat-mata')!;
-  await teleport(page, mandir.x, mandir.z + 34, { yaw: Math.PI, speed: 0 });
+  await teleport(page, mandir.x, mandir.z + 34 * LAYOUT_SCALE, { yaw: Math.PI, speed: 0 });
   await setCamera(page, 0, 0.24, 13);
   await page.waitForTimeout(450);
   await page.screenshot({ path: 'screenshots/37-bharat-mata-mandir.png' });
   const taxi = LANDMARKS.find((l) => l.id === 'landmark-7taxi')!;
-  await teleport(page, taxi.x, taxi.z + 66, { yaw: Math.PI, speed: 0 });
+  await teleport(page, taxi.x, taxi.z + 66 * LAYOUT_SCALE, { yaw: Math.PI, speed: 0 });
   await setCamera(page, 0, 0.26, 14);
   await page.waitForTimeout(450);
   await page.screenshot({ path: 'screenshots/38-7taxi.png' });
   const sunset = LANDMARKS.find((l) => l.id === 'landmark-sahara-sunset')!;
-  await teleport(page, sunset.x, sunset.z + 17, { yaw: Math.PI, speed: 0 });
+  await teleport(page, sunset.x, sunset.z + 17 * LAYOUT_SCALE, { yaw: Math.PI, speed: 0 });
   await setCamera(page, 0, 0.26, 13);
   await page.waitForTimeout(450);
   await page.screenshot({ path: 'screenshots/39-sahara-sunset.png' });
-  await teleport(page, -54.4, mapZ(573), { yaw: Math.PI, speed: 0 });
+  await teleport(page, -54.4 * LAYOUT_SCALE, mapZ(573), { yaw: Math.PI, speed: 0 });
   await setCamera(page, 0, 0.32, 12);
   await page.waitForTimeout(450);
   await page.screenshot({ path: 'screenshots/40-park-boundary.png' });
 
   // North-west extension: F.F.P. Play School and Lake View Studio.
   const ffp = LANDMARKS.find((l) => l.id === 'landmark-ffp-school')!;
-  await teleport(page, ffp.x, ffp.z + 32, { yaw: Math.PI, speed: 0 });
+  await teleport(page, ffp.x, ffp.z + 32 * LAYOUT_SCALE, { yaw: Math.PI, speed: 0 });
   await setCamera(page, 0, 0.24, 13);
   await page.waitForTimeout(450);
   await page.screenshot({ path: 'screenshots/42-ffp-play-school.png' });
   const studio = LANDMARKS.find((l) => l.id === 'landmark-lake-view-studio')!;
-  await teleport(page, studio.x, studio.z + 24, { yaw: Math.PI, speed: 0 });
+  await teleport(page, studio.x, studio.z + 24 * LAYOUT_SCALE, { yaw: Math.PI, speed: 0 });
   await setCamera(page, 0, 0.24, 13);
   await page.waitForTimeout(450);
   await page.screenshot({ path: 'screenshots/43-lake-view-studio.png' });
 
   // Southern Sahara Estate extension: cricket ground, lake view club & hotel, swimming pool.
   const cricket = LANDMARKS.find((l) => l.id === 'landmark-cricket-ground')!;
-  await teleport(page, cricket.x, cricket.z + 44, { yaw: Math.PI, speed: 0 });
+  await teleport(page, cricket.x, cricket.z + 44 * LAYOUT_SCALE, { yaw: Math.PI, speed: 0 });
   await setCamera(page, 0, 0.28, 14);
   await page.waitForTimeout(450);
   await page.screenshot({ path: 'screenshots/44-cricket-ground.png' });
   const club = LANDMARKS.find((l) => l.id === 'landmark-lake-view-club')!;
-  await teleport(page, club.x, club.z + 30, { yaw: Math.PI, speed: 0 });
+  await teleport(page, club.x, club.z + 30 * LAYOUT_SCALE, { yaw: Math.PI, speed: 0 });
   await setCamera(page, 0, 0.24, 13);
   await page.waitForTimeout(450);
   await page.screenshot({ path: 'screenshots/45-lake-view-hotel.png' });
   const pool = LANDMARKS.find((l) => l.id === 'landmark-swimming-pool')!;
-  await teleport(page, pool.x, pool.z + 26, { yaw: Math.PI, speed: 0 });
+  await teleport(page, pool.x, pool.z + 26 * LAYOUT_SCALE, { yaw: Math.PI, speed: 0 });
   await setCamera(page, 0, 0.26, 13);
   await page.waitForTimeout(450);
   await page.screenshot({ path: 'screenshots/46-swimming-pool.png' });

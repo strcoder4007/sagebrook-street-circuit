@@ -14,7 +14,7 @@ import {
 import type { BoxCollider } from '../physics/CollisionWorld';
 import { makeBoxCollider } from '../physics/carCollision';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { PARKS, ROUNDABOUTS, inLake, insideCity } from './Layout';
+import { LAYOUT_SCALE, PARKS, ROUNDABOUTS, inLake, insideCity } from './Layout';
 import { createSurfaceInfo, type Track } from './Track';
 
 interface LampState {
@@ -276,23 +276,25 @@ export class BreakableLamps {
     const sites: Array<{ x: number; z: number; y: number; yaw?: number }> = [];
     const info = createSurfaceInfo();
 
+    const scale = LAYOUT_SCALE;
+    const minSpacing = 2.2 * scale;
     const tryAdd = (x: number, z: number): void => {
-      if (!insideCity(x, z, 4)) return;
-      if (inLake(x, z, 1.0)) return;
+      if (!insideCity(x, z, 4 * scale)) return;
+      if (inLake(x, z, 1.0 * scale)) return;
       track.surfaceInfoAt(x, z, info);
       if (info.surface === 'road') return;
       for (const site of sites) {
-        if ((site.x - x) * (site.x - x) + (site.z - z) * (site.z - z) < 2.2 * 2.2) return;
+        if ((site.x - x) * (site.x - x) + (site.z - z) * (site.z - z) < minSpacing * minSpacing) return;
       }
       sites.push({ x, z, y: info.height });
     };
 
     // Street lamps along both kerbs of every traced road.
     for (const edge of track.edges) {
-      const lateral = edge.halfWidth + edge.kerbWidth + 0.42;
+      const lateral = edge.halfWidth + edge.kerbWidth + 0.42 * scale;
       for (const side of [-1, 1] as const) {
-        if (edge.length < 20) continue;
-        for (let along = 9; along <= edge.length - 9; along += 38) {
+        if (edge.length < 20 * scale) continue;
+        for (let along = 9 * scale; along <= edge.length - 9 * scale; along += 38 * scale) {
           const x = edge.ax + edge.dirX * along + edge.rightX * side * lateral;
           const z = edge.az + edge.dirZ * along + edge.rightZ * side * lateral;
           tryAdd(x, z);

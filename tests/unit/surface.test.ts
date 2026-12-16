@@ -42,21 +42,27 @@ test('traced city has a dense real-city street network and rectangular limits', 
     total += edge.length;
   }
   assert.ok(total > 8000, `expected a large city road network, got ${total.toFixed(0)} m`);
-  assert.deepEqual(CITY_BOUNDS, { minX: -1032, maxX: 700, minZ: -830, maxZ: 1185 });
-  assert.equal(insideCity(699, 1184), true);
-  assert.equal(insideCity(-1031, -829), true);
-  assert.equal(insideCity(701, 0), false);
-  assert.equal(insideCity(0, 1186), false);
+  assert.ok(Math.abs(CITY_BOUNDS.minX - -619.2) < 1e-6);
+  assert.ok(Math.abs(CITY_BOUNDS.maxX - 420) < 1e-6);
+  assert.ok(Math.abs(CITY_BOUNDS.minZ - -498) < 1e-6);
+  assert.ok(Math.abs(CITY_BOUNDS.maxZ - 711) < 1e-6);
+  // 40% linear reduction with the original 1732:2015 aspect ratio preserved.
+  assert.ok(Math.abs((CITY_BOUNDS.maxX - CITY_BOUNDS.minX) / 1732 - 0.6) < 1e-6);
+  assert.ok(Math.abs((CITY_BOUNDS.maxZ - CITY_BOUNDS.minZ) / 2015 - 0.6) < 1e-6);
+  assert.equal(insideCity(CITY_BOUNDS.maxX - 1, CITY_BOUNDS.maxZ - 1), true);
+  assert.equal(insideCity(CITY_BOUNDS.minX + 1, CITY_BOUNDS.minZ + 1), true);
+  assert.equal(insideCity(CITY_BOUNDS.maxX + 1, 0), false);
+  assert.equal(insideCity(0, CITY_BOUNDS.maxZ + 1), false);
   // Lake covers the west boundary from north to south.
   assert.ok(PARKS.length === 11);
   const first = LAKE_SHORE[0]!;
   const last = LAKE_SHORE[LAKE_SHORE.length - 1]!;
   assert.equal(first[1], CITY_BOUNDS.minZ);
   assert.equal(last[1], CITY_BOUNDS.maxZ);
-  assert.equal(inLake(-1000, 0), true);
-  assert.equal(inLake(-600, 0), false);
-  assert.equal(inLake(lakeShoreXAt(400) - 10, 400), true);
-  assert.equal(inLake(lakeShoreXAt(400) + 10, 400), false);
+  assert.equal(inLake(lakeShoreXAt(0) - 10, 0), true);
+  assert.equal(inLake(lakeShoreXAt(0) + 10, 0), false);
+  assert.equal(inLake(lakeShoreXAt(240) - 10, 240), true);
+  assert.equal(inLake(lakeShoreXAt(240) + 10, 240), false);
 });
 
 test('surfaceInfoAt classifies road, pavement and grass with matching heights', () => {
@@ -101,7 +107,7 @@ test('surfaceInfoAt classifies road, pavement and grass with matching heights', 
   track.surfaceInfoAt(park.cx, park.cz, info);
   assert.equal(info.surface, 'grass');
   assert.equal(info.height, track.groundY);
-  track.surfaceInfoAt(CITY_BOUNDS.maxX - 20, CITY_BOUNDS.maxZ - 20, info);
+  track.surfaceInfoAt(CITY_BOUNDS.maxX - 12, CITY_BOUNDS.maxZ - 12, info);
   assert.equal(info.surface, 'grass');
   assert.ok(Math.abs(info.height - track.groundY) < 1e-6);
 

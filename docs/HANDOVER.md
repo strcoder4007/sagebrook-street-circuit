@@ -6,10 +6,10 @@
 | --- | --- |
 | Game | **Riny Land** — third-person open-world city driving; no racing, laps or rivals |
 | Stack | Three.js 0.187, TypeScript 7, Vite 8, Playwright (dev only) |
-| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name `riny-land` v0.17.0 |
-| Map | **Traced real-city layout (1,732 × 2,015 m)**: bounds x -1032..700, z -830..1185; west boundary is a north-south lake (`LAKE_SHORE`, water mesh, stone embankment + 56 `lake-bank-*` colliders) extending from the north-west map to the southern Sahara Estate map; 482 road segments (~22.2 km) across the main city, north-west extension and south-west/southern Sahara Estate extension; West Roundabout (11.22 m centreline radius); 11 fenced named parks; 13 signposted landmarks; 8 numbered + 3 New Yaman clusters with overhead entrance arches and 945 identical road-facing one-storey houses/walkways; 1,168 placed buildings (223 traced outside clusters + 945 cluster houses), 110 five-storey blocks right of Malhar Park road; big central roundabout pole |
+| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name `riny-land` v0.18.0 |
+| Map | **Scaled traced real-city layout (1,039.2 × 1,209 m, 60% linear scale, same aspect)**: bounds x -619.2..420, z -498..711; west boundary is a north-south lake (`LAKE_SHORE`, water mesh, stone embankment + 56 `lake-bank-*` colliders) extending from the north-west map to the southern Sahara Estate map; 482 road segments (~13.3 km) across the main city, north-west extension and south-west/southern Sahara Estate extension; West Roundabout (6.732 m centreline radius); 11 fenced named parks; 13 signposted landmarks; 8 numbered + 3 New Yaman clusters with overhead entrance arches and 688 identical narrow road-facing one-storey houses/walkways; 911 placed buildings (223 traced outside clusters + 688 cluster houses), 110 five-storey blocks right of Malhar Park road; big central roundabout pole |
 | Nature | **900 trees** across 5 species, **420 flowering bushes**, **320 flower clusters** |
-| People | **8 NPC types**; 512-colour HSL palette; ~403 walkers in 16 instanced draw calls; car impacts throw pedestrians with speed-scaled impulse |
+| People | **8 NPC types**; 512-colour HSL palette; ~341 walkers in 16 instanced draw calls; car impacts throw pedestrians with speed-scaled impulse |
 | Lamps | **119 breakable cast-iron lamps** (90% reduced, 2 instanced draw calls); hit → collider removed, lamp topples |
 | HUD | Minimal counters, 0–280 km/h speedometer, **zoomed local minimap** (280 × 163 m window around the car), **borderless full-map modal on M/Esc**, PAUSED overlay |
 | Controls | Shift **or X** nitrous, M full map, Esc close map, **N** mute; R resets to spawn in front of Bharat Mata Mandir |
@@ -18,7 +18,15 @@
 | Browser tests | `npm run test:e2e` — **18/18 passed** in Google Chrome, no console errors/warnings |
 | Screenshots | 50 verification PNGs in git-ignored `screenshots/` |
 
-## Latest pass — road-facing cluster homes, entrance arches, roadside snapping, causeway/boundary cleanup
+## Latest pass — map scaled to 60%, narrow/long row houses packed side-by-side
+
+- **Layout scale 40% smaller** — added `LAYOUT_SCALE = 0.6` in `Layout.ts`; `MAP_SCALE` is now `0.561 × 0.6 = 0.3366`, `SW_SCALE = MAP_SCALE`, so old-map and south-west positions shrink uniformly by 0.6. `CITY_BOUNDS` is now `x -619.2..420`, `z -498..711` (1,039.2 × 1,209 m, identical aspect ratio). Road widths/styles, roundabout radii, park rects, lake shoreline, landmark positions/footprints/signs and building footprints all scale together. Spawn moved to `(-396.8514, 189.66)`; terrain/pad/fog/camera remain the surrounding environment. Lake ramp length scaled to 14.4 m; electric-style minimap/full-map aspect unchanged.
+- **Narrow, long, side-by-side cluster houses** — uniform cluster homes are now **5.2 m wide × 13.5 m deep** (previously 10 × 9 m), placed on a 6.0 m column step (0.8 m side gaps, one by one) and 15.3 m row step, each facing its nearest road with a 1.2 m front walkway. 688 placed across 11 clusters; all one storey, same plaster/trim/roof/window/porch design.
+- **Lamp density preserved** — `BreakableLamps` thresholds/spacings scale with `LAYOUT_SCALE` so every-10th-site thinning still yields **119 lamps** after the map shrinks.
+- **Tests/screenshots** — updated unit bounds/aspect (1039.2/1732 = 1209/2015 = 0.6) and E2E coordinates (test street x origin 402×0.6, roundabout offsets, pavement point, drift start offset, camera house selection, mobile-scale offsets). All 18 E2E tests pass; screenshot 01 spawn, 49 banner, 50 house front, 29 roundabout, 35 lake inspected. Counts: 446 draw calls, 3.09M triangles, 2,150 vehicle colliders, 921 camera colliders, 688 cluster houses, 911 buildings, 341 NPCs, 119 lamps; version **0.18.0**.
+- **Note** — existing parked-car/tree/fence counts changed slightly (fence 86, NPC 341) because fewer scalable road/park sites fit the smaller lengths; all remain within gameplay/test budgets.
+
+## Previous pass — road-facing cluster homes, entrance arches, roadside snapping, causeway/boundary cleanup
 
 - **Cluster houses** — cluster zones now replace traced houses with **945 identical 10×9 m one-storey houses** filling the blocks on a dense 12×11 m grid (~2 m gaps). Each house faces its nearest road, has a **1.4 m front walkway**; the right-zone 5-storey rule still applies outside clusters.
 - **Banners** — `buildClusterBanners` now finds the nearest main road for each cluster and builds an overhead green/gold two-post arch spanning it (`CLUSTER 1…8`, `NEW YAMAN CLUSTER 1…3`) instead of a sign inside the block. Signs are double-sided and clear of traffic.
@@ -72,7 +80,7 @@
 - **Tests** — `surface.test.ts` bounds updated (11 parks, lake extent, every road midpoint). E2E asserts 5-storey right-zone buildings vs low houses, new landmark colliders, HP Children's Academy, all new NW/SW/southern landmarks + screenshots 42–48, full-map modal pixels. Screenshot clean-up removes stale `24-indian-school.png`; new set has 48 images.
 - **Verification** — geometric audit: 0 building/road, building/park, building/lake and fence/road offenders; build passes; unit 12/12; E2E 17/17 clean console.
 
-## Latest pass — west lake, south-west Sahara Estate extension, park fences, controls, minimap/modal
+## Earlier pass — west lake, south-west Sahara Estate extension, park fences, controls, minimap/modal
 
 **West-boundary lake**
 - Expanded `CITY_BOUNDS` to `{ minX: -1032, maxX: 700, minZ: -407, maxZ: 695 }` (1,732 × 1,102 m).
