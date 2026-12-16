@@ -42,6 +42,18 @@ test('traced city has a dense real-city street network and rectangular limits', 
     total += edge.length;
   }
   assert.ok(total > 8000, `expected a large city road network, got ${total.toFixed(0)} m`);
+  // South-west lakeside duplicates are consolidated into single junctions.
+  const trace = (prefix: string) => ROADS.filter((road) => road.id.startsWith(prefix));
+  const touches = (x: number, z: number, prefix: string): boolean =>
+    trace(prefix).some((road) => distanceToSegment(x, z, road.ax, road.az, road.bx, road.bz).distance < 0.05);
+  assert.equal(trace('sw-sahara-main').length, 0);
+  const saharaWest = trace('sw-sahara-west');
+  assert.ok(touches(saharaWest.at(-1)!.bx, saharaWest.at(-1)!.bz, 'sw-ramgarh'));
+  const southLane = trace('sw-h720');
+  assert.ok(touches(southLane[0]!.ax, southLane[0]!.az, 'sw-ramgarh'));
+  const southLoop = trace('sw-south-branch');
+  assert.ok(touches(southLoop[0]!.ax, southLoop[0]!.az, 'sw-h720'));
+  assert.ok(touches(southLoop.at(-1)!.bx, southLoop.at(-1)!.bz, 'sw-v713-south'));
   assert.ok(Math.abs(CITY_BOUNDS.minX - -619.2) < 1e-6);
   assert.ok(Math.abs(CITY_BOUNDS.maxX - 420) < 1e-6);
   assert.ok(Math.abs(CITY_BOUNDS.minZ - -498) < 1e-6);

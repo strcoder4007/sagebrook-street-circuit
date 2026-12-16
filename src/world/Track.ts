@@ -121,6 +121,7 @@ interface TrackSegment {
 
 const LAKE_ROAD_NAME = 'Ramgarh Taal Road';
 const NON_LAKE_ROADS = ROADS.filter((road) => road.name !== LAKE_ROAD_NAME);
+const LAKE_ROADS = ROADS.filter((road) => road.name === LAKE_ROAD_NAME);
 
 const COLOR_ASPHALT_EDGE = new Color(0x44474b);
 const COLOR_ASPHALT_MID = new Color(0x4c4f53);
@@ -445,26 +446,40 @@ export class Track {
 
   /** Raised causeway height above roadY for Ramgarh Taal Road beside Riny Lake. */
   private lakeElevationAt(x: number, z: number): number {
+    // Sample clearance at the nearest Ramgarh centreline point so the causeway
+    // stays flat across its width instead of twisting beside parallel streets.
+    let px = x;
+    let pz = z;
+    let nearest = Infinity;
+    for (let i = 0; i < LAKE_ROADS.length; i++) {
+      const road = LAKE_ROADS[i]!;
+      const d = distanceToSegment(x, z, road.ax, road.az, road.bx, road.bz);
+      if (d.distance < nearest) {
+        nearest = d.distance;
+        px = road.ax + (road.bx - road.ax) * d.t;
+        pz = road.az + (road.bz - road.az) * d.t;
+      }
+    }
     let clearance = Infinity;
     for (let i = 0; i < NON_LAKE_ROADS.length; i++) {
       const road = NON_LAKE_ROADS[i]!;
       const d =
-        distanceToSegment(x, z, road.ax, road.az, road.bx, road.bz).distance -
+        distanceToSegment(px, pz, road.ax, road.az, road.bx, road.bz).distance -
         (road.halfWidth + road.kerbWidth + road.sidewalkWidth);
       if (d < clearance) clearance = d;
     }
     for (let i = 0; i < ROUNDABOUTS.length; i++) {
       const rb = ROUNDABOUTS[i]!;
       const d =
-        Math.hypot(x - rb.x, z - rb.z) -
+        Math.hypot(px - rb.x, pz - rb.z) -
         (rb.radius + rb.halfWidth + rb.kerbWidth + rb.sidewalkWidth);
       if (d < clearance) clearance = d;
     }
     const boundsClear = Math.min(
-      x - CITY_BOUNDS.minX,
-      CITY_BOUNDS.maxX - x,
-      z - CITY_BOUNDS.minZ,
-      CITY_BOUNDS.maxZ - z,
+      px - CITY_BOUNDS.minX,
+      CITY_BOUNDS.maxX - px,
+      pz - CITY_BOUNDS.minZ,
+      CITY_BOUNDS.maxZ - pz,
     );
     if (boundsClear < clearance) clearance = boundsClear;
     const ramp = clamp((clearance - 1.5) / CONFIG.track.lakeRoadRamp, 0, 1);
@@ -485,9 +500,12 @@ export class Track {
     const ownTrace = edge.id.replace(/-\d+$/, '');
     for (let i = 0; i < ROADS.length; i++) {
       const road = ROADS[i]!;
-      if (road.id.replace(/-\d+$/, '') === ownTrace) continue;
+      if (road.id === edge.id) continue;
+      const sameTrace = road.id.replace(/-\d+$/, '') === ownTrace;
       const d = distanceToSegment(x, z, road.ax, road.az, road.bx, road.bz).distance;
-      if (d < road.halfWidth + road.kerbWidth + road.sidewalkWidth + 0.4) return false;
+      const clearance =
+        road.halfWidth + road.kerbWidth + road.sidewalkWidth + (sameTrace ? 0.15 : 0.4);
+      if (d < clearance) return false;
     }
     for (let i = 0; i < ROUNDABOUTS.length; i++) {
       const rb = ROUNDABOUTS[i]!;
@@ -669,10 +687,12 @@ export class Track {
         const [bx, bz] = pointOnEdge(edge, s0, lateralB);
         const [cx, cz] = pointOnEdge(edge, s1, lateralA);
         const [dx, dz] = pointOnEdge(edge, s1, lateralB);
-        const yA = y + (elevation ? elevation(ax, az) : 0);
-        const yB = y + (elevation ? elevation(bx, bz) : 0);
-        const yC = y + (elevation ? elevation(cx, cz) : 0);
-        const yD = y + (elevation ? elevation(dx, dz) : 0);
+        const [m0x, m0z] = pointOnEdge(edge, s0, 0);
+        const [m1x, m1z] = pointOnEdge(edge, s1, 0);
+        const yA = y + (elevation ? elevation(m0x, m0z) : 0);
+        const yB = yA;
+        const yC = y + (elevation ? elevation(m1x, m1z) : 0);
+        const yD = yC;
         pushQuad(positions, colors, uvs, ax, az, bx, bz, cx, cz, dx, dz, yA, yB, yC, yD, color, 5);
       }
     };
@@ -685,6 +705,24 @@ export class Track {
       [1, COLOR_ASPHALT_EDGE],
     ];
 
+    // Miter adjacent strips of the same trace over shared endpoints so bends
+    // stay closed without extra overlapping pavement meshes.
+    const miterStart = new Array<number>(this.edges.length).fill(0);
+    const miterEnd = new Array<number>(this.edges.length).fill(0);
+    for (let i = 0; i < this.edges.length - 1; i++) {
+      const a = this.edges[i]!;
+      const b = this.edges[i + 1]!;
+      if (Math.hypot(a.bx - b.ax, a.bz - b.az) > 0.01) continue;
+      if (a.id.replace(/-\d+$/, '') !== b.id.replace(/-\d+$/, '')) continue;
+      const cross = a.dirX * b.dirZ - a.dirZ * b.dirX;
+      const dot = a.dirX * b.dirX + a.dirZ * b.dirZ;
+      const turn = Math.min(Math.abs(Math.atan2(cross, dot)), 1.9);
+      const full = a.halfWidth + a.kerbWidth + a.sidewalkWidth;
+      const extension = Math.min(full * Math.tan(turn / 2), full * 2.5);
+      miterEnd[a.index] = Math.max(miterEnd[a.index] ?? 0, extension);
+      miterStart[b.index] = Math.max(miterStart[b.index] ?? 0, extension);
+    }
+
     for (const edge of this.edges) {
       const yRoad = this.roadY + (edge.index % 5) * 0.00022;
       const yPave = paveBaseY + (edge.index % 7) * 0.00006;
@@ -692,21 +730,23 @@ export class Track {
       const elevation =
         edge.name === LAKE_ROAD_NAME ? (x: number, z: number): number => this.lakeElevationAt(x, z) : undefined;
       const elevAt = elevation ?? (() => 0);
+      const stripFrom = -(miterStart[edge.index] ?? 0);
+      const stripTo = edge.length + (miterEnd[edge.index] ?? 0);
 
       // Pavement slab under everything on this street.
-      addEdgeStrip(pavementPositions, pavementColors, pavementUvs, edge, 0, edge.length, -full, full, yPave, COLOR_SIDEWALK, elevation);
+      addEdgeStrip(pavementPositions, pavementColors, pavementUvs, edge, stripFrom, stripTo, -full, full, yPave, COLOR_SIDEWALK, elevation);
       // Kerb strips.
       for (const side of [-1, 1] as const) {
         const a = side * edge.halfWidth;
         const b = side * full;
-        addEdgeStrip(pavementPositions, pavementColors, pavementUvs, edge, 0, edge.length, Math.min(a, b), Math.max(a, b), yPave + 0.0003, COLOR_KERB, elevation);
+        addEdgeStrip(pavementPositions, pavementColors, pavementUvs, edge, stripFrom, stripTo, Math.min(a, b), Math.max(a, b), yPave + 0.0003, COLOR_KERB, elevation);
       }
       // Asphalt bands.
       for (let band = 0; band < roadBands.length - 1; band++) {
         const a = roadBands[band]![0] * edge.halfWidth;
         const b = roadBands[band + 1]![0] * edge.halfWidth;
         const color = roadBands[band]![1];
-        addEdgeStrip(roadPositions, roadColors, roadUvs, edge, 0, edge.length, Math.min(a, b), Math.max(a, b), yRoad, color, elevation);
+        addEdgeStrip(roadPositions, roadColors, roadUvs, edge, stripFrom, stripTo, Math.min(a, b), Math.max(a, b), yRoad, color, elevation);
       }
       // Centre dashes (skip very short connector segments and ends near junctions).
       if (edge.length > 14) {
@@ -775,90 +815,6 @@ export class Track {
           pushVerticalQuad(boundaryPositions, boundaryColors, iax, iaz, ibx, ibz, baseI0, baseI1, topI0, topI1, COLOR_BOUNDARY);
         }
       }
-    }
-
-    // Fill rounded joins at shared vertices of each traced road so widened
-    // strips never expose wedge-shaped holes on bends.
-    const pushFan = (
-      positions: number[],
-      colors: number[],
-      uvs: number[],
-      cx: number,
-      cz: number,
-      cy: number,
-      radius: number,
-      color: Color,
-      elevation?: (x: number, z: number) => number,
-    ): void => {
-      const segments = 20;
-      for (let i = 0; i < segments; i++) {
-        const a0 = (i / segments) * Math.PI * 2;
-        const a1 = ((i + 1) / segments) * Math.PI * 2;
-        const x0 = cx + Math.cos(a0) * radius;
-        const z0 = cz + Math.sin(a0) * radius;
-        const x1 = cx + Math.cos(a1) * radius;
-        const z1 = cz + Math.sin(a1) * radius;
-        const y0 = cy + (elevation ? elevation(x0, z0) : 0);
-        const y1 = cy + (elevation ? elevation(x1, z1) : 0);
-        const e = elevation ? elevation(cx, cz) : 0;
-        positions.push(cx, cy + e, cz, x1, y1, z1, x0, y0, z0);
-        for (let k = 0; k < 3; k++) colors.push(color.r, color.g, color.b);
-        uvs.push(cx / 5, cz / 5, x1 / 5, z1 / 5, x0 / 5, z0 / 5);
-      }
-    };
-    const pushRing = (
-      positions: number[],
-      colors: number[],
-      uvs: number[],
-      cx: number,
-      cz: number,
-      cy: number,
-      inner: number,
-      outer: number,
-      color: Color,
-      elevation?: (x: number, z: number) => number,
-    ): void => {
-      const segments = 20;
-      for (let i = 0; i < segments; i++) {
-        const a0 = (i / segments) * Math.PI * 2;
-        const a1 = ((i + 1) / segments) * Math.PI * 2;
-        const ix0 = cx + Math.cos(a0) * inner;
-        const iz0 = cz + Math.sin(a0) * inner;
-        const ox0 = cx + Math.cos(a0) * outer;
-        const oz0 = cz + Math.sin(a0) * outer;
-        const ix1 = cx + Math.cos(a1) * inner;
-        const iz1 = cz + Math.sin(a1) * inner;
-        const ox1 = cx + Math.cos(a1) * outer;
-        const oz1 = cz + Math.sin(a1) * outer;
-        const e = (x: number, z: number): number => (elevation ? elevation(x, z) : 0);
-        positions.push(
-          ix0, cy + e(ix0, iz0), iz0,
-          ix1, cy + e(ix1, iz1), iz1,
-          ox1, cy + e(ox1, oz1), oz1,
-          ix0, cy + e(ix0, iz0), iz0,
-          ox1, cy + e(ox1, oz1), oz1,
-          ox0, cy + e(ox0, oz0), oz0,
-        );
-        for (let k = 0; k < 6; k++) colors.push(color.r, color.g, color.b);
-        uvs.push(
-          ix0 / 5, iz0 / 5, ix1 / 5, iz1 / 5, ox1 / 5, oz1 / 5,
-          ix0 / 5, iz0 / 5, ox1 / 5, oz1 / 5, ox0 / 5, oz0 / 5,
-        );
-      }
-    };
-    for (let i = 0; i < this.edges.length - 1; i++) {
-      const a = this.edges[i]!;
-      const b = this.edges[i + 1]!;
-      if (Math.hypot(a.bx - b.ax, a.bz - b.az) > 0.01) continue;
-      if (a.id.replace(/-\d+$/, '') !== b.id.replace(/-\d+$/, '')) continue;
-      const full = a.halfWidth + a.kerbWidth + a.sidewalkWidth;
-      const lake = a.name === LAKE_ROAD_NAME;
-      const elevation = lake ? (x: number, z: number): number => this.lakeElevationAt(x, z) : undefined;
-      const yPave = paveBaseY + Math.min(a.index % 7, b.index % 7) * 0.00006 - 0.0004;
-      const yRoad = this.roadY + Math.min(a.index % 5, b.index % 5) * 0.00022 - 0.0004;
-      pushFan(pavementPositions, pavementColors, pavementUvs, a.bx, a.bz, yPave, full, COLOR_SIDEWALK, elevation);
-      pushRing(pavementPositions, pavementColors, pavementUvs, a.bx, a.bz, yPave + 0.0003, a.halfWidth, full, COLOR_KERB, elevation);
-      pushFan(roadPositions, roadColors, roadUvs, a.bx, a.bz, yRoad, a.halfWidth, COLOR_ASPHALT_MID, elevation);
     }
 
     // ---- Roundabout rings, islands and markings ----------------------------
