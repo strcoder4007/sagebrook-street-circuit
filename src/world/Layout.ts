@@ -8,6 +8,8 @@
 
 /** Global linear scale of the city layout (0.6 = 40% smaller, same aspect ratio). */
 export const LAYOUT_SCALE = 0.6;
+/** Roads, kerbs and footpaths are 50% wider than the base layout scale. */
+export const ROAD_WIDTH_FACTOR = 1.5;
 export const MAP_SCALE = 0.561 * LAYOUT_SCALE;
 export const MAP_CENTER_X = 1248;
 export const MAP_CENTER_Y = 725;
@@ -79,9 +81,9 @@ interface RoadStyle {
 }
 
 const scaledStyle = (halfWidth: number, kerbWidth: number, sidewalkWidth: number): RoadStyle => ({
-  halfWidth: halfWidth * LAYOUT_SCALE,
-  kerbWidth: kerbWidth * LAYOUT_SCALE,
-  sidewalkWidth: sidewalkWidth * LAYOUT_SCALE,
+  halfWidth: halfWidth * LAYOUT_SCALE * ROAD_WIDTH_FACTOR,
+  kerbWidth: kerbWidth * LAYOUT_SCALE * ROAD_WIDTH_FACTOR,
+  sidewalkWidth: sidewalkWidth * LAYOUT_SCALE * ROAD_WIDTH_FACTOR,
 });
 const LOCAL: RoadStyle = scaledStyle(4.9, 0.2, 1.4);
 const ARTERIAL: RoadStyle = scaledStyle(5.2, 0.22, 2.0);
@@ -382,9 +384,9 @@ export const ROUNDABOUTS: readonly RoundaboutDef[] = [
     x: swX(713),
     z: swZ(277),
     radius: 20 * SW_SCALE,
-    halfWidth: 3.5 * LAYOUT_SCALE,
-    kerbWidth: 0.22 * LAYOUT_SCALE,
-    sidewalkWidth: 1.4 * LAYOUT_SCALE,
+    halfWidth: 3.5 * LAYOUT_SCALE * ROAD_WIDTH_FACTOR,
+    kerbWidth: 0.22 * LAYOUT_SCALE * ROAD_WIDTH_FACTOR,
+    sidewalkWidth: 1.4 * LAYOUT_SCALE * ROAD_WIDTH_FACTOR,
   },
 ];
 
@@ -497,6 +499,9 @@ export interface ParkDef {
   shaded: boolean;
 }
 
+/** Inset keeps lawns, fences and signs clear of the widened road pavements. */
+const PARK_INSET = 2.2;
+
 export const PARKS: readonly ParkDef[] = PARK_TRACES.map((p) => {
   const fx = p.space === 'sw' ? swX : mapX;
   const fz = p.space === 'sw' ? swZ : mapZ;
@@ -504,10 +509,10 @@ export const PARKS: readonly ParkDef[] = PARK_TRACES.map((p) => {
     id: p.id,
     name: p.name,
     sub: p.sub,
-    minX: fx(p.rect[0]),
-    maxX: fx(p.rect[1]),
-    minZ: fz(p.rect[2]),
-    maxZ: fz(p.rect[3]),
+    minX: fx(p.rect[0]) + PARK_INSET,
+    maxX: fx(p.rect[1]) - PARK_INSET,
+    minZ: fz(p.rect[2]) + PARK_INSET,
+    maxZ: fz(p.rect[3]) - PARK_INSET,
     cx: fx(p.cx),
     cz: fz(p.cz),
     shaded: Boolean(p.shaded),
@@ -675,7 +680,7 @@ export const LANDMARKS: readonly LandmarkDef[] = [
     name: 'Bharat Mata Mandir',
     sub: 'Sahara Estate, Gorakhpur',
     x: swX(660),
-    z: swZ(224.5),
+    z: swZ(194),
     width: 26 * LAYOUT_SCALE,
     depth: 22 * LAYOUT_SCALE,
     signWidth: 12 * LAYOUT_SCALE,

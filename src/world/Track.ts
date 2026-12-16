@@ -777,6 +777,90 @@ export class Track {
       }
     }
 
+    // Fill rounded joins at shared vertices of each traced road so widened
+    // strips never expose wedge-shaped holes on bends.
+    const pushFan = (
+      positions: number[],
+      colors: number[],
+      uvs: number[],
+      cx: number,
+      cz: number,
+      cy: number,
+      radius: number,
+      color: Color,
+      elevation?: (x: number, z: number) => number,
+    ): void => {
+      const segments = 20;
+      for (let i = 0; i < segments; i++) {
+        const a0 = (i / segments) * Math.PI * 2;
+        const a1 = ((i + 1) / segments) * Math.PI * 2;
+        const x0 = cx + Math.cos(a0) * radius;
+        const z0 = cz + Math.sin(a0) * radius;
+        const x1 = cx + Math.cos(a1) * radius;
+        const z1 = cz + Math.sin(a1) * radius;
+        const y0 = cy + (elevation ? elevation(x0, z0) : 0);
+        const y1 = cy + (elevation ? elevation(x1, z1) : 0);
+        const e = elevation ? elevation(cx, cz) : 0;
+        positions.push(cx, cy + e, cz, x1, y1, z1, x0, y0, z0);
+        for (let k = 0; k < 3; k++) colors.push(color.r, color.g, color.b);
+        uvs.push(cx / 5, cz / 5, x1 / 5, z1 / 5, x0 / 5, z0 / 5);
+      }
+    };
+    const pushRing = (
+      positions: number[],
+      colors: number[],
+      uvs: number[],
+      cx: number,
+      cz: number,
+      cy: number,
+      inner: number,
+      outer: number,
+      color: Color,
+      elevation?: (x: number, z: number) => number,
+    ): void => {
+      const segments = 20;
+      for (let i = 0; i < segments; i++) {
+        const a0 = (i / segments) * Math.PI * 2;
+        const a1 = ((i + 1) / segments) * Math.PI * 2;
+        const ix0 = cx + Math.cos(a0) * inner;
+        const iz0 = cz + Math.sin(a0) * inner;
+        const ox0 = cx + Math.cos(a0) * outer;
+        const oz0 = cz + Math.sin(a0) * outer;
+        const ix1 = cx + Math.cos(a1) * inner;
+        const iz1 = cz + Math.sin(a1) * inner;
+        const ox1 = cx + Math.cos(a1) * outer;
+        const oz1 = cz + Math.sin(a1) * outer;
+        const e = (x: number, z: number): number => (elevation ? elevation(x, z) : 0);
+        positions.push(
+          ix0, cy + e(ix0, iz0), iz0,
+          ix1, cy + e(ix1, iz1), iz1,
+          ox1, cy + e(ox1, oz1), oz1,
+          ix0, cy + e(ix0, iz0), iz0,
+          ox1, cy + e(ox1, oz1), oz1,
+          ox0, cy + e(ox0, oz0), oz0,
+        );
+        for (let k = 0; k < 6; k++) colors.push(color.r, color.g, color.b);
+        uvs.push(
+          ix0 / 5, iz0 / 5, ix1 / 5, iz1 / 5, ox1 / 5, oz1 / 5,
+          ix0 / 5, iz0 / 5, ox1 / 5, oz1 / 5, ox0 / 5, oz0 / 5,
+        );
+      }
+    };
+    for (let i = 0; i < this.edges.length - 1; i++) {
+      const a = this.edges[i]!;
+      const b = this.edges[i + 1]!;
+      if (Math.hypot(a.bx - b.ax, a.bz - b.az) > 0.01) continue;
+      if (a.id.replace(/-\d+$/, '') !== b.id.replace(/-\d+$/, '')) continue;
+      const full = a.halfWidth + a.kerbWidth + a.sidewalkWidth;
+      const lake = a.name === LAKE_ROAD_NAME;
+      const elevation = lake ? (x: number, z: number): number => this.lakeElevationAt(x, z) : undefined;
+      const yPave = paveBaseY + Math.min(a.index % 7, b.index % 7) * 0.00006 - 0.0004;
+      const yRoad = this.roadY + Math.min(a.index % 5, b.index % 5) * 0.00022 - 0.0004;
+      pushFan(pavementPositions, pavementColors, pavementUvs, a.bx, a.bz, yPave, full, COLOR_SIDEWALK, elevation);
+      pushRing(pavementPositions, pavementColors, pavementUvs, a.bx, a.bz, yPave + 0.0003, a.halfWidth, full, COLOR_KERB, elevation);
+      pushFan(roadPositions, roadColors, roadUvs, a.bx, a.bz, yRoad, a.halfWidth, COLOR_ASPHALT_MID, elevation);
+    }
+
     // ---- Roundabout rings, islands and markings ----------------------------
     const ringPositions: number[] = [];
     const ringColors: number[] = [];
