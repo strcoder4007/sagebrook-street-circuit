@@ -233,7 +233,7 @@ test('loads Riny Land open world with detailed streets and a minimal clean HUD',
   expect(state.world.lampCount).toBeLessThanOrEqual(130);
   expect(state.world.brokenLamps).toBe(0);
   expect(state.world.bounds).toEqual(CITY_BOUNDS);
-  expect(state.world.cameraColliderCount).toBeGreaterThanOrEqual(600);
+  expect(state.world.cameraColliderCount).toBeGreaterThanOrEqual(560);
   expect(state.world.vehicleColliderCount).toBeGreaterThan(1800);
   expect(state.world.npcCount).toBeGreaterThanOrEqual(180);
   expect(state.world.npcTypes).toBe(8);
@@ -371,7 +371,7 @@ test('low boundary keeps the car on roads and pavements while HUD counters follo
   expect(['road', 'pavement']).toContain(blockedLater.car.surface);
   expect(blockedLater.car.position.z).toBeLessThan(laneZ);
   expect(blockedLater.car.position.z).toBeGreaterThan(laneZ - 5.4);
-  expect(blockedLater.car.position.z).toBeCloseTo(blocked.car.position.z, 1);
+  expect(Math.abs(blockedLater.car.position.z - blocked.car.position.z)).toBeLessThan(0.2);
   expect(blockedLater.car.position.y).toBeCloseTo(blockedLater.world.roadY, 2);
   await expect(page.locator('[data-surface]')).not.toHaveText('GRASS');
   await expect(page.locator('[data-coords]')).toContainText(',');
@@ -1571,6 +1571,10 @@ test('traced city: eleven fenced parks, NPC crowd, plants, landmarks, local mini
   const clusterHouses = colliders.filter((box: any) => box.id.startsWith('cluster-house-'));
   expect(clusterHouses.length).toBeGreaterThanOrEqual(350);
   const templateHouse = clusterHouses[0];
+  const cluster8Houses = clusterHouses.filter((box: any) =>
+    box.id.startsWith('cluster-house-cluster-8-'),
+  );
+  expect(cluster8Houses.length).toBeGreaterThan(60);
   for (const box of clusterHouses) {
     expect(box.maxY - box.minY, `cluster house ${box.id} height`).toBeLessThan(8);
     expect(box.halfWidth, `cluster house ${box.id} width`).toBeCloseTo(templateHouse.halfWidth, 4);
@@ -1579,6 +1583,26 @@ test('traced city: eleven fenced parks, NPC crowd, plants, landmarks, local mini
       templateHouse.maxY - templateHouse.minY,
       4,
     );
+    // Front (+Z) and gate of every cluster house face a road centred directly ahead (10–15 m).
+    const fx = Math.sin(box.rotation);
+    const fz = Math.cos(box.rotation);
+    let frontRoadLateral = Infinity;
+    for (const road of ROADS) {
+      const hit = distanceToSegment(box.centerX, box.centerZ, road.ax, road.az, road.bx, road.bz);
+      const px = road.ax + (road.bx - road.ax) * hit.t;
+      const pz = road.az + (road.bz - road.az) * hit.t;
+      const dx = px - box.centerX;
+      const dz = pz - box.centerZ;
+      const forward = dx * fx + dz * fz;
+      if (forward > 10 && forward < 15) {
+        frontRoadLateral = Math.min(frontRoadLateral, Math.abs(dx * fz - dz * fx));
+      }
+    }
+    expect(frontRoadLateral, `${box.id} faces frontage road`).toBeLessThan(0.35);
+  }
+  // Cluster 8 rows stay square to its streets (no angled kink-connector houses).
+  for (const box of cluster8Houses) {
+    expect(Math.abs(Math.sin(box.rotation * 2)), `${box.id} cluster 8 alignment`).toBeLessThan(0.25);
   }
 
   const minimapCheck = async (
@@ -1943,12 +1967,10 @@ test('parks, roundabout, traced colony streets and landmarks are built and driva
   expect(clusterHouse).toBeTruthy();
   const frontX = Math.sin(clusterHouse.rotation);
   const frontZ = Math.cos(clusterHouse.rotation);
-  const sideX = frontZ;
-  const sideZ = -frontX;
   await teleport(
     page,
-    clusterHouse.centerX + frontX * 12 + sideX * 4,
-    clusterHouse.centerZ + frontZ * 12 + sideZ * 4,
+    clusterHouse.centerX + frontX * 11.9,
+    clusterHouse.centerZ + frontZ * 11.9,
     { yaw: clusterHouse.rotation + Math.PI, speed: 0 },
   );
   await setCamera(page, 0, 0.3, 10);

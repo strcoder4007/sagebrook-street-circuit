@@ -873,7 +873,7 @@ export class CityDistrict {
     }
   }
 
-  /** Rows of identical one-storey cluster houses lining every road, fronts facing the street. */
+  /** Rows of identical one-storey cluster houses on private walled lawn plots facing every road. */
   private buildClusterInfill(): void {
     const kit = this.kit;
     const baseY = this.track.groundY;
@@ -884,77 +884,246 @@ export class CityDistrict {
     const iron = kit.material(0x2a2f33, 0.6, 0.3);
     const door = kit.material(0x4a3628, 0.85);
     const paving = kit.material(0xa87f5f, 0.9);
+    const lawn = kit.material(0x6fa45c, 0.96);
+    const boundary = kit.material(0xcfc5b0, 0.92);
     const width = 5.2;
     const depth = 13.5;
     const halfW = width / 2;
     const halfD = depth / 2;
-    const gardenSideGap = 1.0;
-    const frontGarden = 1.5;
-    const gardenClearance = 0.8;
+    const sideLawn = 1.0;
+    const frontLawn = 1.25;
+    const rearLawn = 0.9;
+    const plotW = width + sideLawn * 2;
+    const plotD = depth + frontLawn + rearLawn;
+    const plotGap = 0.45;
+    const pitch = plotW + plotGap;
+    const frontSetback = 0.28;
+    const plotFrontZ = halfD + frontLawn;
+    const plotRearZ = -halfD - rearLawn;
+    const plotCz = (plotFrontZ + plotRearZ) / 2;
+    const wallH = 0.68;
+    const wallT = 0.16;
+    const gateHalf = 0.62;
+    const postSize = 0.22;
     const bodyH = 3.35;
-    const step = width + gardenSideGap;
+    const traces = new Map<
+      string,
+      {
+        minX: number;
+        maxX: number;
+        minZ: number;
+        maxZ: number;
+        length: number;
+        segs: Array<{
+          ax: number;
+          az: number;
+          dirX: number;
+          dirZ: number;
+          len: number;
+          start: number;
+          full: number;
+        }>;
+      }
+    >();
+    for (const road of ROADS) {
+      const key = road.id.replace(/-\d+$/, '');
+      let trace = traces.get(key);
+      if (!trace) {
+        trace = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity, length: 0, segs: [] };
+        traces.set(key, trace);
+      }
+      const len = Math.hypot(road.bx - road.ax, road.bz - road.az);
+      if (len < 1e-4) continue;
+      trace.segs.push({
+        ax: road.ax,
+        az: road.az,
+        dirX: (road.bx - road.ax) / len,
+        dirZ: (road.bz - road.az) / len,
+        len,
+        start: trace.length,
+        full: road.halfWidth + road.kerbWidth + road.sidewalkWidth,
+      });
+      trace.length += len;
+      trace.minX = Math.min(trace.minX, road.ax, road.bx);
+      trace.maxX = Math.max(trace.maxX, road.ax, road.bx);
+      trace.minZ = Math.min(trace.minZ, road.az, road.bz);
+      trace.maxZ = Math.max(trace.maxZ, road.az, road.bz);
+    }
+    const placedPlots: Array<{ x: number; z: number; c: number; s: number }> = [];
+    const plotHw = plotW / 2;
+    const plotHd = plotD / 2;
+    const plotOverlaps = (x: number, z: number, c: number, s: number): boolean => {
+      const axes1: ReadonlyArray<readonly [number, number]> = [
+        [c, -s],
+        [s, c],
+      ];
+      for (const plot of placedPlots) {
+        const dx = plot.x - x;
+        const dz = plot.z - z;
+        const axes2: ReadonlyArray<readonly [number, number]> = [
+          [plot.c, -plot.s],
+          [plot.s, plot.c],
+        ];
+        let separated = false;
+        for (const [ax, az] of [axes1[0]!, axes1[1]!, axes2[0]!, axes2[1]!]) {
+          const dist = Math.abs(dx * ax + dz * az);
+          const r1 =
+            (plotHw + 0.12) * Math.abs(ax * axes1[0]![0] + az * axes1[0]![1]) +
+            (plotHd + 0.12) * Math.abs(ax * axes1[1]![0] + az * axes1[1]![1]);
+          const r2 =
+            plotHw * Math.abs(ax * axes2[0]![0] + az * axes2[0]![1]) +
+            plotHd * Math.abs(ax * axes2[1]![0] + az * axes2[1]![1]);
+          if (dist >= r1 + r2) {
+            separated = true;
+            break;
+          }
+        }
+        if (!separated) return true;
+      }
+      return false;
+    };
     let serial = 0;
     for (const cluster of CLUSTERS) {
       let placed = 0;
-      for (const road of ROADS) {
+      for (const trace of traces.values()) {
         if (placed >= 150) break;
         if (
-          Math.max(road.ax, road.bx) < cluster.minX - 24 ||
-          Math.min(road.ax, road.bx) > cluster.maxX + 24 ||
-          Math.max(road.az, road.bz) < cluster.minZ - 24 ||
-          Math.min(road.az, road.bz) > cluster.maxZ + 24
+          trace.maxX < cluster.minX - 24 ||
+          trace.minX > cluster.maxX + 24 ||
+          trace.maxZ < cluster.minZ - 24 ||
+          trace.minZ > cluster.maxZ + 24
         ) {
           continue;
         }
-        const len = Math.hypot(road.bx - road.ax, road.bz - road.az);
-        if (len < 1e-4) continue;
-        const dirX = (road.bx - road.ax) / len;
-        const dirZ = (road.bz - road.az) / len;
-        const full = road.halfWidth + road.kerbWidth + road.sidewalkWidth;
-        const targetDist = full + halfD + frontGarden;
-        const count = Math.floor((len - width - 1.2) / step) + 1;
-        if (count < 1) continue;
-        const first = len / 2 - ((count - 1) * step) / 2;
-        for (let i = 0; i < count && placed < 150; i++) {
-          const along = first + i * step;
-          const px = road.ax + dirX * along;
-          const pz = road.az + dirZ * along;
-          for (const side of [-1, 1] as const) {
-            if (placed >= 150) break;
-            // Houses sit on both sides of the street, front facing the road.
-            const outX = -dirZ * side;
-            const outZ = dirX * side;
-            const cx = px + outX * targetDist;
-            const cz = pz + outZ * targetDist;
-            if (clusterAt(cx, cz) !== cluster) continue;
-            const frontX = -outX;
-            const frontZ = -outZ;
-            const yaw = Math.atan2(frontX, frontZ);
-            const c = Math.cos(yaw);
-            const sn = Math.sin(yaw);
-            const ex = Math.abs(c) * halfW + Math.abs(sn) * halfD;
-            const ez = Math.abs(sn) * halfW + Math.abs(c) * halfD;
+        const segs = trace.segs;
+        const segAngle = (q: (typeof segs)[number]): number => Math.atan2(q.dirZ, q.dirX);
+        const turnBetween = (a: (typeof segs)[number], b: (typeof segs)[number]): number => {
+          const d = segAngle(b) - segAngle(a);
+          return Math.abs(Math.atan2(Math.sin(d), Math.cos(d)));
+        };
+        // Straight runs keep houses square to their frontage and skip tiny bend connectors.
+        const runs: Array<{ i0: number; i1: number; start: number; length: number }> = [];
+        for (let i = 0; i < segs.length; ) {
+          let j = i;
+          while (j + 1 < segs.length && turnBetween(segs[j]!, segs[j + 1]!) <= 0.21) j += 1;
+          const start = segs[i]!.start;
+          const length = segs[j]!.start + segs[j]!.len - start;
+          const prevTurn = i > 0 ? turnBetween(segs[i - 1]!, segs[i]!) : 0;
+          const nextTurn = j + 1 < segs.length ? turnBetween(segs[j]!, segs[j + 1]!) : 0;
+          const cornerConnector = Math.max(prevTurn, nextTurn) > 0.35 && length < plotW * 2;
+          if (length >= plotW + 0.9 && !cornerConnector) runs.push({ i0: i, i1: j, start, length });
+          i = j + 1;
+        }
+        for (const run of runs) {
+          if (placed >= 150) break;
+          const usable = run.length - (plotW + 0.7);
+          const count = Math.floor(usable / pitch) + 1;
+          const first = run.start + (run.length - (count - 1) * pitch) / 2;
+          for (let i = 0; i < count && placed < 150; i++) {
+            const s = first + i * pitch;
+            let seg = segs[run.i0]!;
+            for (let k = run.i0; k <= run.i1; k++) {
+              const q = segs[k]!;
+              if (s >= q.start && s <= q.start + q.len) {
+                seg = q;
+                break;
+              }
+            }
+            const along = s - seg.start;
+            const px = seg.ax + seg.dirX * along;
+            const pz = seg.az + seg.dirZ * along;
+            for (const side of [-1, 1] as const) {
+              if (placed >= 150) break;
+              // House sits perpendicular to the road, front (+Z) and gate facing the street.
+              const outX = -seg.dirZ * side;
+              const outZ = seg.dirX * side;
+              const frontX = -outX;
+              const frontZ = -outZ;
+              const yaw = Math.atan2(frontX, frontZ);
+              const c = Math.cos(yaw);
+              const sn = Math.sin(yaw);
+              const targetDist = seg.full + halfD + frontSetback + frontLawn;
+              const cx = px + outX * targetDist;
+              const cz = pz + outZ * targetDist;
+              const plotX = cx + frontX * (halfD + frontLawn - plotHd);
+              const plotZ = cz + frontZ * (halfD + frontLawn - plotHd);
+            const inCluster =
+              clusterAt(plotX + c * plotHw + sn * plotHd, plotZ - sn * plotHw + c * plotHd) === cluster &&
+              clusterAt(plotX - c * plotHw + sn * plotHd, plotZ + sn * plotHw + c * plotHd) === cluster &&
+              clusterAt(plotX + c * plotHw - sn * plotHd, plotZ - sn * plotHw - c * plotHd) === cluster &&
+              clusterAt(plotX - c * plotHw - sn * plotHd, plotZ + sn * plotHw - c * plotHd) === cluster;
+            if (!inCluster) continue;
+            const ex = Math.abs(c) * plotHw + Math.abs(sn) * plotHd;
+            const ez = Math.abs(sn) * plotHw + Math.abs(c) * plotHd;
             if (
-              cx - ex < CITY_BOUNDS.minX + 0.6 ||
-              cx + ex > CITY_BOUNDS.maxX - 0.6 ||
-              cz - ez < CITY_BOUNDS.minZ + 0.6 ||
-              cz + ez > CITY_BOUNDS.maxZ - 0.6
+              plotX - ex < CITY_BOUNDS.minX + 0.5 ||
+              plotX + ex > CITY_BOUNDS.maxX - 0.5 ||
+              plotZ - ez < CITY_BOUNDS.minZ + 0.5 ||
+              plotZ + ez > CITY_BOUNDS.maxZ - 0.5
             ) {
               continue;
             }
-            const cornersInCluster =
-              clusterAt(cx + c * halfW + sn * halfD, cz - sn * halfW + c * halfD) === cluster &&
-              clusterAt(cx - c * halfW + sn * halfD, cz + sn * halfW + c * halfD) === cluster &&
-              clusterAt(cx + c * halfW - sn * halfD, cz - sn * halfW - c * halfD) === cluster &&
-              clusterAt(cx - c * halfW - sn * halfD, cz + sn * halfW - c * halfD) === cluster;
-            if (!cornersInCluster) continue;
-            if (!this.footprintClear(cx, cz, halfW, halfD, 0.4, yaw)) continue;
-            if (this.overlapsCollider(cx, cz, halfW, halfD, gardenClearance, yaw)) continue;
+            if (plotOverlaps(plotX, plotZ, c, sn)) continue;
+            if (!this.footprintClear(plotX, plotZ, plotHw, plotHd, 0.05, yaw)) continue;
+            if (this.overlapsCollider(plotX, plotZ, plotHw, plotHd, 0.16, yaw)) continue;
             const g = new Group();
             g.name = `cluster-house-${cluster.id}-${serial}`;
             g.position.set(cx, baseY, cz);
             g.rotation.y = yaw;
             this.group.add(g);
+            // Private plot: lawn on all sides, low boundary wall, corner pillars and front gate.
+            kit.addBox(g, lawn, plotW, 0.08, plotD, 0, 0.02, plotCz);
+            for (const sx of [-1, 1]) {
+              kit.addBox(g, boundary, wallT, wallH, plotD, sx * plotHw, 0.4, plotCz);
+            }
+            kit.addBox(g, boundary, plotW, wallH, wallT, 0, 0.4, plotRearZ);
+            const frontWallLen = plotHw - gateHalf - postSize;
+            if (frontWallLen > 0.05) {
+              for (const sx of [-1, 1]) {
+                kit.addBox(
+                  g,
+                  boundary,
+                  frontWallLen,
+                  wallH,
+                  wallT,
+                  sx * (gateHalf + postSize + frontWallLen / 2),
+                  0.4,
+                  plotFrontZ,
+                );
+              }
+            }
+            for (const sx of [-1, 1]) {
+              for (const sz of [-1, 1]) {
+                kit.addBox(
+                  g,
+                  boundary,
+                  0.24,
+                  1.0,
+                  0.24,
+                  sx * plotHw,
+                  0.56,
+                  plotCz + sz * plotHd,
+                );
+              }
+            }
+            for (const sx of [-1, 1]) {
+              kit.addBox(
+                g,
+                trim,
+                postSize,
+                1.26,
+                postSize,
+                sx * (gateHalf + postSize / 2),
+                0.69,
+                plotFrontZ,
+              );
+            }
+            for (const gy of [0.32, 0.96]) {
+              kit.addBox(g, iron, gateHalf * 2, 0.065, 0.05, 0, gy, plotFrontZ);
+            }
+            for (const bx of [-0.48, -0.24, 0, 0.24, 0.48]) {
+              kit.addBox(g, iron, 0.05, 0.78, 0.05, bx, 0.58, plotFrontZ);
+            }
             // Identical front-facing house: plaster body, flat parapet roof, porch, grille windows.
             kit.addBox(g, wall, width, bodyH, depth, 0, bodyH / 2, 0);
             kit.addBox(g, trim, width + 0.14, 0.32, depth + 0.14, 0, 0.16, 0);
@@ -969,7 +1138,7 @@ export class CityDistrict {
             for (const sideZ of [-1, 1]) {
               kit.addBox(g, trim, 0.2, 2.7, 0.2, sideZ * 0.98, 1.35, depth / 2 + 0.5);
             }
-            kit.addBox(g, paving, 1.45, 0.06, frontGarden + 0.2, 0, 0.1, depth / 2 + frontGarden / 2);
+            kit.addBox(g, paving, 1.05, 0.04, frontLawn + 0.08, 0, 0.08, halfD + frontLawn / 2);
             for (const bx of [-width * 0.31, width * 0.31]) {
               kit.addBox(g, glass, 0.92, 1.25, 0.08, bx, 1.75, depth / 2 + 0.02);
               kit.addBox(g, trim, 1.18, 0.1, 0.14, bx, 1.06, depth / 2 + 0.04);
@@ -997,8 +1166,11 @@ export class CityDistrict {
               true,
               true,
             );
+            this.reservedBoxes.push({ x: plotX, z: plotZ, halfWidth: plotHw, halfDepth: plotHd, rotation: yaw });
+            placedPlots.push({ x: plotX, z: plotZ, c, s: sn });
             serial += 1;
             placed += 1;
+            }
           }
         }
       }
