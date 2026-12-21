@@ -51,8 +51,20 @@ test('traced city has a dense real-city street network and rectangular limits', 
   assert.equal(trace('sw-sahara-main').length, 0);
   const saharaWest = trace('sw-sahara-west');
   assert.ok(touches(saharaWest.at(-1)!.bx, saharaWest.at(-1)!.bz, 'sw-ramgarh'));
-  const southLane = trace('sw-h720');
-  assert.ok(touches(southLane[0]!.ax, southLane[0]!.az, 'sw-ramgarh'));
+  const clubParallel = trace('sw-sahara-west-parallel');
+  const rbForClub = ROUNDABOUTS[0]!;
+  const clubStart = clubParallel[0]!;
+  assert.ok(
+    Math.hypot(clubStart.ax - rbForClub.x, clubStart.az - rbForClub.z) <=
+      rbForClub.radius + rbForClub.halfWidth + clubStart.halfWidth,
+  );
+  assert.ok(touches(clubParallel.at(-1)!.bx, clubParallel.at(-1)!.bz, 'sw-ramgarh'));
+  const hotelRoad = trace('sw-sahara-hotel');
+  assert.ok(touches(hotelRoad[0]!.ax, hotelRoad[0]!.az, 'sw-sahara-west-parallel'));
+  assert.ok(touches(hotelRoad.at(-1)!.bx, hotelRoad.at(-1)!.bz, 'sw-v713-south'));
+  assert.equal(trace('sw-h720').length, 0);
+  assert.ok(trace('sw-v648').length > 0);
+  assert.ok(touches(trace('sw-v648').at(-1)!.bx, trace('sw-v648').at(-1)!.bz, 'sw-v713-south'));
   assert.equal(trace('sw-south-branch').length, 0);
   // Cluster 8 roads connect continuously through Lalji Park and down to the boulevard.
   assert.equal(touches(trace('west-spine-upper').at(-1)!.bx, trace('west-spine-upper').at(-1)!.bz, 'west-spine-lower'), true);

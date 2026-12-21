@@ -321,6 +321,18 @@ const SW_ROAD_TRACES: readonly SwRoadTrace[] = [
     points: [[698, 272], [675, 264], [645, 263], [620, 264], [600, 273], [582, 288], [568, 305], [552, 327], [530, 334], [510, 338], [498, 340]],
   },
   {
+    id: 'sw-sahara-west-parallel',
+    name: 'Sahara Estate Club Road',
+    // Parallel carriageway south of the existing Club Road, separated by a tree-planted median.
+    points: [[690, 298], [668.6, 301.5], [645, 301], [628.2, 301.1], [620.3, 305.1], [608.9, 314.9], [598.1, 328.2], [575.1, 357.2], [539.6, 370.8], [517, 375.3], [504.2, 377.5], [491, 380]],
+  },
+  {
+    id: 'sw-sahara-hotel',
+    name: 'Sahara Club Hotel Road',
+    // Connects the new Club Road lane down to the Sahara Club hotel, then east to Abandoned Road.
+    points: [[539.6, 370.8], [520, 430], [500, 520], [475, 620], [455, 730], [440, 850], [430, 960], [420, 1080], [405, 1190], [385, 1280], [360, 1350], [360, 1388], [382, 1402], [420, 1409], [470, 1417], [530, 1424], [600, 1426], [650, 1418], [672, 1400]],
+  },
+  {
     id: 'sw-ramgarh',
     name: 'Ramgarh Taal Road',
     points: [[553, 0], [550, 20], [546, 40], [543, 60], [539, 80], [536, 100], [528, 120], [524, 150], [520, 180], [518, 220], [515, 240], [511, 260], [508, 280], [504, 300], [502, 320], [498, 340], [495, 360], [491, 380], [489, 400], [486, 420], [480, 460], [472, 500], [463, 550], [454, 600], [444, 650], [434, 700], [423, 750], [409, 780], [404, 800], [398, 820], [393, 840], [387, 860], [381, 880], [376, 900], [370, 920], [365, 938], [338, 1028], [318, 1088], [303, 1138], [264, 1238], [229, 1338], [201, 1438], [175, 1538], [149, 1638], [124, 1738], [99, 1808]],
@@ -339,12 +351,20 @@ const SW_ROAD_TRACES: readonly SwRoadTrace[] = [
     name: 'Abandoned Road',
     points: [[713, 300], [712, 420], [711, 520], [712, 545], [718, 560], [728, 578], [738, 600], [748, 635], [749, 680], [742, 712], [730, 728], [710, 740], [690, 753], [682, 766], [682, 850], [682, 938], [677, 1000], [676, 1100], [675, 1200], [674, 1300], [672, 1400], [670, 1500], [667, 1600], [665, 1700], [664, 1770]],
   },
-  { id: 'sw-h720', name: 'Sahara South Lane', points: [[429.6, 720], [648, 720]] },
   { id: 'sw-v648', name: 'Sahara South Lane', points: [[648, 488], [648, 600], [648, 720], [643, 740], [650, 752], [670, 759], [682, 766]] },
   { id: 'sw-south-cross', name: 'Sahara South Cross Road', points: [[461, 1320], [560, 1319], [700, 1317], [850, 1315], [959, 1314]] },
   { id: 'sw-south-stub1', name: 'Lake View Club Lane', points: [[474, 1320], [470, 1370], [466, 1420], [462, 1463]] },
   { id: 'sw-south-stub2', name: 'Lake View Club Lane', points: [[484, 1320], [489, 1348], [499, 1376], [519, 1383], [559, 1383], [594, 1383]] },
 ];
+
+/** Tree-planted median centerline between the two Sahara Estate Club Road lanes (SW pixels). */
+const SAHARA_CLUB_MEDIAN_PX: readonly Pixel[] = [
+  [671.8, 282.75], [645, 282], [624.1, 282.55], [610.15, 289.05], [595.45, 301.45],
+  [583.05, 316.6], [563.55, 342.1], [534.8, 352.4], [513.5, 356.65], [501.1, 358.75],
+];
+export const SAHARA_CLUB_MEDIAN: readonly (readonly [number, number])[] = SAHARA_CLUB_MEDIAN_PX.map(
+  ([nx, ny]) => [swX(nx), swZ(ny)] as const,
+);
 
 /** Every straight road segment in the city (world coordinates). */
 export const ROADS: readonly StraightRoadDef[] = buildRoads();

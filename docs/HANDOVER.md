@@ -6,11 +6,11 @@
 | --- | --- |
 | Game | **Riny Land** — third-person open-world city driving; no racing, laps or rivals |
 | Stack | Three.js 0.187, TypeScript 7, Vite 8, Playwright (dev only) |
-| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name `riny-land` v0.34.0 |
-| Map | **Scaled traced real-city layout (831.36 × 967.2 m, 48% linear scale, same aspect; 20% smaller than the previous 0.6 layout)**: bounds x -495.36..336, z -398.4..568.8; west boundary is a north-south lake (`LAKE_SHORE`, water mesh, stone embankment + 56 `lake-bank-*` colliders) extending from the north-west map to the southern Sahara Estate map; 376 road segments (~9.71 km) across the main city, north-west extension and south-west/southern Sahara Estate extension, all 50% wider with wider footpaths (cluster interior asphalt halved to one lane); south-west lakeside duplicates consolidated into one raised Ramgarh Taal Road with clean side-road junctions; West Roundabout (5.386 m centreline radius, 2.52 m half-width); 10 fenced named parks (inset 2.2 m from traced bounds); 12 signposted landmarks incl. Bharat Mata Mandir set back behind a front garden; 8 numbered + 3 New Yaman clusters with overhead entrance arches and 363 identical narrow road-fronting one-storey houses on private walled lawn plots with gates and back-to-back cluster seams; 534 placed houses (142 main-map + 29 south-west/southern + 363 cluster houses), 85 five-storey blocks right of Malhar Park road; big central roundabout pole |
+| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name `riny-land` v0.35.0 |
+| Map | **Scaled traced real-city layout (831.36 × 967.2 m, 48% linear scale, same aspect; 20% smaller than the previous 0.6 layout)**: bounds x -495.36..336, z -398.4..568.8; west boundary is a north-south lake (`LAKE_SHORE`, water mesh, stone embankment + 56 `lake-bank-*` colliders) extending from the north-west map to the southern Sahara Estate map; 404 road segments (~10.08 km) across the main city, north-west extension and south-west/southern Sahara Estate extension, all 50% wider with wider footpaths (cluster interior asphalt halved to one lane); south-west lakeside duplicates consolidated into one raised Ramgarh Taal Road with clean side-road junctions; West Roundabout (5.386 m centreline radius, 2.52 m half-width); 10 fenced named parks (inset 2.2 m from traced bounds); 12 signposted landmarks incl. Bharat Mata Mandir set back behind a front garden; 8 numbered + 3 New Yaman clusters with overhead entrance arches and 363 identical narrow road-fronting one-storey houses on private walled lawn plots with gates and back-to-back cluster seams; 534 placed houses (142 main-map + 29 south-west/southern + 363 cluster houses), 85 five-storey blocks right of Malhar Park road; big central roundabout pole |
 | Nature | **900 trees** across 5 species, **420 flowering bushes**, **320 flower clusters** |
-| People | **8 NPC types**; 512-colour HSL palette; ~199 walkers in 16 instanced draw calls; car impacts throw pedestrians with speed-scaled impulse |
-| Lamps | **107 breakable cast-iron lamps** (90% reduced, 2 instanced draw calls); hit → collider removed, lamp topples |
+| People | **8 NPC types**; 512-colour HSL palette; ~206 walkers in 16 instanced draw calls; car impacts throw pedestrians with speed-scaled impulse |
+| Lamps | **111 breakable cast-iron lamps** (90% reduced, 2 instanced draw calls); hit → collider removed, lamp topples |
 | HUD | Minimal counters, 0–360 km/h speedometer, **rotating heading-up zoomed local minimap** (280 × 163 m window around the car), **borderless full-map modal on M/Esc**, PAUSED overlay |
 | Controls | Shift **or X** nitrous, M full map, Esc close map, **N** mute; R resets to spawn in front of Bharat Mata Mandir |
 | Build | `npm run build` passes (Vite advisory chunk-size warning only) |
@@ -18,7 +18,15 @@
 | Browser tests | `npm run test:e2e` — **18/18 passed** in Google Chrome, no console errors/warnings |
 | Screenshots | 49 verification PNGs in git-ignored `screenshots/` |
 
-## Latest pass — West Edge Road meets roundabout; Lalji Park Link removed (v0.34.0)
+## Latest pass — dual Sahara Estate Club Road, hotel road, south-lane connector removed (v0.35.0)
+
+- **Parallel Sahara Estate Club Road lane + tree median** — added `sw-sahara-west-parallel` emerging from the roundabout and running parallel to `sw-sahara-west` into `sw-ramgarh`, separated by the exported `SAHARA_CLUB_MEDIAN` grass divider (midpoints between the two lanes); `Streetscape` explicitly plants median trees there (5 conifer/blossom/plane trees placed, all 900 trees preserved).
+- **South-lane connector removed** — deleted the horizontal `sw-h720` road between the Club Road/lake side and vertical Sahara South Lane (`sw-v648` remains joined to Abandoned Road).
+- **Sahara Club Hotel Road added** — new `sw-sahara-hotel` trace ("Sahara Club Hotel Road") branches south from the new Club Road lane at `[539.6, 370.8]`, runs west of the cricket ground to the Sahara Club hotel (passing beside its frontage so the hotel stays facing the road), then turns east to meet Abandoned Road at `[672, 1400]`.
+- **Counts** — 404 road segments (~10.08 km, 42 unique names), 534 placed houses (142 main + 29 SW/southern + 363 cluster), 1,763 vehicle colliders, 543 camera colliders, 111 lamps, 206 NPCs, 900 trees, 420 bushes, 320 flowers, 80 draw calls, ~199k triangles; version **0.35.0**.
+- **Tests** — unit 13/13 (parallel Club lane connection, median/hotel road junctions, `sw-h720` absent, `sw-v648` still meeting Abandoned Road); Playwright 18/18 clean console on a fresh server; full-map screenshot inspected: dual Club Road with median, horizontal connector gone, hotel road linking to Abandoned Road.
+
+## Previous pass — West Edge Road meets roundabout; Lalji Park Link removed (v0.34.0)
 
 - **West Edge Road meets roundabout** — extended `west-spine-north` (West Edge Road) south from old px y1021 to the north rim of the West Roundabout at `[122, 1282]` (world endpoint on the roundabout centerline ring); the road is now continuous from the north arterial down to the roundabout.
 - **Lalji Park Link removed** — deleted the `west-spine-link` trace ("Lalji Park Link"); `lalji-bottom` still closes the Lalji Park loop onto `west-spine-lower` and `sw-colony-v988` continues straight south to the boulevard. Road network stays 376 segments (one removed, one added), 41 unique names, ~9.71 km.

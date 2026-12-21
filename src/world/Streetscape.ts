@@ -19,7 +19,7 @@ import { CONFIG } from '../config';
 import { makeBoxCollider } from '../physics/carCollision';
 import type { BoxCollider } from '../physics/CollisionWorld';
 import { mergeStaticGroup } from '../utils/StaticMerge';
-import { CITY_BOUNDS, GATEWAY, PARKS, inLake, insideCity, mapX, mapZ } from './Layout';
+import { CITY_BOUNDS, GATEWAY, PARKS, SAHARA_CLUB_MEDIAN, inLake, insideCity, mapX, mapZ } from './Layout';
 import type { Terrain } from './Terrain';
 import { createSurfaceInfo, type StreetEdge, type Track } from './Track';
 
@@ -402,6 +402,18 @@ export class Streetscape {
           if (accepted.length >= TREE_TARGET) break;
           tryPlaceGrass(x, z, 5.2);
         }
+      }
+    }
+
+    // Tree-planted divider along the median between the two Sahara Estate Club Road lanes.
+    for (let i = 0; i < SAHARA_CLUB_MEDIAN.length - 1; i++) {
+      const [ax, az] = SAHARA_CLUB_MEDIAN[i]!;
+      const [bx, bz] = SAHARA_CLUB_MEDIAN[i + 1]!;
+      const len = Math.hypot(bx - ax, bz - az);
+      for (let d = 2; d < len; d += 8) {
+        if (accepted.length >= TREE_TARGET) break;
+        const t = d / len;
+        tryPlaceGrass(ax + (bx - ax) * t, az + (bz - az) * t, 3.5);
       }
     }
 
