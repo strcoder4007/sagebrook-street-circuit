@@ -4,10 +4,11 @@ import {
   CanvasTexture,
   ConeGeometry,
   CylinderGeometry,
+  DoubleSide,
   Group,
   Mesh,
   MeshBasicMaterial,
-  MeshStandardMaterial,
+  MeshLambertMaterial,
   PlaneGeometry,
   BoxGeometry,
   SRGBColorSpace,
@@ -89,13 +90,13 @@ function createPrismGeometry(): BufferGeometry {
 class CityKit {
   readonly box = new BoxGeometry(1, 1, 1);
   readonly plane = new PlaneGeometry(1, 1);
-  readonly cylinder = new CylinderGeometry(1, 1, 1, 10);
-  readonly cone = new ConeGeometry(1, 1, 8);
+  readonly cylinder = new CylinderGeometry(1, 1, 1, 6, 1, true);
+  readonly cone = new ConeGeometry(1, 1, 5, 1, true);
   readonly prism = createPrismGeometry();
 
   readonly disposables: Array<{ dispose(): void }> = [];
   private readonly geometries: BufferGeometry[] = [this.box, this.plane, this.cylinder, this.cone, this.prism];
-  private readonly materials = new Map<string, MeshStandardMaterial>();
+  private readonly materials = new Map<string, MeshLambertMaterial>();
 
   sign(spec: SignSpec): MeshBasicMaterial {
     const texture = makeCanvasTexture(768, 160, (ctx, w, h) => {
@@ -127,11 +128,11 @@ class CityKit {
     return material;
   }
 
-  material(color: ColorRepresentation, roughness = 0.88, metalness = 0): MeshStandardMaterial {
-    const key = `${String(color)}:${roughness}:${metalness}`;
+  material(color: ColorRepresentation, _roughness = 0.88, _metalness = 0): MeshLambertMaterial {
+    const key = String(color);
     let mat = this.materials.get(key);
     if (!mat) {
-      mat = new MeshStandardMaterial({ color, roughness, metalness, flatShading: true });
+      mat = new MeshLambertMaterial({ color, flatShading: true });
       this.materials.set(key, mat);
     }
     return mat;
@@ -304,7 +305,7 @@ export class CityDistrict {
     this.buildLake();
     this.buildRoundaboutPlanters();
 
-    this.geometries.push(...mergeStaticGroup(this.group));
+    this.geometries.push(...mergeStaticGroup(this.group, this.kit.disposables));
   }
 
   dispose(): void {
@@ -883,10 +884,12 @@ export class CityDistrict {
     const roof = kit.material(0xb8b3a8, 0.9);
     const glass = kit.material(0x253c4b, 0.16, 0.25);
     const iron = kit.material(0x2a2f33, 0.6, 0.3);
+    iron.side = DoubleSide;
     const door = kit.material(0x4a3628, 0.85);
     const paving = kit.material(0xa87f5f, 0.9);
     const lawn = kit.material(0x6fa45c, 0.96);
     const boundary = kit.material(0xcfc5b0, 0.92);
+    boundary.side = DoubleSide;
     const width = 5.2;
     const depth = 13.5;
     const halfW = width / 2;
@@ -915,7 +918,6 @@ export class CityDistrict {
     addSeam(['durga-right', 'bahubali-left'], 'x', (-122.5 - 66.6) / 2);
     addSeam(['bahubali-right', 'cluster5-left'], 'x', (-6.5 + 48.0) / 2);
     const wallH = 0.68;
-    const wallT = 0.16;
     const gateHalf = 0.62;
     const postSize = 0.22;
     const bodyH = 3.35;
@@ -1108,37 +1110,22 @@ export class CityDistrict {
             g.rotation.y = yaw;
             this.group.add(g);
             // Private plot: lawn on all sides, low boundary wall, corner pillars and front gate.
-            kit.addBox(g, lawn, plotW, 0.08, plotD, 0, 0.02, plotCz);
+            kit.addPlane(g, lawn, plotW, plotD, 0, 0.06, plotCz, 0, -Math.PI / 2);
             for (const sx of [-1, 1]) {
-              kit.addBox(g, boundary, wallT, wallH, plotD, sx * plotHw, 0.4, plotCz);
+              kit.addPlane(g, boundary, plotD, wallH, sx * plotHw, 0.4, plotCz, Math.PI / 2);
             }
-            kit.addBox(g, boundary, plotW, wallH, wallT, 0, 0.4, plotRearZ);
+            kit.addPlane(g, boundary, plotW, wallH, 0, 0.4, plotRearZ);
             const frontWallLen = plotHw - gateHalf - postSize;
             if (frontWallLen > 0.05) {
               for (const sx of [-1, 1]) {
-                kit.addBox(
+                kit.addPlane(
                   g,
                   boundary,
                   frontWallLen,
                   wallH,
-                  wallT,
                   sx * (gateHalf + postSize + frontWallLen / 2),
                   0.4,
                   plotFrontZ,
-                );
-              }
-            }
-            for (const sx of [-1, 1]) {
-              for (const sz of [-1, 1]) {
-                kit.addBox(
-                  g,
-                  boundary,
-                  0.24,
-                  1.0,
-                  0.24,
-                  sx * plotHw,
-                  0.56,
-                  plotCz + sz * plotHd,
                 );
               }
             }
@@ -1154,41 +1141,23 @@ export class CityDistrict {
                 plotFrontZ,
               );
             }
-            for (const gy of [0.32, 0.96]) {
-              kit.addBox(g, iron, gateHalf * 2, 0.065, 0.05, 0, gy, plotFrontZ);
-            }
-            for (const bx of [-0.48, -0.24, 0, 0.24, 0.48]) {
-              kit.addBox(g, iron, 0.05, 0.78, 0.05, bx, 0.58, plotFrontZ);
-            }
+            kit.addPlane(g, iron, gateHalf * 2, 0.86, 0, 0.58, plotFrontZ);
             // Identical front-facing house: plaster body, flat parapet roof, porch, grille windows.
             kit.addBox(g, wall, width, bodyH, depth, 0, bodyH / 2, 0);
             kit.addBox(g, trim, width + 0.14, 0.32, depth + 0.14, 0, 0.16, 0);
-            kit.addBox(g, trim, width + 0.1, 0.14, depth + 0.1, 0, bodyH - 0.02, 0);
             kit.addBox(g, roof, width + 0.24, 0.18, depth + 0.24, 0, bodyH + 0.09, 0);
-            for (const sideY of [-1, 1]) {
-              kit.addBox(g, wall, width + 0.2, 0.32, 0.18, 0, bodyH + 0.34, sideY * (depth / 2 - 0.01));
-              kit.addBox(g, wall, 0.18, 0.32, depth + 0.2, sideY * (width / 2 - 0.01), bodyH + 0.34, 0);
-            }
-            kit.addBox(g, door, 1.0, 2.05, 0.09, 0, 1.025, depth / 2 + 0.03);
+            kit.addPlane(g, door, 1.0, 2.05, 0, 1.025, depth / 2 + 0.055);
             kit.addBox(g, trim, 2.5, 0.16, 0.9, 0, 2.82, depth / 2 + 0.3);
-            for (const sideZ of [-1, 1]) {
-              kit.addBox(g, trim, 0.2, 2.7, 0.2, sideZ * 0.98, 1.35, depth / 2 + 0.5);
-            }
-            kit.addBox(g, paving, 1.05, 0.04, frontLawn + 0.08, 0, 0.08, halfD + frontLawn / 2);
+            kit.addPlane(g, paving, 1.05, frontLawn + 0.08, 0, 0.1, halfD + frontLawn / 2, 0, -Math.PI / 2);
             for (const bx of [-width * 0.31, width * 0.31]) {
-              kit.addBox(g, glass, 0.92, 1.25, 0.08, bx, 1.75, depth / 2 + 0.02);
-              kit.addBox(g, trim, 1.18, 0.1, 0.14, bx, 1.06, depth / 2 + 0.04);
-              kit.addBox(g, trim, 1.18, 0.1, 0.14, bx, 2.42, depth / 2 + 0.04);
-              for (const sx of [-0.2, 0.2]) {
-                kit.addBox(g, iron, 0.05, 1.24, 0.05, bx + sx, 1.75, depth / 2 + 0.1);
-              }
+              kit.addPlane(g, glass, 0.92, 1.25, bx, 1.75, depth / 2 + 0.065);
             }
             for (const bx of [-width * 0.22, width * 0.22]) {
-              kit.addBox(g, glass, 0.85, 1.1, 0.08, bx, 1.8, -depth / 2 - 0.02);
+              kit.addPlane(g, glass, 0.85, 1.1, bx, 1.8, -depth / 2 - 0.065, Math.PI);
             }
-            for (const bz of [-depth * 0.32, 0, depth * 0.32]) {
-              kit.addBox(g, glass, 0.08, 1.1, 1.05, width / 2 + 0.02, 1.8, bz);
-              kit.addBox(g, glass, 0.08, 1.1, 1.05, -width / 2 - 0.02, 1.8, bz);
+            for (const bz of [-depth * 0.28, depth * 0.28]) {
+              kit.addPlane(g, glass, 1.05, 1.1, width / 2 + 0.065, 1.8, bz, Math.PI / 2);
+              kit.addPlane(g, glass, 1.05, 1.1, -width / 2 - 0.065, 1.8, bz, -Math.PI / 2);
             }
             this.addCollider(
               `cluster-house-${cluster.id}`,
@@ -1387,7 +1356,7 @@ export class CityDistrict {
     this.group.add(g);
     const deck = kit.material(0xd8d2c2, 0.92);
     const tile = kit.material(0x6aa7bd, 0.7);
-    const water = new MeshStandardMaterial({ color: 0x3b9bc4, roughness: 0.18, metalness: 0.1 });
+    const water = new MeshLambertMaterial({ color: 0x3b9bc4 });
     kit.disposables.push(water);
     const white = kit.material(0xf3f0e6, 0.85);
     const stone = kit.material(0xcfc6b2, 0.93);
@@ -1748,9 +1717,7 @@ export class CityDistrict {
     const creamWall = kit.material(0xe9dfc5, 0.93);
     const glass = kit.material(0x253c4b, 0.16, 0.25);
     const glassWarm = kit.material(0x516b70, 0.18, 0.2);
-    const iron = kit.material(0x2a2f33, 0.6, 0.3);
     const doorMat = kit.material(0x4a3628, 0.85);
-    const tankMat = kit.material(0x2c3135, 0.7, 0.1);
     const walkwayMat = kit.material(0xa87f5f, 0.9);
     const rightZoneX = mapX(1846);
 
@@ -1812,29 +1779,6 @@ export class CityDistrict {
       // Flat concrete roof with parapet, front terrace railing, stair bulkhead and water tank.
       const roofBase = bodyH;
       kit.addBox(g, roof, width + 0.24, 0.2, depth + 0.24, 0, roofBase + 0.1, 0);
-      const parH = 0.55;
-      const parT = 0.2;
-      for (const side of [-1, 1]) {
-        kit.addBox(g, wall, width + 0.2, parH, parT, 0, roofBase + 0.2 + parH / 2, side * (halfD - 0.02));
-        kit.addBox(g, trim, width + 0.28, 0.1, parT + 0.12, 0, roofBase + 0.2 + parH + 0.05, side * (halfD - 0.02));
-        kit.addBox(g, wall, parT, parH, depth + 0.2, side * (halfW - 0.02), roofBase + 0.2 + parH / 2, 0);
-        kit.addBox(g, trim, parT + 0.12, 0.1, depth + 0.28, side * (halfW - 0.02), roofBase + 0.2 + parH + 0.05, 0);
-      }
-      const railY = roofBase + 0.2 + parH + 0.1;
-      const railW = Math.max(1.4, width * 0.86);
-      kit.addBox(g, iron, railW, 0.07, 0.07, 0, railY + 0.55, halfD - 0.02);
-      kit.addBox(g, iron, railW, 0.06, 0.06, 0, railY + 0.28, halfD - 0.02);
-      for (let k = 0; k <= 4; k++) {
-        const px = -railW / 2 + (k * railW) / 4;
-        kit.addBox(g, iron, 0.06, 0.6, 0.06, px, railY + 0.3, halfD - 0.02);
-      }
-      const bulkW = Math.min(2.8, width * 0.3);
-      const bulkD = Math.min(2.4, depth * 0.35);
-      if (width > 4.2 && depth > 4.2) {
-        kit.addBox(g, wall, bulkW, 1.9, bulkD, -width * 0.18, roofBase + 0.2 + 0.95, -depth * 0.18);
-        kit.addBox(g, roof, bulkW + 0.22, 0.14, bulkD + 0.22, -width * 0.18, roofBase + 0.2 + 1.95, -depth * 0.18);
-        kit.addCylinder(g, tankMat, 0.55, 1.25, width * 0.22, roofBase + 0.2 + 0.63, -depth * 0.15);
-      }
 
       // Windows on all four sides with plaster sills/lintels and iron grilles on the front.
       const bays = Math.max(1, Math.floor(width / 3.8));
@@ -1849,33 +1793,25 @@ export class CityDistrict {
           const winW = Math.min(1.25, bayW * 0.52);
           if (width > 3.4) {
             const winMat = floor === 0 && b % 2 === 0 ? glassWarm : glass;
-            kit.addBox(g, winMat, winW, 1.3, 0.08, bx, wy, halfD + 0.02, 0, 0, 0, false);
-            kit.addBox(g, winMat, winW, 1.3, 0.08, bx, wy, -halfD - 0.02, 0, 0, 0, false);
-            // Front plaster frame, decorative grille bars; back simple frame.
-            kit.addBox(g, trim, winW + 0.34, 0.12, 0.16, bx, wy - 0.8, halfD + 0.04, 0, 0, 0, false);
-            kit.addBox(g, trim, winW + 0.34, 0.1, 0.16, bx, wy + 0.8, halfD + 0.04, 0, 0, 0, false);
-            for (const sx of [-0.24, 0.24]) {
-              kit.addBox(g, iron, 0.055, 1.28, 0.055, bx + sx * winW, wy, halfD + 0.1, 0, 0, 0, false);
-            }
-            kit.addBox(g, trim, winW + 0.3, 0.1, 0.14, bx, wy - 0.78, -halfD - 0.04, 0, 0, 0, false);
+            kit.addPlane(g, winMat, winW, 1.3, bx, wy, halfD + 0.065);
+            kit.addPlane(g, winMat, winW, 1.3, bx, wy, -halfD - 0.065, Math.PI);
           }
         }
         if (depth > 3.4) {
           for (let b = 0; b < sideBays; b++) {
             const bz = -depth / 2 + sideBayD * (b + 0.5);
             const winD = Math.min(1.25, sideBayD * 0.5);
-            kit.addBox(g, glass, 0.08, 1.3, winD, halfW + 0.02, wy, bz, 0, 0, 0, false);
-            kit.addBox(g, glass, 0.08, 1.3, winD, -halfW - 0.02, wy, bz, 0, 0, 0, false);
-            kit.addBox(g, trim, 0.14, 0.1, winD + 0.28, halfW + 0.02, wy - 0.78, bz, 0, 0, 0, false);
+            kit.addPlane(g, glass, winD, 1.3, halfW + 0.065, wy, bz, Math.PI / 2);
+            kit.addPlane(g, glass, winD, 1.3, -halfW - 0.065, wy, bz, -Math.PI / 2);
           }
         }
       }
       // Front door and side lights.
-      kit.addBox(g, doorMat, Math.min(1.05, width * 0.3), 2.05, 0.1, 0, 1.03, halfD + 0.03, 0, 0, 0, false);
+      kit.addPlane(g, doorMat, Math.min(1.05, width * 0.3), 2.05, 0, 1.03, halfD + 0.08);
       kit.addBox(g, trim, Math.min(1.4, width * 0.36), 0.14, 0.18, 0, 2.15, halfD + 0.05, 0, 0, 0, false);
       if (width > 6) {
-        kit.addBox(g, glass, 1.0, 1.2, 0.08, -width * 0.25, 1.75, halfD + 0.02, 0, 0, 0, false);
-        kit.addBox(g, glass, 1.0, 1.2, 0.08, width * 0.25, 1.75, halfD + 0.02, 0, 0, 0, false);
+        kit.addPlane(g, glass, 1.0, 1.2, -width * 0.25, 1.75, halfD + 0.065);
+        kit.addPlane(g, glass, 1.0, 1.2, width * 0.25, 1.75, halfD + 0.065);
       }
 
       // Indian house facade: projecting porch with pillars and a triangular pediment.
@@ -1894,13 +1830,6 @@ export class CityDistrict {
       const pedZ = halfD + (proj + 0.12) / 2;
       kit.addPrism(g, trim, porchW + 0.64, 0.88, proj + 0.24, 0, pedBase, pedZ);
       kit.addBox(g, trim, porchW + 0.66, 0.1, proj + 0.3, 0, pedBase + 0.84, pedZ);
-      if (floors >= 2 && canopyY < bodyH - 1) {
-        kit.addBox(g, iron, porchW, 0.06, 0.06, 0, canopyY + 0.98, halfD + proj + 0.14);
-        for (let k = 0; k <= 3; k++) {
-          const px = -porchW * 0.45 + (k * porchW * 0.9) / 3;
-          kit.addBox(g, iron, 0.055, 0.8, 0.055, px, canopyY + 0.58, halfD + proj + 0.14);
-        }
-      }
 
       this.addCollider(
         `${set.prefix}-${index}`,
@@ -1923,11 +1852,7 @@ export class CityDistrict {
     const kit = this.kit;
     const baseY = this.track.groundY;
     const shore = LAKE_SHORE;
-    const waterMat = new MeshStandardMaterial({
-      color: 0x53a4c4,
-      roughness: 0.2,
-      metalness: 0.12,
-    });
+    const waterMat = new MeshLambertMaterial({ color: 0x53a4c4 });
     kit.disposables.push(waterMat);
     const positions: number[] = [];
     const uvs: number[] = [];

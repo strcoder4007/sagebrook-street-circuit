@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Color, Mesh, MeshStandardMaterial } from 'three';
+import { BufferAttribute, BufferGeometry, Color, Mesh, MeshBasicMaterial } from 'three';
 import { CONFIG } from '../config.ts';
 import { CITY_BOUNDS } from './Layout.ts';
 import { clamp, lerp, smoothstep } from '../utils/MathUtils.ts';
@@ -64,7 +64,7 @@ function valueNoise(x: number, z: number): number {
  * rendering, player grounding and house placement, so visuals and collision agree.
  */
 export class Terrain {
-  readonly mesh: Mesh<BufferGeometry, MeshStandardMaterial>;
+  readonly mesh: Mesh<BufferGeometry, MeshBasicMaterial>;
 
   private readonly pads: readonly TerrainPad[];
 
@@ -96,7 +96,7 @@ export class Terrain {
     this.mesh.material.dispose();
   }
 
-  private buildMesh(): Mesh<BufferGeometry, MeshStandardMaterial> {
+  private buildMesh(): Mesh<BufferGeometry, MeshBasicMaterial> {
     const size = CONFIG.world.terrainSize;
     const segments = CONFIG.world.terrainSegments;
     const half = size / 2;
@@ -166,12 +166,7 @@ export class Terrain {
     geometry.computeVertexNormals();
     geometry.computeBoundingSphere();
 
-    const material = new MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 1,
-      metalness: 0,
-      flatShading: true,
-    });
+    const material = new MeshBasicMaterial({ vertexColors: true });
 
     const mesh = new Mesh(geometry, material);
     mesh.receiveShadow = true;

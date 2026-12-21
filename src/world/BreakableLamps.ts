@@ -7,7 +7,7 @@ import {
   InstancedMesh,
   Matrix4,
   MeshBasicMaterial,
-  MeshStandardMaterial,
+  MeshLambertMaterial,
   Quaternion,
   Vector3,
 } from 'three';
@@ -62,7 +62,7 @@ export class BreakableLamps {
   private readonly glassMesh: InstancedMesh;
   private readonly bodyGeometry: BufferGeometry;
   private readonly glassGeometry: BufferGeometry;
-  private readonly bodyMaterial: MeshStandardMaterial;
+  private readonly bodyMaterial: MeshLambertMaterial;
   private readonly glassMaterial: MeshBasicMaterial;
   private readonly matrix = new Matrix4();
   private readonly position = new Vector3();
@@ -78,31 +78,20 @@ export class BreakableLamps {
 
     // ---- Shared lamp geometry (origin at base) -----------------------------
     const parts: BufferGeometry[] = [
-      translated(new CylinderGeometry(0.2, 0.24, 0.55, 8), 0, 0.275, 0),
-      translated(new CylinderGeometry(0.055, 0.08, 3.95, 6), 0, 2.5, 0),
-      translated(new CylinderGeometry(0.11, 0.11, 0.1, 8), 0, 4.39, 0),
+      translated(new CylinderGeometry(0.2, 0.24, 0.55, 5, 1, true), 0, 0.275, 0),
+      translated(new CylinderGeometry(0.055, 0.08, 3.95, 4, 1, true), 0, 2.5, 0),
       translated(new BoxGeometry(0.32, 0.12, 0.32), 0, 4.45, 0),
-      translated(new ConeGeometry(0.34, 0.3, 4), 0, 4.95, 0).rotateY(Math.PI / 4),
-      translated(new CylinderGeometry(0.035, 0.035, 0.14, 6), 0, 5.17, 0),
+      translated(new ConeGeometry(0.34, 0.3, 4, 1, true), 0, 4.95, 0).rotateY(Math.PI / 4),
+      translated(new CylinderGeometry(0.035, 0.035, 0.14, 4, 1, true), 0, 5.17, 0),
     ];
-    // Four thin corner posts framing the glass lantern.
-    for (const sx of [-1, 1]) {
-      for (const sz of [-1, 1]) {
-        parts.push(
-          translated(new BoxGeometry(0.035, 0.4, 0.035), sx * 0.135, 4.63, sz * 0.135),
-        );
-      }
-    }
     const merged = mergeGeometries(parts, false);
     for (const part of parts) part.dispose();
     if (!merged) throw new Error('Failed to build lamp geometry');
     this.bodyGeometry = merged;
     this.glassGeometry = translated(new BoxGeometry(0.23, 0.34, 0.23), 0, 4.63, 0);
     // ConeGeometry base sits on y=0 after translate? Center is at y; cone spans 4.8..5.1.
-    this.bodyMaterial = new MeshStandardMaterial({
+    this.bodyMaterial = new MeshLambertMaterial({
       color: BODY_COLOR,
-      roughness: 0.58,
-      metalness: 0.35,
       flatShading: true,
     });
     this.glassMaterial = new MeshBasicMaterial({ color: GLASS_COLOR, toneMapped: true });

@@ -8,7 +8,7 @@ import {
   Group,
   InstancedMesh,
   Matrix4,
-  MeshStandardMaterial,
+  MeshLambertMaterial,
   Quaternion,
   SphereGeometry,
   Vector3,
@@ -44,6 +44,7 @@ interface Route {
   points: Array<{ x: number; z: number }>;
   closed: boolean;
   y: number;
+  elevated: boolean;
   cumulative: number[];
   length: number;
 }
@@ -157,7 +158,7 @@ function cylPart(
   rz = 0,
   segments = 8,
 ): void {
-  const g = new CylinderGeometry(rTop, rBottom, h, segments);
+  const g = new CylinderGeometry(rTop, rBottom, h, Math.min(segments, 6), 1, true);
   transformGeometry(g, x, y, z, rx, ry, rz);
   parts.push({ geometry: g, color });
 }
@@ -173,7 +174,7 @@ function spherePart(
   sy = 1,
   sz = 1,
 ): void {
-  const g = new SphereGeometry(radius, 8, 6);
+  const g = new SphereGeometry(radius, 5, 3);
   g.scale(sx, sy, sz);
   transformGeometry(g, x, y, z);
   parts.push({ geometry: g, color });
@@ -191,7 +192,6 @@ function buildNpcGeometry(type: NpcType, skin: number, hair: number): NpcGeometr
   const outfit: PartSpec[] = [];
   const body: PartSpec[] = [];
   const trousers = 0x2a3442;
-  const shoes = 0x23201d;
 
   // Shared base silhouette in the outfit layer (white vertex colour = random clothes).
   // Legs + torso + arms; each type adjusts proportions and accessories.
@@ -205,8 +205,7 @@ function buildNpcGeometry(type: NpcType, skin: number, hair: number): NpcGeometr
       boxPart(outfit, 0.16, 0.78, 0.19, -0.11, 0.42, 0.05, color, -0.16, 0, 0);
       boxPart(outfit, 0.16, 0.78, 0.19, 0.11, 0.42, -0.05, color, 0.16, 0, 0);
     }
-    boxPart(body, 0.15, 0.1, 0.27, -0.11, 0.055, 0.11, shoes);
-    boxPart(body, 0.15, 0.1, 0.27, 0.11, 0.055, -0.03, shoes);
+
   };
   const addArms = (sleeve: boolean, bent = false): void => {
     const swing = bent ? 0 : 0.2;
@@ -217,27 +216,18 @@ function buildNpcGeometry(type: NpcType, skin: number, hair: number): NpcGeometr
       boxPart(body, 0.1, 0.52, 0.12, -0.3, 1.12, 0, skin, bent ? -0.2 : swing, 0, 0.08);
       boxPart(body, 0.1, 0.52, 0.12, 0.3, 1.12, 0, skin, bent ? -0.2 : -swing, 0, -0.08);
     }
-    spherePart(body, 0.06, -0.33, 0.8 + (bent ? 0.06 : 0.02), bent ? 0.18 : -0.03, skin);
-    spherePart(body, 0.06, 0.33, 0.8 + (bent ? 0.06 : 0.02), bent ? 0.18 : 0.03, skin);
+
   };
   const addHead = (): void => {
     cylPart(body, 0.055, 0.06, 0.1, 0, 1.43, 0, skin);
     spherePart(body, 0.13, 0, 1.6, 0, skin, 1, 1.08, 0.96);
-    // Simple facial shading.
-    spherePart(body, 0.03, -0.05, 1.62, 0.115, 0x2a2520);
-    spherePart(body, 0.03, 0.05, 1.62, 0.115, 0x2a2520);
+
   };
   const addHair = (variant: number): void => {
     if (variant === 0) {
       spherePart(body, 0.135, 0, 1.68, -0.02, hair, 1.04, 0.72, 1.02);
-    } else if (variant === 1) {
-      spherePart(body, 0.135, 0, 1.67, -0.025, hair, 1.03, 0.7, 1.0);
-      spherePart(body, 0.08, 0, 1.6, -0.14, hair);
-    } else if (variant === 2) {
-      spherePart(body, 0.14, 0, 1.67, -0.01, hair, 1.05, 0.66, 1.02);
-      spherePart(body, 0.1, 0, 1.52, -0.13, hair);
     } else {
-      spherePart(body, 0.135, 0, 1.68, 0, hair, 1.02, 0.55, 1.04);
+      spherePart(body, 0.135, 0, 1.67, -0.025, hair, 1.03, 0.7, 1.0);
     }
   };
 
@@ -255,7 +245,6 @@ function buildNpcGeometry(type: NpcType, skin: number, hair: number): NpcGeometr
       addHair(0);
       // Briefcase.
       boxPart(body, 0.34, 0.28, 0.1, 0.42, 0.58, 0.03, 0x5a3a22);
-      boxPart(body, 0.1, 0.04, 0.04, 0.42, 0.74, 0.03, 0x2f241b);
       break;
     }
     case 'shopper': {
@@ -268,8 +257,6 @@ function buildNpcGeometry(type: NpcType, skin: number, hair: number): NpcGeometr
       // Two shopping bags.
       boxPart(body, 0.3, 0.36, 0.14, -0.42, 0.55, 0.04, 0xd9a441);
       boxPart(body, 0.3, 0.36, 0.14, 0.42, 0.55, 0.04, 0xb8443b);
-      boxPart(body, 0.04, 0.16, 0.04, -0.42, 0.78, 0.04, 0x3c2b1d);
-      boxPart(body, 0.04, 0.16, 0.04, 0.42, 0.78, 0.04, 0x3c2b1d);
       break;
     }
     case 'jogger': {
@@ -278,10 +265,8 @@ function buildNpcGeometry(type: NpcType, skin: number, hair: number): NpcGeometr
       addArms(true, true);
       addHead();
       addHair(3);
-      // Headband + trainers accent.
+      // Headband.
       cylPart(body, 0.135, 0.135, 0.05, 0, 1.68, 0, 0xd94b3d);
-      boxPart(body, 0.15, 0.06, 0.28, -0.11, 0.1, 0.04, 0xf2efe6);
-      boxPart(body, 0.15, 0.06, 0.28, 0.11, 0.1, 0.04, 0xf2efe6);
       break;
     }
     case 'student': {
@@ -292,9 +277,7 @@ function buildNpcGeometry(type: NpcType, skin: number, hair: number): NpcGeometr
       addHair(2);
       // Backpack + cap.
       boxPart(body, 0.36, 0.44, 0.18, 0, 1.16, -0.22, 0x2c4f7c);
-      boxPart(body, 0.28, 0.16, 0.06, 0, 1.28, -0.34, 0x223c5e);
       boxPart(outfit, 0.3, 0.09, 0.32, 0, 1.76, 0.04);
-      boxPart(body, 0.24, 0.03, 0.16, 0, 1.74, 0.17, 0x223c5e);
       break;
     }
     case 'tourist': {
@@ -306,10 +289,7 @@ function buildNpcGeometry(type: NpcType, skin: number, hair: number): NpcGeometr
       cylPart(body, 0.26, 0.28, 0.035, 0, 1.72, 0, 0xe6d3a3, 0, 0, 0, 10);
       cylPart(body, 0.14, 0.16, 0.15, 0, 1.8, 0, 0xe6d3a3, 0, 0, 0, 10);
       cylPart(body, 0.14, 0.14, 0.035, 0, 1.69, 0, 0xe0b85c, 0, 0, 0, 10);
-      boxPart(body, 0.09, 0.045, 0.03, -0.055, 1.63, 0.12, 0x15191c);
-      boxPart(body, 0.09, 0.045, 0.03, 0.055, 1.63, 0.12, 0x15191c);
       boxPart(body, 0.36, 0.1, 0.07, 0, 1.02, 0.16, 0x17191c);
-      cylPart(body, 0.05, 0.05, 0.08, 0.05, 1.02, 0.2, 0x2e3438, Math.PI / 2, 0, 0, 8);
       break;
     }
     case 'worker': {
@@ -323,7 +303,6 @@ function buildNpcGeometry(type: NpcType, skin: number, hair: number): NpcGeometr
       cylPart(body, 0.15, 0.16, 0.13, 0, 1.77, 0, 0xf0c33c, 0, 0, 0, 10);
       cylPart(body, 0.21, 0.21, 0.035, 0, 1.71, 0, 0xe6b430, 0, 0, 0, 10);
       boxPart(body, 0.48, 0.1, 0.27, 0, 0.82, 0, 0x5f4630);
-      boxPart(body, 0.09, 0.2, 0.1, 0.22, 0.76, 0.05, 0xd9a13c);
       break;
     }
     case 'elder': {
@@ -335,8 +314,6 @@ function buildNpcGeometry(type: NpcType, skin: number, hair: number): NpcGeometr
       addHair(0);
       // Grey moustache/glasses, scarf and walking stick.
       boxPart(body, 0.25, 0.06, 0.04, 0, 1.53, 0.125, 0xcfc9bd);
-      boxPart(body, 0.075, 0.04, 0.03, -0.055, 1.62, 0.125, 0x2a2c2f);
-      boxPart(body, 0.075, 0.04, 0.03, 0.055, 1.62, 0.125, 0x2a2c2f);
       boxPart(body, 0.34, 0.12, 0.3, 0, 1.44, 0.02, 0xa6543c);
       cylPart(body, 0.022, 0.026, 1.0, 0.38, 0.52, 0.14, 0x6b4a2f, 0.16, 0, -0.04, 6);
       break;
@@ -350,10 +327,7 @@ function buildNpcGeometry(type: NpcType, skin: number, hair: number): NpcGeometr
       cylPart(body, 0.25, 0.27, 0.035, 0, 1.73, 0, 0xd9c08a, 0, 0, 0, 10);
       cylPart(body, 0.13, 0.15, 0.14, 0, 1.81, 0, 0xd9c08a, 0, 0, 0, 10);
       boxPart(body, 0.36, 0.52, 0.05, 0, 0.88, 0.14, 0x35583f);
-      boxPart(body, 0.12, 0.12, 0.14, -0.33, 0.78, 0.04, 0x6b4a2f);
-      boxPart(body, 0.12, 0.12, 0.14, 0.33, 0.78, 0.04, 0x6b4a2f);
       boxPart(body, 0.24, 0.25, 0.2, 0.44, 0.5, 0.03, 0x4f7f86);
-      cylPart(body, 0.035, 0.045, 0.34, 0.58, 0.56, 0.03, 0x4f7f86, 0, 0, -0.9, 6);
       break;
     }
   }
@@ -378,8 +352,8 @@ export class NPCManager {
   private readonly outfitMeshes: Array<InstancedMesh | null> = [];
   private readonly bodyMeshes: Array<InstancedMesh | null> = [];
   private readonly geometries: BufferGeometry[] = [];
-  private readonly outfitMaterial: MeshStandardMaterial;
-  private readonly bodyMaterial: MeshStandardMaterial;
+  private readonly outfitMaterial: MeshLambertMaterial;
+  private readonly bodyMaterial: MeshLambertMaterial;
   private readonly matrix = new Matrix4();
   private readonly position = new Vector3();
   private readonly quaternion = new Quaternion();
@@ -395,16 +369,8 @@ export class NPCManager {
   constructor(track: Track) {
     this.group.name = 'NPCs';
     this.track = track;
-    this.outfitMaterial = new MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.86,
-      metalness: 0,
-    });
-    this.bodyMaterial = new MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.82,
-      metalness: 0,
-    });
+    this.outfitMaterial = new MeshLambertMaterial({ vertexColors: true });
+    this.bodyMaterial = new MeshLambertMaterial({ vertexColors: true });
 
     this.collectRoutes(track);
     const rng = createRng(90125);
@@ -415,6 +381,7 @@ export class NPCManager {
       Omit<NpcState, 'x' | 'z' | 'y' | 'yaw' | 'knocked' | 'knockVx' | 'knockVz' | 'knockVy' | 'knockLift' | 'knockAngle' | 'knockSpin'>
     > = [];
     for (let r = 0; r < this.routes.length; r++) {
+      if (r % 3 === 2) continue;
       const peopleHere = 1;
       for (let p = 0; p < peopleHere; p++) {
         const typeIndex = (r * 3 + p * 5) % NPC_TYPES.length;
@@ -606,7 +573,7 @@ export class NPCManager {
       }
       npc.phase += dt * (3.2 + npc.speed * 1.4);
       this.sampleRoute(route, npc.s, npc, !route.closed && npc.dir < 0);
-      npc.y = this.heightAt(npc.x, npc.z);
+      npc.y = route.elevated ? this.heightAt(npc.x, npc.z) : route.y;
       this.writeMatrices(npc);
     }
     for (const mesh of this.outfitMeshes) if (mesh) mesh.instanceMatrix.needsUpdate = true;
@@ -691,7 +658,7 @@ export class NPCManager {
   }
 
   private collectRoutes(track: Track): void {
-    const addRoute = (points: Array<{ x: number; z: number }>, closed: boolean, y: number): void => {
+    const addRoute = (points: Array<{ x: number; z: number }>, closed: boolean, y: number, elevated = false): void => {
       if (points.length < 2) return;
       const cumulative: number[] = [0];
       let total = 0;
@@ -703,7 +670,7 @@ export class NPCManager {
         cumulative.push(total);
       }
       if (total < 8) return;
-      this.routes.push({ points, closed, y, cumulative, length: total });
+      this.routes.push({ points, closed, y, elevated, cumulative, length: total });
     };
     const line = (ax: number, az: number, bx: number, bz: number): Array<{ x: number; z: number }> => [
       { x: ax, z: az },
@@ -719,6 +686,9 @@ export class NPCManager {
       const trim = Math.min(6, edge.length * 0.18);
       const side = edge.index % 2 === 0 ? 1 : -1;
       const off = side * lateral;
+      const midX = (edge.ax + edge.bx) / 2;
+      const midZ = (edge.az + edge.bz) / 2;
+      const lifted = track.elevationAt(midX, midZ, edge.name) > 0.01;
       addRoute(
         line(
           edge.ax + edge.rightX * off + edge.dirX * trim,
@@ -728,6 +698,7 @@ export class NPCManager {
         ),
         false,
         sw,
+        lifted,
       );
     }
 

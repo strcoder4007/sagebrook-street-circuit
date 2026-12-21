@@ -56,6 +56,7 @@ export class HUD {
   private lastFullMapKey = '';
   private wasMapOpen = false;
   private lastMapCssWidth = 0;
+  private lastMinimapAt = 0;
   private lastMapCssHeight = 0;
 
   private lastGaugeOffset = -1;
@@ -164,7 +165,12 @@ export class HUD {
   }
 
   update(state: HudState): void {
-    this.minimap.update(state.x, state.z, state.yaw, state.mapOpen && !this.wasMapOpen);
+    const forceMinimap = state.mapOpen && !this.wasMapOpen;
+    const nowMs = performance.now();
+    if (forceMinimap || nowMs - this.lastMinimapAt >= 33) {
+      this.lastMinimapAt = nowMs;
+      this.minimap.update(state.x, state.z, state.yaw, forceMinimap);
+    }
     if (state.mapOpen) {
       this.mapModal.hidden = false;
       const key = `${state.x.toFixed(1)}|${state.z.toFixed(1)}|${state.yaw.toFixed(2)}`;

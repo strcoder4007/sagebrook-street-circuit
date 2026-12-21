@@ -7,7 +7,7 @@ export const CONFIG = {
   },
   world: {
     terrainSize: 3500,
-    terrainSegments: 400,
+    terrainSegments: 64,
     townPadRadius: 1650,
     townPadBlend: 60,
     fogColor: 0xcfddd6,

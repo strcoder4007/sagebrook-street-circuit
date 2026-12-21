@@ -1,4 +1,13 @@
-import { BufferGeometry, Group, Material, Mesh } from 'three';
+import {
+  BufferAttribute,
+  BufferGeometry,
+  Group,
+  type Material,
+  Mesh,
+  InstancedMesh,
+  MeshBasicMaterial,
+  MeshLambertMaterial,
+} from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 interface Bucket {
@@ -9,53 +18,139 @@ interface Bucket {
   renderOrder: number;
 }
 
+const LIGHT_X = -0.45;
+const LIGHT_Y = 0.78;
+const LIGHT_Z = 0.44;
+
 /**
- * Bakes every Mesh under `root` into world-baked, material/geometry-grouped
- * merged meshes. Shared source geometries are left untouched; returned
- * geometries are the newly allocated merged ones and should be disposed by
- * the caller when the world is torn down.
- *
- * The root itself must be static (or have its final transform set before the
- * call). Nested groups are supported.
+ * Bakes static Mesh parts under `root` into merged vertex-coloured meshes.
+ * Static world geometry uses unlit MeshBasicMaterial with directional shading
+ * pre-baked into vertex colours (no per-pixel lighting, no normals/UVs sent),
+ * which keeps software WebGL fast. Pass `bakeLighting=false` for animated
+ * materials (the car) that need real lights/emissive updates.
  */
-export function mergeStaticGroup(root: Group): BufferGeometry[] {
+export function mergeStaticGroup(
+  root: Group,
+  extraDisposables?: Array<{ dispose(): void }>,
+  bakeLighting = true,
+): BufferGeometry[] {
   root.updateMatrixWorld(true);
   const inverseRoot = root.matrixWorld.clone().invert();
   const buckets = new Map<string, Bucket>();
-  const sources: Mesh[] = [];
+  const sharedMaterials = new Map<string, Material>();
+  const preservedChildren = root.children.filter((child) => child instanceof InstancedMesh);
 
   root.traverse((object) => {
-    if (!(object instanceof Mesh)) return;
-    sources.push(object);
+    if (!(object instanceof Mesh) || object instanceof InstancedMesh) return;
     const material = object.material as Material;
-    const key = [
-      material.uuid,
-      object.geometry.uuid,
-      object.castShadow ? 1 : 0,
-      object.receiveShadow ? 1 : 0,
-      object.renderOrder,
-    ].join(':');
-    let bucket = buckets.get(key);
+    const baked = object.geometry.clone();
+    object.updateMatrix();
+    baked.applyMatrix4(inverseRoot.clone().multiply(object.matrixWorld));
+
+    let bucketMaterial = material;
+    let bucketKey: string;
+    const lambert = material instanceof MeshLambertMaterial ? material : null;
+    const flat =
+      lambert &&
+      !lambert.map &&
+      !lambert.vertexColors &&
+      !lambert.transparent &&
+      lambert.opacity === 1 &&
+      lambert.depthWrite !== false;
+
+    if (flat && lambert) {
+      const count = baked.attributes.position?.count ?? 0;
+      if (!baked.attributes.normal) baked.computeVertexNormals();
+      if (bakeLighting) {
+        const normals = baked.attributes.normal!;
+        for (const key of Object.keys(baked.attributes)) {
+          if (key !== 'position' && key !== 'normal') baked.deleteAttribute(key);
+        }
+        const colors = new Float32Array(count * 3);
+        const er = lambert.emissive.r * lambert.emissiveIntensity;
+        const eg = lambert.emissive.g * lambert.emissiveIntensity;
+        const eb = lambert.emissive.b * lambert.emissiveIntensity;
+        for (let i = 0; i < count; i++) {
+          const nx = normals.getX(i);
+          const ny = normals.getY(i);
+          const nz = normals.getZ(i);
+          const ndl = Math.max(0, nx * LIGHT_X + ny * LIGHT_Y + nz * LIGHT_Z);
+          const shade = 0.62 + 0.55 * ndl;
+          colors[i * 3] = lambert.color.r * shade + er;
+          colors[i * 3 + 1] = lambert.color.g * shade + eg;
+          colors[i * 3 + 2] = lambert.color.b * shade + eb;
+        }
+        baked.setAttribute('color', new BufferAttribute(colors, 3));
+        baked.deleteAttribute('normal');
+        const matKey = `basic:${lambert.side}:${lambert.toneMapped ? 1 : 0}`;
+        let shared = sharedMaterials.get(matKey);
+        if (!shared) {
+          shared = new MeshBasicMaterial({
+            vertexColors: true,
+            side: lambert.side,
+            toneMapped: lambert.toneMapped,
+          });
+          sharedMaterials.set(matKey, shared);
+          extraDisposables?.push(shared);
+        }
+        bucketMaterial = shared;
+        const attrSig = Object.keys(baked.attributes).sort().join('|');
+        const indexSig = baked.index ? 'i' : 'n';
+        bucketKey = `b:${matKey}:${attrSig}:${indexSig}:${object.castShadow ? 1 : 0}:${object.receiveShadow ? 1 : 0}:${object.renderOrder}`;
+      } else {
+        if (!baked.attributes.uv) {
+          baked.setAttribute('uv', new BufferAttribute(new Float32Array(count * 2), 2));
+        }
+        for (const key of Object.keys(baked.attributes)) {
+          if (key !== 'position' && key !== 'normal' && key !== 'uv') baked.deleteAttribute(key);
+        }
+        const colors = new Float32Array(count * 3);
+        for (let i = 0; i < count; i++) {
+          colors[i * 3] = lambert.color.r;
+          colors[i * 3 + 1] = lambert.color.g;
+          colors[i * 3 + 2] = lambert.color.b;
+        }
+        baked.setAttribute('color', new BufferAttribute(colors, 3));
+        const matKey = `${lambert.side}:${lambert.flatShading ? 1 : 0}:${lambert.emissive.getHexString()}:${lambert.emissiveIntensity}`;
+        let shared = sharedMaterials.get(matKey) as MeshLambertMaterial | undefined;
+        if (!shared) {
+          shared = new MeshLambertMaterial({
+            color: 0xffffff,
+            vertexColors: true,
+            flatShading: lambert.flatShading,
+            side: lambert.side,
+          });
+          shared.emissive.copy(lambert.emissive);
+          shared.emissiveIntensity = lambert.emissiveIntensity;
+          sharedMaterials.set(matKey, shared);
+          extraDisposables?.push(shared);
+        }
+        bucketMaterial = shared;
+        const attrSig = Object.keys(baked.attributes).sort().join('|');
+        const indexSig = baked.index ? 'i' : 'n';
+        bucketKey = `v:${matKey}:${attrSig}:${indexSig}:${object.castShadow ? 1 : 0}:${object.receiveShadow ? 1 : 0}:${object.renderOrder}`;
+      }
+    } else {
+      bucketKey = `s:${material.uuid}:${object.geometry.uuid}:${object.castShadow ? 1 : 0}:${object.receiveShadow ? 1 : 0}:${object.renderOrder}`;
+    }
+
+    let bucket = buckets.get(bucketKey);
     if (!bucket) {
       bucket = {
-        material,
+        material: bucketMaterial,
         geometries: [],
         castShadow: object.castShadow,
         receiveShadow: object.receiveShadow,
         renderOrder: object.renderOrder,
       };
-      buckets.set(key, bucket);
+      buckets.set(bucketKey, bucket);
     }
-
-    object.updateMatrix();
-    const relative = inverseRoot.clone().multiply(object.matrixWorld);
-    const baked = object.geometry.clone();
-    baked.applyMatrix4(relative);
     bucket.geometries.push(baked);
   });
 
-  // Remove the source hierarchy, then add one mesh per bucket.
   root.clear();
+  for (const child of preservedChildren) root.add(child);
+
   const mergedGeometries: BufferGeometry[] = [];
   for (const bucket of buckets.values()) {
     const merged =

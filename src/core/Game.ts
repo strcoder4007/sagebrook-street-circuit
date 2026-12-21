@@ -163,7 +163,6 @@ export class Game {
     const quality = options.quality ?? 'high';
     this.sceneManager = new SceneManager();
     this.renderer = new Renderer(canvas, quality);
-    this.sceneManager.setEnvironment(this.renderer.createEnvironmentMap(), 0.38);
     this.input = new InputManager(canvas);
 
     this.world = new World({ shadowMapSize: quality === 'low' ? 1024 : 2048 });

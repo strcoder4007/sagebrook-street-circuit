@@ -6,10 +6,10 @@
 | --- | --- |
 | Game | **Riny Land** — third-person open-world city driving; no racing, laps or rivals |
 | Stack | Three.js 0.187, TypeScript 7, Vite 8, Playwright (dev only) |
-| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name `riny-land` v0.29.0 |
+| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name `riny-land` v0.30.0 |
 | Map | **Scaled traced real-city layout (1,039.2 × 1,209 m, 60% linear scale, same aspect)**: bounds x -619.2..420, z -498..711; west boundary is a north-south lake (`LAKE_SHORE`, water mesh, stone embankment + 56 `lake-bank-*` colliders) extending from the north-west map to the southern Sahara Estate map; 420 road segments (~12.72 km) across the main city, north-west extension and south-west/southern Sahara Estate extension, all 50% wider with wider footpaths (cluster interior asphalt halved to one lane); south-west lakeside duplicates consolidated into one raised Ramgarh Taal Road with clean side-road junctions; West Roundabout (6.732 m centreline radius, 3.15 m half-width); 11 fenced named parks (inset 2.2 m from traced bounds); 13 signposted landmarks incl. Bharat Mata Mandir set back behind a front garden; 8 numbered + 3 New Yaman clusters with overhead entrance arches and 483 identical narrow road-fronting one-storey houses on private walled lawn plots with gates and back-to-back cluster seams; 672 placed houses (155 main-map + 34 south-west/southern + 483 cluster houses), 87 five-storey blocks right of Malhar Park road; big central roundabout pole |
 | Nature | **900 trees** across 5 species, **420 flowering bushes**, **320 flower clusters** |
-| People | **8 NPC types**; 512-colour HSL palette; ~329 walkers in 16 instanced draw calls; car impacts throw pedestrians with speed-scaled impulse |
+| People | **8 NPC types**; 512-colour HSL palette; ~220 walkers in 16 instanced draw calls; car impacts throw pedestrians with speed-scaled impulse |
 | Lamps | **113 breakable cast-iron lamps** (90% reduced, 2 instanced draw calls); hit → collider removed, lamp topples |
 | HUD | Minimal counters, 0–360 km/h speedometer, **rotating heading-up zoomed local minimap** (280 × 163 m window around the car), **borderless full-map modal on M/Esc**, PAUSED overlay |
 | Controls | Shift **or X** nitrous, M full map, Esc close map, **N** mute; R resets to spawn in front of Bharat Mata Mandir |
@@ -18,7 +18,14 @@
 | Browser tests | `npm run test:e2e` — **18/18 passed** in Google Chrome, no console errors/warnings |
 | Screenshots | 50 verification PNGs in git-ignored `screenshots/` |
 
-## Latest pass — connected shortened West Spine area, east-facing spawn, elevated western 10% plateau
+## Latest pass — 60 FPS performance rebuild, Abandoned Road rename
+
+- **Software-WebGL 60 FPS** — `Renderer` detects SwiftShader/llvmpipe, disables antialiasing and dynamic shadows, caps pixel ratio at 1 and adapts the internal render scale (starting 0.35 for software, floor 0.1; hardware stays at 1). World/car materials are Lambert/Basic, and `StaticMerge` bakes static untextured Lambert parts into shared vertex-coloured `MeshBasicMaterial` meshes with directional lighting baked into vertex colours (no normals/UVs sent). Triangle count dropped from ~3.06M to **~226k** (CityDistrict 105k, Streetscape 46k, NPCs 34k, Track 23k, Terrain 8k, Lamps 6k, Car 4.4k, Environment 0.5k); draw calls ~459 → **~81**; NPC count ~329 → **220** (density cut ~1/3); terrain 400 → 64 segments; car wheel spin groups merged; PMREM environment map removed; minimap redraw throttled to ~30 Hz. No runtime external assets.
+- **Road rename** — "Sahara South Road" renamed to **"Abandoned Road"** in `Layout.ts` (full-map labels follow); README updated.
+- **Counts** — 81 draw calls, 226k triangles, 420 road segments (~12.72 km), 483 cluster houses, 672 houses total, 1,909 vehicle colliders, 682 camera colliders, 113 lamps, 220 NPCs, 900 trees, 420 bushes, 320 flowers; version **0.30.0**.
+- **Tests** — unit 13/13; Playwright 18/18; load assertions updated for the reduced mesh budget (triangles > 150k, draw calls > 40).
+
+## Previous pass — connected shortened West Spine area, east-facing spawn, elevated western 10% plateau
 
 - **Cluster 8 connectivity + shortened area** — shortened `cluster-8` zone to old px y1022 (aligns with the trimmed West Spine end) and added `west-spine-link` from the West Spine end at (-378.9, 99.6) to `lalji-bottom` (-309, 93.2), reconnecting the road network around the clusters; 483 cluster houses, 672 total, 420 road segments (~12.72 km), 1,909 vehicle colliders, 682 camera colliders, 113 lamps, 329 NPCs, 459 calls, 3.06M tris; version **0.29.0**.
 - **Start facing East** — `CONFIG.car.spawnYaw = Math.PI / 2` (car faces +X east at spawn and after `R`); spawn coordinates unchanged in front of Bharat Mata Mandir.

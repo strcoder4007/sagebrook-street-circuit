@@ -93,7 +93,7 @@ export class Environment {
 
     this.sun = new DirectionalLight(0xfff1d6, 3.0);
     this.sun.name = 'SunLight';
-    this.sun.castShadow = true;
+    this.sun.castShadow = false;
     this.sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
     this.sun.shadow.camera.left = -SHADOW_EXTENT;
     this.sun.shadow.camera.right = SHADOW_EXTENT;

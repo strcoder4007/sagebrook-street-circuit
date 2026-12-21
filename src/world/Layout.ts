@@ -342,7 +342,7 @@ const SW_ROAD_TRACES: readonly SwRoadTrace[] = [
   { id: 'sw-taxi-link', name: '7Taxi Lane', points: [[712, 443], [764, 443]] },
   {
     id: 'sw-v713-south',
-    name: 'Sahara South Road',
+    name: 'Abandoned Road',
     points: [[713, 300], [712, 420], [711, 520], [712, 545], [718, 560], [728, 578], [738, 600], [748, 635], [749, 680], [742, 712], [730, 728], [710, 740], [690, 753], [682, 766], [682, 850], [682, 938], [677, 1000], [676, 1100], [675, 1200], [674, 1300], [672, 1400], [670, 1500], [667, 1600], [665, 1700], [664, 1770]],
   },
   { id: 'sw-h720', name: 'Sahara South Lane', points: [[429.6, 720], [648, 720]] },
@@ -353,7 +353,7 @@ const SW_ROAD_TRACES: readonly SwRoadTrace[] = [
   {
     id: 'sw-south-branch',
     name: 'Sahara South Loop',
-    // Smooth loop south-east from Sahara South Lane to meet Sahara South Road.
+    // Smooth loop south-east from Sahara South Lane to meet Abandoned Road.
     points: [[497, 720], [505, 730], [512, 748], [518, 770], [523, 792], [528, 815], [534, 838], [542, 860], [553, 880], [570, 895], [592, 903], [620, 906], [650, 906], [682, 905]],
   },
 ];

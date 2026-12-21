@@ -11,7 +11,7 @@ import {
   Matrix4,
   Mesh,
   MeshBasicMaterial,
-  MeshStandardMaterial,
+  MeshLambertMaterial,
   Object3D,
   PlaneGeometry,
   Quaternion,
@@ -220,29 +220,29 @@ export class CarModel {
   private readonly flameOuterGeometry: ConeGeometry;
   private readonly flameInnerGeometry: ConeGeometry;
 
-  private paint!: MeshStandardMaterial;
-  private paintDark!: MeshStandardMaterial;
-  private blackTrim!: MeshStandardMaterial;
-  private darkSteel!: MeshStandardMaterial;
-  private steel!: MeshStandardMaterial;
-  private chrome!: MeshStandardMaterial;
-  private glass!: MeshStandardMaterial;
-  private mirror!: MeshStandardMaterial;
-  private grille!: MeshStandardMaterial;
-  private headLight!: MeshStandardMaterial;
-  private drl!: MeshStandardMaterial;
-  private amber!: MeshStandardMaterial;
-  private tailLight!: MeshStandardMaterial;
-  private reverseLight!: MeshStandardMaterial;
-  private reflector!: MeshStandardMaterial;
-  private tire!: MeshStandardMaterial;
-  private tread!: MeshStandardMaterial;
-  private rim!: MeshStandardMaterial;
-  private rimDark!: MeshStandardMaterial;
-  private disc!: MeshStandardMaterial;
-  private caliper!: MeshStandardMaterial;
-  private bedLiner!: MeshStandardMaterial;
-  private nitroBottle!: MeshStandardMaterial;
+  private paint!: MeshLambertMaterial;
+  private paintDark!: MeshLambertMaterial;
+  private blackTrim!: MeshLambertMaterial;
+  private darkSteel!: MeshLambertMaterial;
+  private steel!: MeshLambertMaterial;
+  private chrome!: MeshLambertMaterial;
+  private glass!: MeshLambertMaterial;
+  private mirror!: MeshLambertMaterial;
+  private grille!: MeshLambertMaterial;
+  private headLight!: MeshLambertMaterial;
+  private drl!: MeshLambertMaterial;
+  private amber!: MeshLambertMaterial;
+  private tailLight!: MeshLambertMaterial;
+  private reverseLight!: MeshLambertMaterial;
+  private reflector!: MeshLambertMaterial;
+  private tire!: MeshLambertMaterial;
+  private tread!: MeshLambertMaterial;
+  private rim!: MeshLambertMaterial;
+  private rimDark!: MeshLambertMaterial;
+  private disc!: MeshLambertMaterial;
+  private caliper!: MeshLambertMaterial;
+  private bedLiner!: MeshLambertMaterial;
+  private nitroBottle!: MeshLambertMaterial;
   private flameOuter!: MeshBasicMaterial;
   private flameInner!: MeshBasicMaterial;
   private plateMaterial!: MeshBasicMaterial;
@@ -256,12 +256,12 @@ export class CarModel {
     this.paintDarkColor = new Color(this.paintColor).multiplyScalar(0.84);
 
     this.unitBox = this.trackGeometry(new BoxGeometry(1, 1, 1));
-    this.unitCylinder = this.trackGeometry(new CylinderGeometry(1, 1, 1, 10));
+    this.unitCylinder = this.trackGeometry(new CylinderGeometry(1, 1, 1, 6));
     this.unitPlane = this.trackGeometry(new PlaneGeometry(1, 1));
-    this.tireGeometry = this.trackGeometry(new CylinderGeometry(1, 1, 1, 20));
-    this.discGeometry = this.trackGeometry(new CylinderGeometry(1, 1, 1, 18));
-    this.rimLipGeometry = this.trackGeometry(new TorusGeometry(0.245, 0.022, 6, 16));
-    this.flareGeometry = this.trackGeometry(new TorusGeometry(0.47, 0.06, 5, 12, Math.PI));
+    this.tireGeometry = this.trackGeometry(new CylinderGeometry(1, 1, 1, 12));
+    this.discGeometry = this.trackGeometry(new CylinderGeometry(1, 1, 1, 12));
+    this.rimLipGeometry = this.trackGeometry(new TorusGeometry(0.245, 0.022, 4, 10));
+    this.flareGeometry = this.trackGeometry(new TorusGeometry(0.47, 0.06, 4, 8, Math.PI));
     this.flameOuterGeometry = this.trackGeometry(new ConeGeometry(0.075, 0.75, 7, 1, true));
     this.flameInnerGeometry = this.trackGeometry(new ConeGeometry(0.04, 0.46, 6, 1, true));
 
@@ -298,7 +298,7 @@ export class CarModel {
     this.buildWheels();
     // Bake the 120+ static body parts into a few material-bucketed meshes;
     // wheels and exhaust flames stay separate because they animate.
-    this.mergedGeometries.push(...mergeStaticGroup(this.body));
+    this.mergedGeometries.push(...mergeStaticGroup(this.body, this.materials, false));
     this.buildExhaustFlames();
     this.resetPose();
   }
@@ -368,15 +368,13 @@ export class CarModel {
 
   private standard(
     color: ColorRepresentation,
-    roughness: number,
-    metalness = 0,
+    _roughness: number,
+    _metalness = 0,
     emissive?: ColorRepresentation,
     emissiveIntensity = 1,
-  ): MeshStandardMaterial {
-    const material = new MeshStandardMaterial({
+  ): MeshLambertMaterial {
+    const material = new MeshLambertMaterial({
       color,
-      roughness,
-      metalness,
       flatShading: true,
     });
     if (emissive !== undefined) {
@@ -795,6 +793,7 @@ export class CarModel {
     const discMesh = this.addMesh(spinGroup, this.discGeometry, this.disc, outboard * 0.085, 0, 0, 0, 0, Math.PI / 2);
     discMesh.scale.set(0.198, 0.026, 0.198);
     this.addBox(steerGroup, this.caliper, 0.055, 0.16, 0.1, outboard * 0.095, 0.1, -0.1);
+    this.mergedGeometries.push(...mergeStaticGroup(spinGroup, this.materials, false));
   }
 
   private buildExhaustFlames(): void {

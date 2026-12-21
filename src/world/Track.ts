@@ -8,7 +8,7 @@ import {
   Group,
   Mesh,
   MeshBasicMaterial,
-  MeshStandardMaterial,
+  type MeshLambertMaterial,
   RingGeometry,
   RepeatWrapping,
   SRGBColorSpace,
@@ -528,7 +528,7 @@ export class Track {
         if (Array.isArray(material)) {
           for (const item of material) item.dispose();
         } else {
-          const map = (material as MeshStandardMaterial).map;
+          const map = (material as MeshLambertMaterial).map;
           material.dispose();
           map?.dispose();
         }
@@ -704,9 +704,7 @@ export class Track {
 
     const roadBands: readonly (readonly [number, Color])[] = [
       [-1, COLOR_ASPHALT_EDGE],
-      [-0.45, COLOR_ASPHALT_MID],
-      [0, COLOR_ASPHALT_CENTER],
-      [0.45, COLOR_ASPHALT_MID],
+      [0, COLOR_ASPHALT_MID],
       [1, COLOR_ASPHALT_EDGE],
     ];
 
@@ -806,7 +804,7 @@ export class Track {
         let runStart: number | null = null;
         const emitRun = (a: number, b: number): void => {
           if (b - a < 0.05) return;
-          const pieces = Math.max(1, Math.ceil((b - a) / 4));
+          const pieces = Math.max(1, Math.ceil((b - a) / 16));
           for (let k = 0; k < pieces; k++) {
             const s0 = a + ((b - a) * k) / pieces;
             const s1 = a + ((b - a) * (k + 1)) / pieces;
@@ -849,14 +847,12 @@ export class Track {
     const ringPavePositions: number[] = [];
     const ringPaveColors: number[] = [];
     const ringPaveUvs: number[] = [];
-    const segments = 56;
+    const segments = 24;
     for (const rb of ROUNDABOUTS) this.addRoundabout(rb, segments, ringPositions, ringColors, ringUvs, ringPavePositions, ringPaveColors, ringPaveUvs, markingPositions, markingColors, paveBaseY, markingLift);
 
-    const roadMaterial = new MeshStandardMaterial({
+    const roadMaterial = new MeshBasicMaterial({
       map: this.tarmacTexture ?? undefined,
       vertexColors: true,
-      roughness: 0.94,
-      metalness: 0,
     });
     const roadGeo = new BufferGeometry();
     roadGeo.setAttribute('position', new BufferAttribute(new Float32Array(roadPositions), 3));
@@ -868,11 +864,9 @@ export class Track {
     roadMesh.receiveShadow = true;
     this.group.add(roadMesh);
 
-    const pavementMaterial = new MeshStandardMaterial({
+    const pavementMaterial = new MeshBasicMaterial({
       map: this.pavingTexture ?? undefined,
       vertexColors: true,
-      roughness: 0.95,
-      metalness: 0,
     });
     const paveGeo = new BufferGeometry();
     const allPavePositions = [...pavementPositions, ...ringPavePositions];
@@ -910,10 +904,8 @@ export class Track {
     boundaryGeo.setAttribute('position', new BufferAttribute(new Float32Array(boundaryPositions), 3));
     boundaryGeo.setAttribute('color', new BufferAttribute(new Float32Array(boundaryColors), 3));
     boundaryGeo.computeVertexNormals();
-    const boundaryMat = new MeshStandardMaterial({
+    const boundaryMat = new MeshBasicMaterial({
       vertexColors: true,
-      roughness: 0.94,
-      metalness: 0,
       side: DoubleSide,
     });
     const boundaryMesh = new Mesh(boundaryGeo, boundaryMat);
@@ -924,18 +916,18 @@ export class Track {
     // Roundabout central islands: paved island + green planter.
     for (const rb of ROUNDABOUTS) {
       const islandOuter = rb.radius - rb.halfWidth;
-      const grassMat = new MeshStandardMaterial({ color: 0x6f9558, roughness: 1 });
+      const grassMat = new MeshBasicMaterial({ color: 0x6f9558 });
       this.extraDisposables.push(grassMat);
-      const islandGeo = new RingGeometry(Math.max(0.5, islandOuter - 3.2), islandOuter - 0.3, 40);
+      const islandGeo = new RingGeometry(Math.max(0.5, islandOuter - 3.2), islandOuter - 0.3, 20);
       islandGeo.rotateX(-Math.PI / 2);
       const islandMesh = new Mesh(islandGeo, grassMat);
       islandMesh.position.set(rb.x, this.roadY + 0.035, rb.z);
       islandMesh.receiveShadow = true;
       this.group.add(islandMesh);
       this.extraDisposables.push(islandGeo);
-      const centreGeo = new CircleGeometry(Math.max(0.4, islandOuter - 3.2), 36);
+      const centreGeo = new CircleGeometry(Math.max(0.4, islandOuter - 3.2), 18);
       centreGeo.rotateX(-Math.PI / 2);
-      const centreMat = new MeshStandardMaterial({ color: 0xd8c98f, roughness: 0.95 });
+      const centreMat = new MeshBasicMaterial({ color: 0xd8c98f });
       this.extraDisposables.push(centreMat, centreGeo);
       const centreMesh = new Mesh(centreGeo, centreMat);
       centreMesh.position.set(rb.x, this.roadY + 0.04, rb.z);
