@@ -84,16 +84,16 @@ test('traced city has a dense real-city street network and rectangular limits', 
   assert.ok(touches(spineLink.at(-1)!.bx, spineLink.at(-1)!.bz, 'lalji-bottom'));
   // Streets inside cluster zones are single-lane: half-width asphalt, normal footpaths.
   const clusterLane = ROADS.find((road) => road.id === 'janta-right-2')!;
-  assert.ok(Math.abs(clusterLane.halfWidth - 4.41 * 0.5) < 1e-6, 'cluster road half-width');
+  assert.ok(Math.abs(clusterLane.halfWidth - 4.41 * 0.8 * 0.5) < 1e-6, 'cluster road half-width');
   const outerStreet = ROADS.find((road) => road.id === 'colony-h835-1')!;
-  assert.ok(outerStreet.halfWidth > 4, 'non-cluster street keeps full width');
-  assert.ok(Math.abs(CITY_BOUNDS.minX - -619.2) < 1e-6);
-  assert.ok(Math.abs(CITY_BOUNDS.maxX - 420) < 1e-6);
-  assert.ok(Math.abs(CITY_BOUNDS.minZ - -498) < 1e-6);
-  assert.ok(Math.abs(CITY_BOUNDS.maxZ - 711) < 1e-6);
-  // 40% linear reduction with the original 1732:2015 aspect ratio preserved.
-  assert.ok(Math.abs((CITY_BOUNDS.maxX - CITY_BOUNDS.minX) / 1732 - 0.6) < 1e-6);
-  assert.ok(Math.abs((CITY_BOUNDS.maxZ - CITY_BOUNDS.minZ) / 2015 - 0.6) < 1e-6);
+  assert.ok(outerStreet.halfWidth > 3, 'non-cluster street keeps full width');
+  assert.ok(Math.abs(CITY_BOUNDS.minX - -495.36) < 1e-6);
+  assert.ok(Math.abs(CITY_BOUNDS.maxX - 336) < 1e-6);
+  assert.ok(Math.abs(CITY_BOUNDS.minZ - -398.4) < 1e-6);
+  assert.ok(Math.abs(CITY_BOUNDS.maxZ - 568.8) < 1e-6);
+  // 52% linear reduction with the original 1732:2015 aspect ratio preserved.
+  assert.ok(Math.abs((CITY_BOUNDS.maxX - CITY_BOUNDS.minX) / 1732 - 0.48) < 1e-6);
+  assert.ok(Math.abs((CITY_BOUNDS.maxZ - CITY_BOUNDS.minZ) / 2015 - 0.48) < 1e-6);
   assert.equal(insideCity(CITY_BOUNDS.maxX - 1, CITY_BOUNDS.maxZ - 1), true);
   assert.equal(insideCity(CITY_BOUNDS.minX + 1, CITY_BOUNDS.minZ + 1), true);
   assert.equal(insideCity(CITY_BOUNDS.maxX + 1, 0), false);

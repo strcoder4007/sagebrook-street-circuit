@@ -907,16 +907,18 @@ export class CityDistrict {
     const addSeam = (ids: string[], axis: 'x' | 'z', value: number): void => {
       for (const id of ids) seams.set(id, { axis, value });
     };
-    addSeam(['atharav-south', 'lalji-top'], 'z', (-52.8 + 19.9) / 2);
-    addSeam(['janta-bottom', 'durga-top'], 'z', (-57.7 + 6.4) / 2);
-    addSeam(['singh-bottom', 'bahubali-top'], 'z', (-51.2 + 7.1) / 2);
-    addSeam(['cluster4-bottom', 'cluster5-top'], 'z', (-47.8 + 15.5) / 2);
-    addSeam(['west-spine-upper', 'janta-left'], 'x', (-250.0 - 177.1) / 2);
-    addSeam(['janta-right', 'singh-left'], 'x', (-120.8 - 61.3) / 2);
-    addSeam(['singh-right', 'cluster4-left'], 'x', (-2.5 + 53.3) / 2);
-    addSeam(['west-spine-lower', 'durga-left'], 'x', (-239.3 - 179.7) / 2);
-    addSeam(['durga-right', 'bahubali-left'], 'x', (-122.5 - 66.6) / 2);
-    addSeam(['bahubali-right', 'cluster5-left'], 'x', (-6.5 + 48.0) / 2);
+    // Seam coordinates below were calibrated at the original 0.6 layout scale.
+    const seamK = 0.8;
+    addSeam(['atharav-south', 'lalji-top'], 'z', ((-52.8 + 19.9) / 2) * seamK);
+    addSeam(['janta-bottom', 'durga-top'], 'z', ((-57.7 + 6.4) / 2) * seamK);
+    addSeam(['singh-bottom', 'bahubali-top'], 'z', ((-51.2 + 7.1) / 2) * seamK);
+    addSeam(['cluster4-bottom', 'cluster5-top'], 'z', ((-47.8 + 15.5) / 2) * seamK);
+    addSeam(['west-spine-upper', 'janta-left'], 'x', ((-250.0 - 177.1) / 2) * seamK);
+    addSeam(['janta-right', 'singh-left'], 'x', ((-120.8 - 61.3) / 2) * seamK);
+    addSeam(['singh-right', 'cluster4-left'], 'x', ((-2.5 + 53.3) / 2) * seamK);
+    addSeam(['west-spine-lower', 'durga-left'], 'x', ((-239.3 - 179.7) / 2) * seamK);
+    addSeam(['durga-right', 'bahubali-left'], 'x', ((-122.5 - 66.6) / 2) * seamK);
+    addSeam(['bahubali-right', 'cluster5-left'], 'x', ((-6.5 + 48.0) / 2) * seamK);
     const wallH = 0.68;
     const gateHalf = 0.62;
     const postSize = 0.22;

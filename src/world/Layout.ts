@@ -6,8 +6,8 @@
  * world Z = (py - 725) * MAP_SCALE. X is east, Z is south.
  */
 
-/** Global linear scale of the city layout (0.6 = 40% smaller, same aspect ratio). */
-export const LAYOUT_SCALE = 0.6;
+/** Global linear scale of the city layout (0.48 = 52% smaller than the original, 20% smaller than 0.6; same aspect ratio). */
+export const LAYOUT_SCALE = 0.48;
 /** Roads, kerbs and footpaths are 50% wider than the base layout scale. */
 export const ROAD_WIDTH_FACTOR = 1.5;
 export const MAP_SCALE = 0.561 * LAYOUT_SCALE;
