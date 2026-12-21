@@ -53,9 +53,7 @@ test('traced city has a dense real-city street network and rectangular limits', 
   assert.ok(touches(saharaWest.at(-1)!.bx, saharaWest.at(-1)!.bz, 'sw-ramgarh'));
   const southLane = trace('sw-h720');
   assert.ok(touches(southLane[0]!.ax, southLane[0]!.az, 'sw-ramgarh'));
-  const southLoop = trace('sw-south-branch');
-  assert.ok(touches(southLoop[0]!.ax, southLoop[0]!.az, 'sw-h720'));
-  assert.ok(touches(southLoop.at(-1)!.bx, southLoop.at(-1)!.bz, 'sw-v713-south'));
+  assert.equal(trace('sw-south-branch').length, 0);
   // Cluster 8 roads connect continuously through Lalji Park and down to the boulevard.
   assert.equal(touches(trace('west-spine-upper').at(-1)!.bx, trace('west-spine-upper').at(-1)!.bz, 'west-spine-lower'), true);
   assert.equal(trace('sw-north-colony').length, 0);

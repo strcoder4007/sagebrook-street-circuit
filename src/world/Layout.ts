@@ -350,12 +350,6 @@ const SW_ROAD_TRACES: readonly SwRoadTrace[] = [
   { id: 'sw-south-cross', name: 'Sahara South Cross Road', points: [[461, 1320], [560, 1319], [700, 1317], [850, 1315], [959, 1314]] },
   { id: 'sw-south-stub1', name: 'Lake View Club Lane', points: [[474, 1320], [470, 1370], [466, 1420], [462, 1463]] },
   { id: 'sw-south-stub2', name: 'Lake View Club Lane', points: [[484, 1320], [489, 1348], [499, 1376], [519, 1383], [559, 1383], [594, 1383]] },
-  {
-    id: 'sw-south-branch',
-    name: 'Sahara South Loop',
-    // Smooth loop south-east from Sahara South Lane to meet Abandoned Road.
-    points: [[497, 720], [505, 730], [512, 748], [518, 770], [523, 792], [528, 815], [534, 838], [542, 860], [553, 880], [570, 895], [592, 903], [620, 906], [650, 906], [682, 905]],
-  },
 ];
 
 /** Every straight road segment in the city (world coordinates). */
