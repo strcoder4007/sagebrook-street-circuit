@@ -78,10 +78,11 @@ test('traced city has a dense real-city street network and rectangular limits', 
   const jantaBottom = trace('janta-bottom');
   assert.ok(touches(jantaBottom[0]!.ax, jantaBottom[0]!.az, 'janta-left'));
   assert.ok(touches(jantaBottom.at(-1)!.bx, jantaBottom.at(-1)!.bz, 'janta-right'));
-  // Shortened West Spine reconnects around the clusters through Lalji Park Link.
-  const spineLink = trace('west-spine-link');
-  assert.ok(touches(spineLink[0]!.ax, spineLink[0]!.az, 'west-spine-north'));
-  assert.ok(touches(spineLink.at(-1)!.bx, spineLink.at(-1)!.bz, 'lalji-bottom'));
+  // West Edge Road meets the west roundabout directly; Lalji Park Link is removed.
+  assert.equal(trace('west-spine-link').length, 0);
+  const westEdge = trace('west-spine-north').at(-1)!;
+  const rb = ROUNDABOUTS[0]!;
+  assert.ok(Math.abs(Math.hypot(westEdge.bx - rb.x, westEdge.bz - rb.z) - rb.radius) < 0.05);
   // Streets inside cluster zones are single-lane: half-width asphalt, normal footpaths.
   const clusterLane = ROADS.find((road) => road.id === 'janta-right-2')!;
   assert.ok(Math.abs(clusterLane.halfWidth - 4.41 * 0.8 * 0.5) < 1e-6, 'cluster road half-width');

@@ -104,7 +104,7 @@ const ROAD_TRACES: readonly RoadTrace[] = [
   {
     id: 'west-spine-north',
     name: 'West Edge Road',
-    points: [[134, 22], [131, 250], [128, 500], [123, 800], [122.3, 1021]],
+    points: [[134, 22], [131, 250], [128, 500], [123, 800], [122.3, 1021], [122, 1282]],
   },
   {
     id: 'sw-north-coast',
@@ -189,7 +189,6 @@ const ROAD_TRACES: readonly RoadTrace[] = [
   { id: 'lalji-left', name: 'Lalji Park Road', points: [[332, 784], [330, 900], [327, 1000], [330, 1002]] },
   { id: 'lalji-top', name: 'Lalji Park Road', points: [[332, 784], [420, 784], [505, 784]] },
   { id: 'lalji-bottom', name: 'Lalji Park Road', points: [[330, 1002], [420, 1002], [508, 1002]] },
-  { id: 'west-spine-link', name: 'Lalji Park Link', points: [[122.3, 1021], [330, 1002]] },
   { id: 'durga-left', name: 'Durga Park Road', points: [[714, 744], [714, 900], [714, 1112]] },
   { id: 'durga-top', name: 'Durga Park Road', points: [[707, 744], [800, 744], [886, 744]] },
   {
