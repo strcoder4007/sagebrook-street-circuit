@@ -6,19 +6,27 @@
 | --- | --- |
 | Game | **Riny Land** — third-person open-world city driving; no racing, laps or rivals |
 | Stack | Three.js 0.187, TypeScript 7, Vite 8, Playwright (dev only) |
-| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name `riny-land` v0.30.1 |
-| Map | **Scaled traced real-city layout (1,039.2 × 1,209 m, 60% linear scale, same aspect)**: bounds x -619.2..420, z -498..711; west boundary is a north-south lake (`LAKE_SHORE`, water mesh, stone embankment + 56 `lake-bank-*` colliders) extending from the north-west map to the southern Sahara Estate map; 407 road segments (~12.61 km) across the main city, north-west extension and south-west/southern Sahara Estate extension, all 50% wider with wider footpaths (cluster interior asphalt halved to one lane); south-west lakeside duplicates consolidated into one raised Ramgarh Taal Road with clean side-road junctions; West Roundabout (6.732 m centreline radius, 3.15 m half-width); 11 fenced named parks (inset 2.2 m from traced bounds); 13 signposted landmarks incl. Bharat Mata Mandir set back behind a front garden; 8 numbered + 3 New Yaman clusters with overhead entrance arches and 483 identical narrow road-fronting one-storey houses on private walled lawn plots with gates and back-to-back cluster seams; 672 placed houses (155 main-map + 34 south-west/southern + 483 cluster houses), 87 five-storey blocks right of Malhar Park road; big central roundabout pole |
+| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name `riny-land` v0.31.0 |
+| Map | **Scaled traced real-city layout (1,039.2 × 1,209 m, 60% linear scale, same aspect)**: bounds x -619.2..420, z -498..711; west boundary is a north-south lake (`LAKE_SHORE`, water mesh, stone embankment + 56 `lake-bank-*` colliders) extending from the north-west map to the southern Sahara Estate map; 376 road segments (~12.12 km) across the main city, north-west extension and south-west/southern Sahara Estate extension, all 50% wider with wider footpaths (cluster interior asphalt halved to one lane); south-west lakeside duplicates consolidated into one raised Ramgarh Taal Road with clean side-road junctions; West Roundabout (6.732 m centreline radius, 3.15 m half-width); 10 fenced named parks (inset 2.2 m from traced bounds); 12 signposted landmarks incl. Bharat Mata Mandir set back behind a front garden; 8 numbered + 3 New Yaman clusters with overhead entrance arches and 479 identical narrow road-fronting one-storey houses on private walled lawn plots with gates and back-to-back cluster seams; 657 placed houses (146 main-map + 32 south-west/southern + 479 cluster houses), 87 five-storey blocks right of Malhar Park road; big central roundabout pole |
 | Nature | **900 trees** across 5 species, **420 flowering bushes**, **320 flower clusters** |
-| People | **8 NPC types**; 512-colour HSL palette; ~220 walkers in 16 instanced draw calls; car impacts throw pedestrians with speed-scaled impulse |
-| Lamps | **113 breakable cast-iron lamps** (90% reduced, 2 instanced draw calls); hit → collider removed, lamp topples |
+| People | **8 NPC types**; 512-colour HSL palette; ~210 walkers in 16 instanced draw calls; car impacts throw pedestrians with speed-scaled impulse |
+| Lamps | **107 breakable cast-iron lamps** (90% reduced, 2 instanced draw calls); hit → collider removed, lamp topples |
 | HUD | Minimal counters, 0–360 km/h speedometer, **rotating heading-up zoomed local minimap** (280 × 163 m window around the car), **borderless full-map modal on M/Esc**, PAUSED overlay |
 | Controls | Shift **or X** nitrous, M full map, Esc close map, **N** mute; R resets to spawn in front of Bharat Mata Mandir |
 | Build | `npm run build` passes (Vite advisory chunk-size warning only) |
 | Unit tests | `npm run test:unit` — **13/13 passed** |
 | Browser tests | `npm run test:e2e` — **18/18 passed** in Google Chrome, no console errors/warnings |
-| Screenshots | 50 verification PNGs in git-ignored `screenshots/` |
+| Screenshots | 49 verification PNGs in git-ignored `screenshots/` |
 
-## Latest pass — Sahara South Loop removed (v0.30.1)
+## Latest pass — Lake View/Studio removal, Sahara Garden removed, Cluster 1 loop closed (v0.31.0)
+
+- **Lake View / Studio area removed** — deleted `nw-top-lane` and `nw-curve-stub` (Lake View Lane) and `nw-tr-stub1/2` (Studio Lane) from `ROAD_TRACES`, removed the **Lake View Studio** landmark (`landmark-lake-view-studio`), and deleted the 12 traced `mapBuildings.ts` footprints around those lanes/studio (mapBuildings 718 → 706 rects). F.F.P. Play School area stays.
+- **Cluster 8 (Lalji Park) fixed** — removed **Sahara Garden** park (`PARKS` 11 → 10, fence colliders 84 → 80) and `sw-colony-v1128` ("Sahara Garden Road"); trimmed `west-spine-lower` tail so it meets `lalji-bottom` at the loop's south-east corner; `sw-colony-v988` ("Sahara Colony Road") is now the single straight road running south to the boulevard (extended slightly to meet `sw-east-upper`). Seam map updated (removed sw-colony-v1128).
+- **Cluster 1 loop closed** — `atharav-lane-top` now starts on `west-spine-upper` at `[512, 240]` and runs to `[345, 270]` (old dangling west branch removed), closing the Atharav Park road loop.
+- **Counts** — 376 road segments (~12.12 km, 42 names), 10 parks, 12 landmarks, 479 cluster houses (72/49/44/48/67/46/50/45 numbered 1–8; 17/19/22 New Yaman 1–3), 657 placed houses (146 main + 32 SW/southern + 479 cluster), 1,882 vehicle colliders, 666 camera colliders, 107 lamps, 210 NPCs, 900 trees, 420 bushes, 320 flowers, 80 draw calls, ~220k triangles; version **0.31.0**.
+- **Tests** — unit 13/13 (asserts removed lanes/studio/park, closed Atharav loop, Cluster 8 straight road + corner connection); Playwright 18/18 clean console on fresh server (title/checks updated for 10 parks, 49 screenshots); full-map screenshots inspected: Atharav loop closed, Lalji loop clean with one straight road south, NW studio/lanes/buildings gone.
+
+## Previous pass — Sahara South Loop removed (v0.30.1)
 
 - **Sahara South Loop removed** — deleted the `sw-south-branch` road trace (`Sahara South Loop`) from `SW_ROAD_TRACES` in `Layout.ts`; `sw-h720`/`sw-v648` still join `sw-ramgarh` and `sw-v713-south` (Abandoned Road). Roads: 420 → **407 segments** (~12.61 km); full-map labels follow automatically (45 unique road names). Unit test asserts the trace is gone; docs updated.
 - **Tests** — unit 13/13, build passes.

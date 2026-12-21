@@ -35,7 +35,7 @@ function makeTrack(): Track {
 
 test('traced city has a dense real-city street network and rectangular limits', () => {
   const track = makeTrack();
-  assert.ok(ROADS.length > 400, `expected a dense road network, got ${ROADS.length}`);
+  assert.ok(ROADS.length > 350, `expected a dense road network, got ${ROADS.length}`);
   for (const road of ROADS) assert.ok(road.name.trim().length > 0, `unnamed road ${road.id}`);
   assert.equal(track.edges.length, ROADS.length);
   let total = 0;
@@ -59,7 +59,18 @@ test('traced city has a dense real-city street network and rectangular limits', 
   assert.equal(trace('sw-north-colony').length, 0);
   assert.equal(ROADS.some((road) => /^sw-north-\d/.test(road.id)), false);
   assert.ok(touches(trace('sw-colony-v988')[0]!.ax, trace('sw-colony-v988')[0]!.az, 'lalji-bottom'));
-  assert.ok(touches(trace('sw-colony-v1128').at(-1)!.bx, trace('sw-colony-v1128').at(-1)!.bz, 'main-upper'));
+  assert.ok(touches(trace('sw-colony-v988').at(-1)!.bx, trace('sw-colony-v988').at(-1)!.bz, 'sw-east-upper'));
+  assert.equal(trace('sw-colony-v1128').length, 0);
+  assert.equal(touches(trace('west-spine-lower').at(-1)!.bx, trace('west-spine-lower').at(-1)!.bz, 'lalji-bottom'), true);
+  // Cluster 1 Atharav Lane is a closed loop around the park.
+  const athTop = trace('atharav-lane-top');
+  assert.ok(touches(athTop[0]!.ax, athTop[0]!.az, 'west-spine-upper'));
+  assert.ok(touches(athTop.at(-1)!.bx, athTop.at(-1)!.bz, 'atharav-west'));
+  // Removed Lake View / Studio lanes and landmark.
+  for (const id of ['nw-top-lane', 'nw-curve-stub', 'nw-tr-stub1', 'nw-tr-stub2']) {
+    assert.equal(trace(id).length, 0, `removed road ${id}`);
+  }
+  assert.equal(LANDMARKS.some((landmark) => landmark.id === 'landmark-lake-view-studio'), false);
   // West Spine is trimmed at the top arterial and Janta loop is closed at the bottom.
   const westStart = trace('west-spine-north')[0]!;
   const topStart = trace('top-arterial')[0]!;
@@ -88,7 +99,8 @@ test('traced city has a dense real-city street network and rectangular limits', 
   assert.equal(insideCity(CITY_BOUNDS.maxX + 1, 0), false);
   assert.equal(insideCity(0, CITY_BOUNDS.maxZ + 1), false);
   // Lake covers the west boundary from north to south.
-  assert.ok(PARKS.length === 11);
+  assert.ok(PARKS.length === 10);
+  assert.equal(PARKS.some((park) => park.id === 'sahara'), false);
   assert.equal(LANDMARKS.find((landmark) => landmark.id === 'landmark-7taxi')?.name, 'Complex');
   const first = LAKE_SHORE[0]!;
   const last = LAKE_SHORE[LAKE_SHORE.length - 1]!;

@@ -276,7 +276,7 @@ function hashSeed(a: number, b: number): number {
  * Riny Land city district traced from the reference map:
  * - ten named neighbourhood parks with lawns, signs and planted borders,
  * - signposted landmarks (NHAI office, Saumya's Sugarplum, Solarova Energy,
- *   Henry Harvin, HP Children's Academy, Bharat Mata Mandir, Complex (formerly 7Taxi), Sahara Sunset Point, F.F.P. Play School, Lake View Studio, Sahara Estate Cricket Ground, Sahara Estate Lake View Club & Hotel, Lake View Swimming Pool),
+ *   Henry Harvin, HP Children's Academy, Bharat Mata Mandir, Complex (formerly 7Taxi), Sahara Sunset Point, F.F.P. Play School, Sahara Estate Cricket Ground, Sahara Estate Lake View Club & Hotel, Lake View Swimming Pool),
  * - hundreds of low-rise residential and commercial buildings placed on the
  *   exact footprints from the reference map,
  * - the south-west roundabout planter.
@@ -914,7 +914,7 @@ export class CityDistrict {
     addSeam(['west-spine-upper', 'janta-left'], 'x', (-250.0 - 177.1) / 2);
     addSeam(['janta-right', 'singh-left'], 'x', (-120.8 - 61.3) / 2);
     addSeam(['singh-right', 'cluster4-left'], 'x', (-2.5 + 53.3) / 2);
-    addSeam(['west-spine-lower', 'sw-colony-v1128', 'durga-left'], 'x', (-239.3 - 179.7) / 2);
+    addSeam(['west-spine-lower', 'durga-left'], 'x', (-239.3 - 179.7) / 2);
     addSeam(['durga-right', 'bahubali-left'], 'x', (-122.5 - 66.6) / 2);
     addSeam(['bahubali-right', 'cluster5-left'], 'x', (-6.5 + 48.0) / 2);
     const wallH = 0.68;

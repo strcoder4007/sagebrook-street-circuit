@@ -120,10 +120,6 @@ const ROAD_TRACES: readonly RoadTrace[] = [
     style: SW_LOCAL,
   },
   { id: 'nw-janta-ext', name: 'North Colony Lane', points: [[899, 33.8], [899, -45], [900.7, -115], [902.5, -185], [904.2, -255], [906, -339]] },
-  { id: 'nw-top-lane', name: 'Lake View Lane', points: [[412.5, -745], [423, -710], [468.5, -671.5], [564.7, -643.5], [652.2, -613.7], [704.7, -594.5]] },
-  { id: 'nw-curve-stub', name: 'Lake View Lane', points: [[864, -745], [858.7, -710], [850, -666.2], [839.5, -622.5], [827.2, -570], [813.2, -526.2], [797.5, -482.5], [787, -447.5]] },
-  { id: 'nw-tr-stub1', name: 'Studio Lane', points: [[1179, -745], [1173.7, -683.7], [1165, -640], [1158, -605], [1151, -570], [1142.2, -535], [1138.7, -517.5]] },
-  { id: 'nw-tr-stub2', name: 'Studio Lane', points: [[1350.5, -503.5], [1338.2, -465], [1326, -430], [1313.7, -395], [1301.5, -360], [1289.2, -325], [1277, -290], [1264.7, -255], [1256, -234]] },
   {
     id: 'top-arterial',
     name: 'NHAI Arterial Road',
@@ -141,7 +137,7 @@ const ROAD_TRACES: readonly RoadTrace[] = [
   { id: 'north-stub-3', name: 'North Lane 3', points: [[669.7, 33.8], [669.7, 0.5], [676.7, -220], [678.5, -395], [680.2, -465], [687.2, -500], [694.2, -535], [703, -570], [701.2, -605], [720.5, -640], [729.2, -675], [741.5, -710], [746.7, -745]] },
 
   // ---- Atharav Park loop and West Spine -----------------------------------
-  { id: 'atharav-lane-top', name: 'Atharav Lane', points: [[220, 232], [272, 256], [345, 270]] },
+  { id: 'atharav-lane-top', name: 'Atharav Lane', points: [[512, 240], [430, 252], [345, 270]] },
   { id: 'atharav-west', name: 'Atharav Lane', points: [[345, 270], [340, 450], [335, 568]] },
   { id: 'atharav-south', name: 'Atharav Lane', points: [[335, 568], [420, 568], [507, 565]] },
   {
@@ -152,7 +148,7 @@ const ROAD_TRACES: readonly RoadTrace[] = [
   {
     id: 'west-spine-lower',
     name: 'West Spine Road',
-    points: [[505, 651], [505, 724], [507, 900], [511, 990], [524, 1014], [537, 1024]],
+    points: [[505, 651], [505, 724], [507, 900], [511, 990], [508, 1002]],
   },
 
   // ---- Janta, Singh and Cluster 4 blocks ----------------------------------
@@ -318,8 +314,7 @@ interface SwRoadTrace {
 const SW_ROAD_TRACES: readonly SwRoadTrace[] = [
   { id: 'sw-east-upper', name: 'Main Boulevard Eastbound', points: [[730, 267], [760, 268], [850, 268], [950, 270], [1050, 272], [1178, 275]], style: SW_ARTERIAL },
   { id: 'sw-east-lower', name: 'Main Boulevard Westbound', points: [[730, 292], [770, 294], [850, 294], [950, 295], [1050, 297], [1178, 302]], style: SW_ARTERIAL },
-  { id: 'sw-colony-v988', name: 'Sahara Colony Road', points: [[988, -23], [988, 140], [988, 269]] },
-  { id: 'sw-colony-v1128', name: 'Sahara Garden Road', points: [[1128, 0], [1128, 132], [1140, 146], [1178, 150], [1178, 275]] },
+  { id: 'sw-colony-v988', name: 'Sahara Colony Road', points: [[988, -23], [988, 140], [988, 270.76]] },
   {
     id: 'sw-sahara-west',
     name: 'Sahara Estate Club Road',
@@ -463,7 +458,6 @@ const PARK_TRACES: readonly ParkTrace[] = [
   { id: 'cluster4', name: 'Cluster 4 Park', sub: 'क्लस्टर 4 पार्क', rect: [1422, 1533, 257, 569], cx: 1478, cz: 413 },
   { id: 'vrindavani', name: 'Vrindavani Park', sub: 'वृंदावनी पार्क', rect: [1899, 2013, 139, 354], cx: 1956, cz: 247 },
   { id: 'lalji', name: 'Lalji Park', sub: 'लालजी पार्क', rect: [348, 487, 802, 990], cx: 418, cz: 896 },
-  { id: 'sahara', name: 'Sahara Garden', sub: 'सहारा गार्डन', rect: [1142, 1178, 6, 84], cx: 1160, cz: 45, shaded: true, space: 'sw' },
   { id: 'durga', name: 'Durga Park', sub: 'दुर्गा पार्क', rect: [728, 846, 757, 1099], cx: 787, cz: 928, shaded: true },
   { id: 'bahubali', name: 'Bahubali Park', sub: 'बाहुबली पार्क', rect: [1068, 1210, 764, 1099], cx: 1139, cz: 932 },
   { id: 'cluster5', name: 'Cluster 5 Park', sub: 'क्लस्टर 5 पार्क', rect: [1415, 1518, 788, 1102], cx: 1467, cz: 945 },
@@ -719,18 +713,6 @@ export const LANDMARKS: readonly LandmarkDef[] = [
     depth: 22 * LAYOUT_SCALE,
     signWidth: 15 * LAYOUT_SCALE,
     kind: 'school',
-    facing: 1,
-  },
-  {
-    id: 'landmark-lake-view-studio',
-    name: 'Lake View Studio',
-    sub: 'लेक व्यू स्टूडियो',
-    x: mapX(556),
-    z: mapZ(-682),
-    width: 22 * LAYOUT_SCALE,
-    depth: 14 * LAYOUT_SCALE,
-    signWidth: 11 * LAYOUT_SCALE,
-    kind: 'shop',
     facing: 1,
   },
   {

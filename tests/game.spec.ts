@@ -1490,7 +1490,7 @@ test('car impacts throw pedestrians away from the road', async ({ page }) => {
   expect(messages).toEqual([]);
 });
 
-test('traced city: eleven fenced parks, NPC crowd, plants, landmarks, local minimap and full-map modal', async ({ page }) => {
+test('traced city: ten fenced parks, NPC crowd, plants, landmarks, local minimap and full-map modal', async ({ page }) => {
   const messages = await openGame(page);
   const state = await getState(page);
 
@@ -1532,6 +1532,8 @@ test('traced city: eleven fenced parks, NPC crowd, plants, landmarks, local mini
   ]) {
     expect(ids.some((id: string) => id.startsWith(prefix)), `missing collider ${prefix}`).toBe(true);
   }
+  expect(ids.some((id: string) => id.startsWith('landmark-lake-view-studio-'))).toBe(false);
+  expect(ids.some((id: string) => id.startsWith('park-sign-sahara-'))).toBe(false);
   for (const park of PARKS) {
     expect(
       ids.some((id: string) => id.startsWith(`park-sign-${park.id}-`)),
@@ -1558,7 +1560,7 @@ test('traced city: eleven fenced parks, NPC crowd, plants, landmarks, local mini
   const leftZone = colliders.filter(
     (box: any) => box.id.startsWith('grid-b-') && box.centerX < mapX(1846),
   );
-  expect(leftZone.length).toBeGreaterThan(60);
+  expect(leftZone.length).toBeGreaterThan(50);
   for (const box of leftZone) {
     expect(box.maxY - box.minY, `house ${box.id} storey height`).toBeLessThan(13);
   }
@@ -1896,17 +1898,12 @@ test('parks, roundabout, traced colony streets and landmarks are built and driva
   await page.waitForTimeout(450);
   await page.screenshot({ path: 'screenshots/40-park-boundary.png' });
 
-  // North-west extension: F.F.P. Play School and Lake View Studio.
+  // North-west extension: F.F.P. Play School.
   const ffp = LANDMARKS.find((l) => l.id === 'landmark-ffp-school')!;
   await teleport(page, ffp.x, ffp.z + 32 * LAYOUT_SCALE, { yaw: Math.PI, speed: 0 });
   await setCamera(page, 0, 0.24, 13);
   await page.waitForTimeout(450);
   await page.screenshot({ path: 'screenshots/42-ffp-play-school.png' });
-  const studio = LANDMARKS.find((l) => l.id === 'landmark-lake-view-studio')!;
-  await teleport(page, studio.x, studio.z + 24 * LAYOUT_SCALE, { yaw: Math.PI, speed: 0 });
-  await setCamera(page, 0, 0.24, 13);
-  await page.waitForTimeout(450);
-  await page.screenshot({ path: 'screenshots/43-lake-view-studio.png' });
 
   // Southern Sahara Estate extension: cricket ground, lake view club & hotel, swimming pool.
   const cricket = LANDMARKS.find((l) => l.id === 'landmark-cricket-ground')!;
