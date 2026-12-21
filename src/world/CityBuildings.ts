@@ -37,6 +37,7 @@ import {
   type LandmarkDef,
   type ParkDef,
 } from './Layout';
+import { westElevationAt } from './Terrain';
 import { MAP_BUILDINGS } from './mapBuildings';
 import { SW_BUILDINGS } from './swBuildings';
 import type { Track } from './Track';
@@ -1940,8 +1941,12 @@ export class CityDistrict {
       const cx = left, cz = b[1];
       const dx = b[0], dz = b[1];
       positions.push(
-        ax, waterY, az, cx, waterY, cz, bx, waterY, bz,
-        bx, waterY, bz, cx, waterY, cz, dx, waterY, dz,
+        ax, waterY + westElevationAt(ax, az), az,
+        cx, waterY + westElevationAt(cx, cz), cz,
+        bx, waterY + westElevationAt(bx, bz), bz,
+        bx, waterY + westElevationAt(bx, bz), bz,
+        cx, waterY + westElevationAt(cx, cz), cz,
+        dx, waterY + westElevationAt(dx, dz), dz,
       );
       for (const [px, pz] of [[ax, az], [cx, cz], [bx, bz], [bx, bz], [cx, cz], [dx, dz]]) {
         uvs.push(px / 16, pz / 16);
@@ -1972,8 +1977,9 @@ export class CityDistrict {
       const off = 0.28;
       const mx = (a[0] + b[0]) / 2 + dirZ * off;
       const mz = (a[1] + b[1]) / 2 - dirX * off;
-      kit.addBox(this.group, stone, len + 0.3, 0.46, 0.56, mx, baseY + 0.23, mz, rot);
-      kit.addBox(this.group, stoneCap, len + 0.34, 0.1, 0.7, mx, baseY + 0.5, mz, rot);
+      const segY = baseY + westElevationAt(mx, mz);
+      kit.addBox(this.group, stone, len + 0.3, 0.46, 0.56, mx, segY + 0.23, mz, rot);
+      kit.addBox(this.group, stoneCap, len + 0.34, 0.1, 0.7, mx, segY + 0.5, mz, rot);
       this.addCollider(
         `lake-bank-${i}`,
         mx,
@@ -1981,8 +1987,8 @@ export class CityDistrict {
         len / 2 + 0.25,
         0.42,
         rot,
-        baseY - 0.6,
-        baseY + 1.0,
+        segY - 0.6,
+        segY + 1.0,
         true,
         false,
       );

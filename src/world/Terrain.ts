@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry, Color, Mesh, MeshStandardMaterial } from 'three';
 import { CONFIG } from '../config.ts';
+import { CITY_BOUNDS } from './Layout.ts';
 import { clamp, lerp, smoothstep } from '../utils/MathUtils.ts';
 
 export interface TerrainPad {
@@ -9,6 +10,16 @@ export interface TerrainPad {
   blend: number;
   height: number;
   dirt: boolean;
+}
+
+export const WEST_ELEVATION_EDGE =
+  CITY_BOUNDS.minX + (CITY_BOUNDS.maxX - CITY_BOUNDS.minX) * CONFIG.track.westElevationFraction;
+
+/** Height lift of the elevated western 10% plateau (0 east of the ramp). */
+export function westElevationAt(x: number, _z = 0): number {
+  if (x >= WEST_ELEVATION_EDGE) return 0;
+  const t = clamp((WEST_ELEVATION_EDGE - x) / CONFIG.track.westElevationRamp, 0, 1);
+  return CONFIG.track.westElevationHeight * t * t * (3 - 2 * t);
 }
 
 /** Rolling hills before building pads are flattened into the landscape. */
@@ -76,7 +87,7 @@ export class Terrain {
       const influence = 1 - smoothstep(pad.radius, outer, distance);
       height = lerp(height, pad.height, influence);
     }
-    return height;
+    return height + westElevationAt(x, z);
   }
 
   dispose(): void {

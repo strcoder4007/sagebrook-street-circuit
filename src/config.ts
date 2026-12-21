@@ -29,6 +29,10 @@ export const CONFIG = {
     /** Ramgarh Taal Road beside Riny Lake sits on a raised causeway with ground-level ramps. */
     lakeRoadHeight: 2.4,
     lakeRoadRamp: 14.4,
+    /** The western 10% of the map is an elevated plateau (matches the lake road lift). */
+    westElevationFraction: 0.1,
+    westElevationHeight: 2.4,
+    westElevationRamp: 24,
   },
   car: {
     wheelbase: 3.06,
@@ -79,10 +83,10 @@ export const CONFIG = {
     collisionYawFactor: 0.011,
     collisionMaxYawKick: 0.17,
     collisionSlop: 0.003,
-    /** Spawn on Sahara Estate Club Road directly in front of Bharat Mata Mandir. */
+    /** Spawn on Sahara Estate Club Road directly in front of Bharat Mata Mandir, facing east. */
     spawnX: -396.8514,
     spawnZ: 189.66,
-    spawnYaw: Math.PI,
+    spawnYaw: Math.PI / 2,
   },
   camera: {
     fov: 58,

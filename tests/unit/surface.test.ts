@@ -36,6 +36,7 @@ function makeTrack(): Track {
 test('traced city has a dense real-city street network and rectangular limits', () => {
   const track = makeTrack();
   assert.ok(ROADS.length > 400, `expected a dense road network, got ${ROADS.length}`);
+  for (const road of ROADS) assert.ok(road.name.trim().length > 0, `unnamed road ${road.id}`);
   assert.equal(track.edges.length, ROADS.length);
   let total = 0;
   for (const edge of track.edges) {
@@ -68,6 +69,10 @@ test('traced city has a dense real-city street network and rectangular limits', 
   const jantaBottom = trace('janta-bottom');
   assert.ok(touches(jantaBottom[0]!.ax, jantaBottom[0]!.az, 'janta-left'));
   assert.ok(touches(jantaBottom.at(-1)!.bx, jantaBottom.at(-1)!.bz, 'janta-right'));
+  // Shortened West Spine reconnects around the clusters through Lalji Park Link.
+  const spineLink = trace('west-spine-link');
+  assert.ok(touches(spineLink[0]!.ax, spineLink[0]!.az, 'west-spine-north'));
+  assert.ok(touches(spineLink.at(-1)!.bx, spineLink.at(-1)!.bz, 'lalji-bottom'));
   // Streets inside cluster zones are single-lane: half-width asphalt, normal footpaths.
   const clusterLane = ROADS.find((road) => road.id === 'janta-right-2')!;
   assert.ok(Math.abs(clusterLane.halfWidth - 4.41 * 0.5) < 1e-6, 'cluster road half-width');
@@ -142,6 +147,15 @@ test('surfaceInfoAt classifies road, pavement and grass with matching heights', 
   track.surfaceInfoAt(CITY_BOUNDS.maxX - 12, CITY_BOUNDS.maxZ - 12, info);
   assert.equal(info.surface, 'grass');
   assert.ok(Math.abs(info.height - track.groundY) < 1e-6);
+
+  // Whole western 10% plateau is elevated, including grass/lake terrain and its lake road.
+  track.surfaceInfoAt(CITY_BOUNDS.minX + 20, 0, info);
+  assert.equal(info.surface, 'grass');
+  assert.ok(Math.abs(info.height - (track.groundY + CONFIG.track.westElevationHeight)) < 1e-6, 'west plateau grass');
+  const southLakeRoad = ROADS.find((r) => r.id === 'sw-ramgarh-38')!;
+  track.surfaceInfoAt((southLakeRoad.ax + southLakeRoad.bx) / 2, (southLakeRoad.az + southLakeRoad.bz) / 2, info);
+  assert.equal(info.surface, 'road');
+  assert.ok(info.height >= track.roadY + CONFIG.track.westElevationHeight - 1e-6, 'west plateau road');
 
   // Roundabout: ring road, paved island and outer pavement.
   const rb = ROUNDABOUTS[0]!;

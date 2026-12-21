@@ -241,6 +241,8 @@ test('loads Riny Land open world with detailed streets and a minimal clean HUD',
   expect(state.world.uniqueClothingColors).toBeGreaterThanOrEqual(120);
   expect(state.world.spawn.x).toBeCloseTo(-661.419 * LAYOUT_SCALE, 1);
   expect(state.world.spawn.z).toBeCloseTo(316.1 * LAYOUT_SCALE, 1);
+  expect(Math.cos(state.car.yaw)).toBeCloseTo(0, 2);
+  expect(Math.sin(state.car.yaw)).toBeCloseTo(1, 2);
 
   expect(state.renderer.calls).toBeLessThan(900);
   expect(state.renderer.triangles).toBeGreaterThan(500000);
@@ -1574,7 +1576,7 @@ test('traced city: eleven fenced parks, NPC crowd, plants, landmarks, local mini
   const cluster8Houses = clusterHouses.filter((box: any) =>
     box.id.startsWith('cluster-house-cluster-8-'),
   );
-  expect(cluster8Houses.length).toBeGreaterThan(60);
+  expect(cluster8Houses.length).toBeGreaterThan(35);
   for (const box of clusterHouses) {
     expect(box.maxY - box.minY, `cluster house ${box.id} height`).toBeLessThan(8);
     expect(box.halfWidth, `cluster house ${box.id} width`).toBeCloseTo(templateHouse.halfWidth, 4);
@@ -1635,7 +1637,7 @@ test('traced city: eleven fenced parks, NPC crowd, plants, landmarks, local mini
   expect(mapAtSpawn.colored).toBeGreaterThan(80);
   expect(mapAtSpawn.width / mapAtSpawn.height).toBeCloseTo(512 / 298, 2);
   // The local minimap rotates with the car heading (same position, different yaw).
-  await teleport(page, state.world.spawn.x, state.world.spawn.z, { yaw: Math.PI / 2, speed: 0 });
+  await teleport(page, state.world.spawn.x, state.world.spawn.z, { yaw: 0, speed: 0 });
   await page.waitForTimeout(160);
   const mapAtEast = await minimapCheck(false);
   expect(mapAtEast.data).not.toBe(mapAtSpawn.data);

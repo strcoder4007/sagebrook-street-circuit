@@ -193,6 +193,7 @@ const ROAD_TRACES: readonly RoadTrace[] = [
   { id: 'lalji-left', name: 'Lalji Park Road', points: [[332, 784], [330, 900], [327, 1000], [330, 1002]] },
   { id: 'lalji-top', name: 'Lalji Park Road', points: [[332, 784], [420, 784], [505, 784]] },
   { id: 'lalji-bottom', name: 'Lalji Park Road', points: [[330, 1002], [420, 1002], [508, 1002]] },
+  { id: 'west-spine-link', name: 'Lalji Park Link', points: [[122.3, 1021], [330, 1002]] },
   { id: 'durga-left', name: 'Durga Park Road', points: [[714, 744], [714, 900], [714, 1112]] },
   { id: 'durga-top', name: 'Durga Park Road', points: [[707, 744], [800, 744], [886, 744]] },
   {
@@ -559,7 +560,7 @@ const CLUSTER_TRACES: readonly ClusterTrace[] = [
   { id: 'cluster-5', name: 'Cluster 5', rect: [1350, 630, 1702, 1240], banner: [1514, 1226, 1.55] },
   { id: 'cluster-6', name: 'Cluster 6', rect: [990, 630, 1340, 1240], banner: [1326, 1134, 3.133] },
   { id: 'cluster-7', name: 'Cluster 7', rect: [660, 630, 980, 1240], banner: [864, 1226, 1.543] },
-  { id: 'cluster-8', name: 'Cluster 8', rect: [140, 630, 650, 1240], banner: [384, 1226, 1.571] },
+  { id: 'cluster-8', name: 'Cluster 8', rect: [140, 630, 650, 1022], banner: [384, 1226, 1.571] },
   { id: 'new-yaman-cluster-1', name: 'New Yaman Cluster 1', rect: [650, -240, 900, 0], banner: [686, -16, -1.603] },
   { id: 'new-yaman-cluster-2', name: 'New Yaman Cluster 2', rect: [250, -360, 480, -100], banner: [290, -116, -1.571] },
   { id: 'new-yaman-cluster-3', name: 'New Yaman Cluster 3', rect: [500, -560, 760, -260], banner: [692, -276, -1.581] },

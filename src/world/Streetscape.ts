@@ -300,11 +300,9 @@ export class Streetscape {
 
   private placeOnEdge(edge: StreetEdge, along: number, lateral: number, y: number): Group {
     const group = new Group();
-    group.position.set(
-      edge.ax + edge.dirX * along + edge.rightX * lateral,
-      y,
-      edge.az + edge.dirZ * along + edge.rightZ * lateral,
-    );
+    const x = edge.ax + edge.dirX * along + edge.rightX * lateral;
+    const z = edge.az + edge.dirZ * along + edge.rightZ * lateral;
+    group.position.set(x, y + this.track.elevationAt(x, z, edge.name), z);
     group.rotation.y = edge.yaw;
     this.group.add(group);
     return group;

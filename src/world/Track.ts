@@ -24,7 +24,7 @@ import {
   type RoundaboutDef,
   type StraightRoadDef,
 } from './Layout.ts';
-import type { Terrain } from './Terrain.ts';
+import { WEST_ELEVATION_EDGE, westElevationAt, type Terrain } from './Terrain.ts';
 
 export type SurfaceKind = 'road' | 'pavement' | 'grass';
 
@@ -333,23 +333,29 @@ export class Track {
     return clearance;
   }
 
+  /** Height lift for a road/pavement point (west plateau + lake causeway). */
+  elevationAt(x: number, z: number, roadName?: string): number {
+    return Math.max(westElevationAt(x, z), roadName === LAKE_ROAD_NAME ? this.lakeElevationAt(x, z) : 0);
+  }
+
   /** Road, pavement or grass at a world point plus the matching ride height. */
   surfaceInfoAt(x: number, z: number, out: SurfaceInfo): void {
     let hasRoad = false;
     let hasPavement = false;
     let roadElevation = 0;
     let pavementElevation = 0;
+    const westLift = westElevationAt(x, z);
     for (let i = 0; i < ROADS.length; i++) {
       const road = ROADS[i]!;
       const d = distanceToSegment(x, z, road.ax, road.az, road.bx, road.bz).distance;
       if (d <= road.halfWidth + 1e-7) {
         hasRoad = true;
-        if (road.name === LAKE_ROAD_NAME) roadElevation = this.lakeElevationAt(x, z);
+        roadElevation = Math.max(roadElevation, this.elevationAt(x, z, road.name));
         break;
       }
       if (d <= road.halfWidth + road.kerbWidth + road.sidewalkWidth + 1e-7) {
         hasPavement = true;
-        if (road.name === LAKE_ROAD_NAME) pavementElevation = Math.max(pavementElevation, this.lakeElevationAt(x, z));
+        pavementElevation = Math.max(pavementElevation, this.elevationAt(x, z, road.name));
       }
     }
     if (!hasRoad) {
@@ -358,11 +364,13 @@ export class Track {
         const d = distanceToRoundabout(x, z, rb);
         if (d <= rb.halfWidth) {
           hasRoad = true;
+          roadElevation = Math.max(roadElevation, westLift);
           break;
         }
         const radial = Math.hypot(x - rb.x, z - rb.z);
         if (d <= rb.halfWidth + rb.kerbWidth + rb.sidewalkWidth || radial < rb.radius - rb.halfWidth) {
           hasPavement = true;
+          pavementElevation = Math.max(pavementElevation, westLift);
         }
       }
     }
@@ -724,8 +732,11 @@ export class Track {
       const yRoad = this.roadY + (edge.index % 5) * 0.00022;
       const yPave = paveBaseY + (edge.index % 7) * 0.00006;
       const full = edge.halfWidth + edge.kerbWidth + edge.sidewalkWidth;
+      const westEdge = Math.min(edge.ax, edge.bx) < WEST_ELEVATION_EDGE + CONFIG.track.westElevationRamp;
       const elevation =
-        edge.name === LAKE_ROAD_NAME ? (x: number, z: number): number => this.lakeElevationAt(x, z) : undefined;
+        edge.name === LAKE_ROAD_NAME || westEdge
+          ? (x: number, z: number): number => this.elevationAt(x, z, edge.name)
+          : undefined;
       const elevAt = elevation ?? (() => 0);
       const stripFrom = -(miterStart[edge.index] ?? 0);
       const stripTo = edge.length + (miterEnd[edge.index] ?? 0);
@@ -776,7 +787,7 @@ export class Track {
             }
             const yaTop = this.sidewalkY + elevAt(p0x, p0z);
             const ybTop = this.sidewalkY + elevAt(p1x, p1z);
-            const bottom = this.groundY - 0.06;
+            const bottom = this.terrain.getHeightAt(pmx, pmz) - 0.06;
             if (Math.max(yaTop, ybTop) - bottom > 0.28) {
               pushVerticalQuad(boundaryPositions, boundaryColors, p0x, p0z, p1x, p1z, bottom, bottom, yaTop, ybTop, COLOR_RETAINING);
             }

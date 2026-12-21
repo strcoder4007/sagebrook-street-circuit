@@ -143,6 +143,75 @@ export class Minimap {
     ctx.clearRect(0, 0, FULL_W, FULL_H);
     ctx.drawImage(this.fullCanvas, 0, 0);
 
+    // Road names: one label per named road, rotated along its longest trace.
+    const roadsByName = new Map<string, Array<(typeof ROADS)[number]>>();
+    for (const road of ROADS) {
+      const name = road.name.trim();
+      if (!name) continue;
+      let group = roadsByName.get(name);
+      if (!group) {
+        group = [];
+        roadsByName.set(name, group);
+      }
+      group.push(road);
+    }
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '700 14px "Avenir Next", "Segoe UI", Arial, sans-serif';
+    for (const [name, group] of roadsByName) {
+      const traces = new Map<string, Array<(typeof ROADS)[number]>>();
+      for (const road of group) {
+        const key = road.id.replace(/-\d+$/, '');
+        let trace = traces.get(key);
+        if (!trace) {
+          trace = [];
+          traces.set(key, trace);
+        }
+        trace.push(road);
+      }
+      let best: Array<(typeof ROADS)[number]> = group;
+      let bestLength = -1;
+      for (const trace of traces.values()) {
+        const length = trace.reduce((sum, road) => sum + Math.hypot(road.bx - road.ax, road.bz - road.az), 0);
+        if (length > bestLength) {
+          bestLength = length;
+          best = trace;
+        }
+      }
+      let remaining = bestLength / 2;
+      let ax = best[0]!.ax;
+      let az = best[0]!.az;
+      let angle = 0;
+      for (const road of best) {
+        const len = Math.hypot(road.bx - road.ax, road.bz - road.az);
+        if (remaining <= len || road === best[best.length - 1]) {
+          const t = len > 1e-6 ? Math.max(0, Math.min(1, remaining / len)) : 0.5;
+          ax = road.ax + (road.bx - road.ax) * t;
+          az = road.az + (road.bz - road.az) * t;
+          angle = Math.atan2(road.bz - road.az, road.bx - road.ax);
+          break;
+        }
+        remaining -= len;
+      }
+      if (angle > Math.PI / 2 || angle < -Math.PI / 2) angle += Math.PI;
+      const halfText = ctx.measureText(name).width / 2;
+      const cos = Math.abs(Math.cos(angle));
+      const sin = Math.abs(Math.sin(angle));
+      const extentX = cos * halfText + sin * 8;
+      const extentY = sin * halfText + cos * 8;
+      const labelX = Math.max(extentX + 4, Math.min(FULL_W - extentX - 4, this.fullToX(ax)));
+      const labelZ = Math.max(extentY + 4, Math.min(FULL_H - extentY - 4, this.fullToY(az)));
+      ctx.save();
+      ctx.translate(labelX, labelZ);
+      ctx.rotate(angle);
+      ctx.lineWidth = 3.2;
+      ctx.strokeStyle = 'rgba(255,250,240,0.92)';
+      ctx.strokeText(name, 0, 0);
+      ctx.fillStyle = '#3f4d5a';
+      ctx.fillText(name, 0, 0);
+      ctx.restore();
+    }
+
     // Park names.
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
