@@ -676,6 +676,7 @@ export class CityDistrict {
       border: '#d8b45c',
     });
     kit.addPlane(signGroup, signMat, width, boardH, 0, 2.3, 0.09);
+    kit.addPlane(signGroup, signMat, width, boardH, 0, 2.3, -0.09, Math.PI);
     this.addCollider(
       `park-sign-${park.id}`,
       x,
@@ -1297,6 +1298,7 @@ export class CityDistrict {
       border: signStyle.border,
     });
     kit.addPlane(parent, signMat, width, signH, 0, y, z + 0.09);
+    kit.addPlane(parent, signMat, width, signH, 0, y, z - 0.09, Math.PI);
     void height;
   }
 
@@ -1496,12 +1498,7 @@ export class CityDistrict {
     kit.addBox(g, trim, w + 0.24, 0.28, d + 0.24, 0, h, 0);
     kit.addBox(g, roof, w - 0.6, 0.2, d - 0.6, 0, h + 0.2, 0);
     if (lm.kind === 'school') {
-      // Gable roof wings + entrance portico.
-      for (const side of [-1, 1]) {
-        const wingW = w * 0.32;
-        kit.addBox(g, wall, wingW, h + 0.6, d + 0.4, side * (w * 0.42), (h + 0.6) / 2, 0);
-        kit.addBox(g, roof, wingW + 0.7, 0.4, d + 1.0, side * (w * 0.42), h + 0.85, 0);
-      }
+      // Entrance portico (kept flush so every facade window stays visible).
       kit.addBox(g, trim, 12, 3.6, 2.4, 0, 1.8, d / 2 + 1.2);
       kit.addBox(g, roof, 12.6, 0.3, 3.0, 0, 3.75, d / 2 + 1.2);
       kit.addBox(g, glass, 3.2, 2.4, 0.16, 0, 1.7, d / 2 + 2.44);
@@ -1524,17 +1521,41 @@ export class CityDistrict {
       kit.addBox(g, trim, 2.8, 3.1, 0.2, 0, 1.55, d / 2 + 0.08);
       kit.addBox(g, wall, 1.5, 2.5, 0.12, 0, 1.45, d / 2 + 0.2);
     }
-    // Windows along the front and rear facades.
+    // Windows along the front, rear and side facades.
+    const hasDoor =
+      lm.kind === 'office' || lm.kind === 'shop' || lm.kind === 'bakery' || lm.kind === 'hotel';
     const bays = Math.max(2, Math.floor(w / 4.2));
     const bayW = w / bays;
     for (let floor = 0; floor < spec.floors; floor++) {
       const wy = floor * floorH + 1.95;
       for (let b = 0; b < bays; b++) {
+        if (floor === 0 && hasDoor && b === Math.floor(bays / 2)) continue;
         const bx = -w / 2 + bayW * (b + 0.5);
         const winW = Math.min(1.7, bayW * 0.48);
         const mat = floor === 0 && lm.kind !== 'office' && b % 2 === 0 ? glassWarm : glass;
         kit.addBox(g, mat, winW, 1.55, 0.12, bx, wy, d / 2 + 0.04);
         kit.addBox(g, mat, winW, 1.55, 0.12, bx, wy, -d / 2 - 0.04);
+      }
+      const sideBays = Math.max(1, Math.floor(d / 4.2));
+      const sideBayD = d / sideBays;
+      for (let b = 0; b < sideBays; b++) {
+        const bz = -d / 2 + sideBayD * (b + 0.5);
+        const winW = Math.min(1.7, sideBayD * 0.48);
+        const mat = floor === 0 && lm.kind !== 'office' && b % 2 === 0 ? glassWarm : glass;
+        kit.addPlane(g, mat, winW, 1.55, w / 2 + 0.04, wy, bz, Math.PI / 2);
+        kit.addPlane(g, mat, winW, 1.55, -w / 2 - 0.04, wy, bz, -Math.PI / 2);
+      }
+    }
+    if (hasDoor) {
+      const doorMat = kit.material(0x4a3628, 0.85);
+      const doorW = lm.kind === 'hotel' ? 2.2 : 1.35;
+      const doorH = lm.kind === 'hotel' ? 2.45 : 2.15;
+      kit.addBox(g, doorMat, doorW, doorH, 0.12, 0, doorH / 2 + 0.05, d / 2 + 0.06);
+      if (lm.kind === 'hotel') {
+        kit.addBox(g, trim, doorW + 1.3, 0.18, 1.1, 0, 2.8, d / 2 + 0.5);
+        for (const sx of [-1, 1]) {
+          kit.addBox(g, trim, 0.18, 2.8, 0.18, sx * (doorW / 2 + 0.4), 1.4, d / 2 + 0.92);
+        }
       }
     }
     // Signboard mounted on the front facade.
@@ -1933,19 +1954,19 @@ export class CityDistrict {
     const flowerYellow = kit.material(0xf0c95a, 0.85);
     for (const rb of ROUNDABOUTS) {
       const islandR = rb.radius - rb.halfWidth;
-      const planterR = Math.max(2.2, islandR - 4.2);
-      kit.addCylinder(this.group, stone, planterR, 0.28, rb.x, baseY + 0.14, rb.z);
-      kit.addCylinder(this.group, soil, planterR - 0.45, 0.34, rb.x, baseY + 0.24, rb.z);
+      const planterR = Math.max(0.9, islandR * 0.58);
+      kit.addCylinder(this.group, stone, planterR, 0.24, rb.x, baseY + 0.12, rb.z);
+      kit.addCylinder(this.group, soil, Math.max(0.45, planterR - 0.28), 0.3, rb.x, baseY + 0.22, rb.z);
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * Math.PI * 2;
-        const rr = planterR * 0.55;
+        const rr = planterR * 0.56;
         kit.addCylinder(
           this.group,
           i % 2 === 0 ? flowerRed : flowerYellow,
-          0.35,
-          0.35,
+          0.24,
+          0.26,
           rb.x + Math.cos(a) * rr,
-          baseY + 0.55,
+          baseY + 0.48,
           rb.z + Math.sin(a) * rr,
         );
       }
@@ -1961,25 +1982,27 @@ export class CityDistrict {
         false,
         false,
       );
-      // Big central pole landmark in the middle of the roundabout.
+      // Central pole landmark scaled to the roundabout.
       const poleMat = kit.material(0x34403d, 0.52, 0.35);
       const gold = kit.material(0xd8b45c, 0.45, 0.35);
-      kit.addCylinder(this.group, stone, planterR * 0.42, 0.6, rb.x, baseY + 0.3, rb.z);
-      kit.addCylinder(this.group, poleMat, 0.34, 20, rb.x, baseY + 10.3, rb.z);
-      for (const height of [10.8, 15.4]) {
-        kit.addCylinder(this.group, gold, 0.5, 0.22, rb.x, baseY + height, rb.z);
+      const poleH = 12;
+      const poleBase = baseY + 0.45;
+      kit.addCylinder(this.group, stone, planterR * 0.45, 0.5, rb.x, baseY + 0.25, rb.z);
+      kit.addCylinder(this.group, poleMat, 0.22, poleH, rb.x, poleBase + poleH / 2, rb.z);
+      for (const frac of [0.55, 0.8]) {
+        kit.addCylinder(this.group, gold, 0.34, 0.16, rb.x, poleBase + poleH * frac, rb.z);
       }
-      kit.addCylinder(this.group, gold, 0.62, 0.9, rb.x, baseY + 20.6, rb.z);
-      kit.addCylinder(this.group, gold, 0.16, 1.2, rb.x, baseY + 21.6, rb.z);
+      kit.addCylinder(this.group, gold, 0.42, 0.7, rb.x, poleBase + poleH + 0.35, rb.z);
+      kit.addCylinder(this.group, gold, 0.11, 0.9, rb.x, poleBase + poleH + 1.15, rb.z);
       this.addCollider(
         `roundabout-pole-${rb.id}`,
         rb.x,
         rb.z,
-        0.55,
-        0.55,
+        0.38,
+        0.38,
         0,
         baseY,
-        baseY + 22.2,
+        poleBase + poleH + 1.8,
         false,
         false,
       );

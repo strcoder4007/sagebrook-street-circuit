@@ -6,7 +6,7 @@
 | --- | --- |
 | Game | **Riny Land** — third-person open-world city driving; no racing, laps or rivals |
 | Stack | Three.js 0.187, TypeScript 7, Vite 8, Playwright (dev only) |
-| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name `riny-land` v0.35.0 |
+| Repository | `https://github.com/strcoder4007/sagebrook-street-circuit` (`main`) — app/package name `riny-land` v0.36.0 |
 | Map | **Scaled traced real-city layout (831.36 × 967.2 m, 48% linear scale, same aspect; 20% smaller than the previous 0.6 layout)**: bounds x -495.36..336, z -398.4..568.8; west boundary is a north-south lake (`LAKE_SHORE`, water mesh, stone embankment + 56 `lake-bank-*` colliders) extending from the north-west map to the southern Sahara Estate map; 404 road segments (~10.08 km) across the main city, north-west extension and south-west/southern Sahara Estate extension, all 50% wider with wider footpaths (cluster interior asphalt halved to one lane); south-west lakeside duplicates consolidated into one raised Ramgarh Taal Road with clean side-road junctions; West Roundabout (5.386 m centreline radius, 2.52 m half-width); 10 fenced named parks (inset 2.2 m from traced bounds); 12 signposted landmarks incl. Bharat Mata Mandir set back behind a front garden; 8 numbered + 3 New Yaman clusters with overhead entrance arches and 363 identical narrow road-fronting one-storey houses on private walled lawn plots with gates and back-to-back cluster seams; 534 placed houses (142 main-map + 29 south-west/southern + 363 cluster houses), 85 five-storey blocks right of Malhar Park road; big central roundabout pole |
 | Nature | **900 trees** across 5 species, **420 flowering bushes**, **320 flower clusters** |
 | People | **8 NPC types**; 512-colour HSL palette; ~206 walkers in 16 instanced draw calls; car impacts throw pedestrians with speed-scaled impulse |
@@ -18,7 +18,15 @@
 | Browser tests | `npm run test:e2e` — **18/18 passed** in Google Chrome, no console errors/warnings |
 | Screenshots | 49 verification PNGs in git-ignored `screenshots/` |
 
-## Latest pass — dual Sahara Estate Club Road, hotel road, south-lane connector removed (v0.35.0)
+## Latest pass — visual polish and showcase test pass (v0.36.0)
+
+- **Roundabout proportions fixed** — after the 20% map shrink the planter radius was still clamped at 2.2 m on a 2.87 m island; `planterR` now scales with the island (`islandR * 0.58` ≈ 1.66 m), leaving a proper paved apron and grass ring. The central pole shrank from 22 m to 12 m with proportional gold bands/beacon and collider.
+- **Landmark facades polished** — generic landmark builder now adds side-facade windows on all landmarks, front doors with a hotel canopy/frame for office/shop/bakery/hotel, and no longer hides the school facade behind oversized wing boxes (schools keep the entrance portico). Free-standing landmark and park signs are double-sided so cricket/pool signs no longer show a blank back from the road.
+- **Cleaner showcase screenshots and tests** — E2E landmark shots (F.F.P. Play School, cricket ground, Lake View Club & Hotel, swimming pool) now use a `teleportFacing` helper that places the car on the nearest road facing the landmark and asserts `car.surface === 'road'`; added a median-tree check (≥3 trees along `SAHARA_CLUB_MEDIAN`). Inspected the regenerated spawn, roundabout, Mandir, landmark, cluster and full-map screenshots.
+- **Counts** — unchanged network/houses (404 segments, ~10.08 km, 534 houses, 1,763 vehicle / 543 camera colliders, 111 lamps, 206 NPCs, 900 trees, ~80 calls, ~199k triangles); unique clothing colours ~166; version **0.36.0**.
+- **Tests** — build passes, unit 13/13, Playwright 18/18 clean console on a fresh server.
+
+## Previous pass — dual Sahara Estate Club Road, hotel road, south-lane connector removed (v0.35.0)
 
 - **Parallel Sahara Estate Club Road lane + tree median** — added `sw-sahara-west-parallel` emerging from the roundabout and running parallel to `sw-sahara-west` into `sw-ramgarh`, separated by the exported `SAHARA_CLUB_MEDIAN` grass divider (midpoints between the two lanes); `Streetscape` explicitly plants median trees there (5 conifer/blossom/plane trees placed, all 900 trees preserved).
 - **South-lane connector removed** — deleted the horizontal `sw-h720` road between the Club Road/lake side and vertical Sahara South Lane (`sw-v648` remains joined to Abandoned Road).

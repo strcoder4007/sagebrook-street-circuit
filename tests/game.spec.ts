@@ -8,6 +8,7 @@ import {
   PARKS,
   ROADS,
   ROUNDABOUTS,
+  SAHARA_CLUB_MEDIAN,
   distanceToSegment,
   lakeShoreXAt,
   mapX,
@@ -98,6 +99,19 @@ async function teleport(
     (args) => (window as any).__game.teleportCar(args.x, args.z, args.options),
     { x, z, options },
   );
+}
+
+/** Teleports the car to the nearest road point facing a target and returns the pose. */
+async function teleportFacing(page: Page, x: number, z: number): Promise<void> {
+  let best = { dist: Infinity, road: ROADS[0]!, t: 0 };
+  for (const road of ROADS) {
+    const d = distanceToSegment(x, z, road.ax, road.az, road.bx, road.bz);
+    if (d.distance < best.dist) best = { dist: d.distance, road, t: d.t };
+  }
+  const road = best.road;
+  const px = road.ax + (road.bx - road.ax) * best.t;
+  const pz = road.az + (road.bz - road.az) * best.t;
+  await teleport(page, px, pz, { yaw: Math.atan2(x - px, z - pz), speed: 0 });
 }
 
 async function setCamera(
@@ -1530,6 +1544,12 @@ test('traced city: ten fenced parks, NPC crowd, plants, landmarks, local minimap
     expect(ids.some((id: string) => id.startsWith(prefix)), `missing collider ${prefix}`).toBe(true);
   }
   expect(ids.some((id: string) => id.startsWith('landmark-lake-view-studio-'))).toBe(false);
+  const medianTrees = colliders.filter(
+    (box: any) =>
+      box.id.includes('-tree-') &&
+      SAHARA_CLUB_MEDIAN.some(([mx, mz]) => Math.hypot(box.centerX - mx, box.centerZ - mz) < 8),
+  );
+  expect(medianTrees.length).toBeGreaterThanOrEqual(3);
   expect(ids.some((id: string) => id.startsWith('park-sign-sahara-'))).toBe(false);
   for (const park of PARKS) {
     expect(
@@ -1899,26 +1919,30 @@ test('parks, roundabout, traced colony streets and landmarks are built and driva
 
   // North-west extension: F.F.P. Play School.
   const ffp = LANDMARKS.find((l) => l.id === 'landmark-ffp-school')!;
-  await teleport(page, ffp.x, ffp.z + 32 * LAYOUT_SCALE, { yaw: Math.PI, speed: 0 });
-  await setCamera(page, 0, 0.24, 13);
+  await teleportFacing(page, ffp.x, ffp.z);
+  await setCamera(page, 0, 0.26, 14);
   await page.waitForTimeout(450);
+  expect((await getState(page)).car.surface).toBe('road');
   await page.screenshot({ path: 'screenshots/42-ffp-play-school.png' });
 
   // Southern Sahara Estate extension: cricket ground, lake view club & hotel, swimming pool.
   const cricket = LANDMARKS.find((l) => l.id === 'landmark-cricket-ground')!;
-  await teleport(page, cricket.x, cricket.z + 44 * LAYOUT_SCALE, { yaw: Math.PI, speed: 0 });
-  await setCamera(page, 0, 0.28, 14);
+  await teleportFacing(page, cricket.x, cricket.z);
+  await setCamera(page, 0, 0.3, 14);
   await page.waitForTimeout(450);
+  expect((await getState(page)).car.surface).toBe('road');
   await page.screenshot({ path: 'screenshots/44-cricket-ground.png' });
   const club = LANDMARKS.find((l) => l.id === 'landmark-lake-view-club')!;
-  await teleport(page, club.x, club.z + 30 * LAYOUT_SCALE, { yaw: Math.PI, speed: 0 });
-  await setCamera(page, 0, 0.24, 13);
+  await teleportFacing(page, club.x, club.z);
+  await setCamera(page, 0, 0.26, 14);
   await page.waitForTimeout(450);
+  expect((await getState(page)).car.surface).toBe('road');
   await page.screenshot({ path: 'screenshots/45-lake-view-hotel.png' });
   const pool = LANDMARKS.find((l) => l.id === 'landmark-swimming-pool')!;
-  await teleport(page, pool.x, pool.z + 26 * LAYOUT_SCALE, { yaw: Math.PI, speed: 0 });
-  await setCamera(page, 0, 0.26, 13);
+  await teleportFacing(page, pool.x, pool.z);
+  await setCamera(page, 0, 0.28, 13);
   await page.waitForTimeout(450);
+  expect((await getState(page)).car.surface).toBe('road');
   await page.screenshot({ path: 'screenshots/46-swimming-pool.png' });
 
   // Indian house style in the residential blocks, and 5-storey buildings right of Malhar Park road.
